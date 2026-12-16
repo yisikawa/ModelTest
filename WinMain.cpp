@@ -1206,7 +1206,10 @@ LRESULT CALLBACK Dlg2Proc(HWND in_hWnd, UINT in_Message,WPARAM in_wParam, LPARAM
 					g_mDispToon = g_mDispToon?false:true;
 					break;
 				case IDC_CHECK3:
-					g_mDispBackFace = g_mDispBackFace?false:true;
+					// BN_SETFOCUS/BN_KILLFOCUS でも通知が来るためクリック時のみ反応
+					if( HIWORD(in_wParam) == BN_CLICKED ) {
+						g_mDispBackFace = g_mDispBackFace?false:true;
+					}
 					break;
 				case IDC_EDIT1:
 					GetWindowText(GetDlgItem(in_hWnd, IDC_EDIT1), ComboString, sizeof(ComboString));
