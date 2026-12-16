@@ -53,3 +53,5 @@ ID3D11RasterizerState* GetRasterizerNormal( void );
 ID3D11RasterizerState* GetRasterizerFlipped( void );
 ID3D11RasterizerState* GetRasterizerFrontCull( void );
 ID3D11RasterizerState* GetRasterizerFrontCullFlipped( void );
+ID3D11RasterizerState* GetRasterizerDoubleSided( void );
+ID3D11RasterizerState* GetRasterizerDoubleSidedFlipped( void );

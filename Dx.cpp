@@ -30,6 +30,8 @@ static ID3D11RasterizerState*   g_pRasterizerFlipped  = nullptr;
 static ID3D11RasterizerState*   g_pRasterizerFrontCull        = nullptr;
 static ID3D11RasterizerState*   g_pRasterizerFrontCullFlipped = nullptr;
 static ID3D11RasterizerState*   g_pRasterizerFloor            = nullptr;
+static ID3D11RasterizerState*   g_pRasterizerDoubleSided        = nullptr;
+static ID3D11RasterizerState*   g_pRasterizerDoubleSidedFlipped = nullptr;
 static ID3D11DepthStencilView*  g_pShadowDSV          = nullptr;
 static ID3D11ShaderResourceView*g_pShadowSRV          = nullptr;
 static ID3D11VertexShader*      g_pShadowVS           = nullptr;
@@ -64,6 +66,8 @@ ID3D11RasterizerState*  GetRasterizerNormal( void ) { return g_pRasterizerNormal
 ID3D11RasterizerState*  GetRasterizerFlipped( void ){ return g_pRasterizerFlipped; }
 ID3D11RasterizerState*  GetRasterizerFrontCull( void )       { return g_pRasterizerFrontCull; }
 ID3D11RasterizerState*  GetRasterizerFrontCullFlipped( void ){ return g_pRasterizerFrontCullFlipped; }
+ID3D11RasterizerState*  GetRasterizerDoubleSided( void )        { return g_pRasterizerDoubleSided; }
+ID3D11RasterizerState*  GetRasterizerDoubleSidedFlipped( void ) { return g_pRasterizerDoubleSidedFlipped; }
 ID3D11DepthStencilView*   GetShadowDSV( void )     { return g_pShadowDSV; }
 ID3D11ShaderResourceView* GetShadowSRV( void )     { return g_pShadowSRV; }
 ID3D11VertexShader*       GetShadowVS( void )      { return g_pShadowVS; }
@@ -487,6 +491,20 @@ bool InitShaders( void )
 	g_pD3DDevice->CreateRasterizerState( &rd, &g_pRasterizerFloor );
 
 	//==============================================================================
+	// 両面描画用ラスタライザーステート（CULL_NONE）
+	// ミラーメッシュ(m_FlipFlag)でも SV_IsFrontFace の表裏判定が正しく保たれるよう、
+	// FrontCounterClockwise を Normal/Flipped と同じ関係で2種用意する。
+	//==============================================================================
+	rd.FillMode              = D3D11_FILL_SOLID;
+	rd.DepthClipEnable       = TRUE;
+	rd.CullMode              = D3D11_CULL_NONE;
+	rd.FrontCounterClockwise = FALSE;
+	g_pD3DDevice->CreateRasterizerState( &rd, &g_pRasterizerDoubleSided );
+
+	rd.FrontCounterClockwise = TRUE;
+	g_pD3DDevice->CreateRasterizerState( &rd, &g_pRasterizerDoubleSidedFlipped );
+
+	//==============================================================================
 	// シャドウパス用頂点シェーダーのコンパイル
 	//==============================================================================
 	ID3DBlob *pShadowVSBlob = nullptr;
@@ -750,6 +768,8 @@ void ReleaseD3D( void )
 	if ( g_pShadowVS )         { g_pShadowVS->Release();         g_pShadowVS          = nullptr; }
 	if ( g_pRasterizerFrontCullFlipped ) { g_pRasterizerFrontCullFlipped->Release(); g_pRasterizerFrontCullFlipped = nullptr; }
 	if ( g_pRasterizerFrontCull )        { g_pRasterizerFrontCull->Release();        g_pRasterizerFrontCull        = nullptr; }
+	if ( g_pRasterizerDoubleSidedFlipped ) { g_pRasterizerDoubleSidedFlipped->Release(); g_pRasterizerDoubleSidedFlipped = nullptr; }
+	if ( g_pRasterizerDoubleSided )        { g_pRasterizerDoubleSided->Release();        g_pRasterizerDoubleSided        = nullptr; }
 	if ( g_pRasterizerFlipped ) { g_pRasterizerFlipped->Release(); g_pRasterizerFlipped = nullptr; }
 	if ( g_pRasterizerNormal )  { g_pRasterizerNormal->Release();  g_pRasterizerNormal  = nullptr; }
 	if ( g_pLinearSampler )     { g_pLinearSampler->Release();     g_pLinearSampler     = nullptr; }
