@@ -40,6 +40,7 @@ struct PS_INPUT
     float3 worldPos     : TEXCOORD1;
     float3 worldNormal  : TEXCOORD2;
     float4 posLightSpace: TEXCOORD3;
+    bool   isFrontFace  : SV_IsFrontFace;
 };
 
 float ComputeHalfLambert(float3 normal, float3 lightDirToSurface)
@@ -113,6 +114,8 @@ float3 ApplyOutputGamma(float3 color)
 float4 main(PS_INPUT input) : SV_TARGET
 {
     float3 N = normalize(input.worldNormal);
+    if (!input.isFrontFace)
+        N = -N;
     float3 L = normalize(-lightDir.xyz);
     float3 V = normalize(eyePos.xyz - input.worldPos);
 
