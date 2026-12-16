@@ -41,6 +41,7 @@ extern	CPC			*pPC;
 extern	CNPC		*pNPC;
 extern	bool		g_mPCFlag;
 extern	bool		g_mDispToon,g_mDispToon2,g_mDispBone;
+extern	bool		g_mDispBackFace;
 extern	int			g_mDispBoneNo,g_mShlBoneNoR,g_mShlBoneNoL;
 extern	char		g_meshPath[];
 extern	char		g_texPath[];
@@ -768,8 +769,12 @@ unsigned long CModel::Rendering( void )
 		ID3D11Buffer *pCBO = GetCBPerObject();
 		pCtx->VSSetConstantBuffers( 1, 1, &pCBO );
 
-		// ---- カリング方向（ミラーメッシュは反転） ----
-		pCtx->RSSetState( pMesh->m_FlipFlag ? GetRasterizerFlipped() : GetRasterizerNormal() );
+		// ---- カリング方向（ミラーメッシュは反転、両面表示時はCULL_NONE） ----
+		if ( g_mDispBackFace ) {
+			pCtx->RSSetState( pMesh->m_FlipFlag ? GetRasterizerDoubleSidedFlipped() : GetRasterizerDoubleSided() );
+		} else {
+			pCtx->RSSetState( pMesh->m_FlipFlag ? GetRasterizerFlipped() : GetRasterizerNormal() );
+		}
 		// ---- IA バインド (VB1 = bone1, VB2 = bone2) ----
 		UINT strides[2] = { sizeof(CUSTOMVERTEX), sizeof(CUSTOMVERTEX) };
 		UINT offsets[2] = { 0, 0 };
@@ -885,7 +890,12 @@ void CModel::ShadowRendering( void )
 		ID3D11Buffer *pCBO = GetCBPerObject();
 		pCtx->VSSetConstantBuffers( 1, 1, &pCBO );
 
-		pCtx->RSSetState( pMesh->m_FlipFlag ? GetRasterizerFlipped() : GetRasterizerNormal() );
+		// ---- カリング方向（ミラーメッシュは反転、両面表示時はCULL_NONE） ----
+		if ( g_mDispBackFace ) {
+			pCtx->RSSetState( pMesh->m_FlipFlag ? GetRasterizerDoubleSidedFlipped() : GetRasterizerDoubleSided() );
+		} else {
+			pCtx->RSSetState( pMesh->m_FlipFlag ? GetRasterizerFlipped() : GetRasterizerNormal() );
+		}
 
 		UINT strides[2] = { sizeof(CUSTOMVERTEX), sizeof(CUSTOMVERTEX) };
 		UINT offsets[2] = { 0, 0 };
