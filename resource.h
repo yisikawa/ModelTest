@@ -23,6 +23,7 @@
 #define IDC_EDIT2                       1042
 #define IDC_CHECK1                      1044
 #define IDC_CHECK2                      1045
+#define IDC_CHECK3                      1059
 #define IDC_COMBO8                      1046
 #define IDC_COMBO9                      1047
 #define IDC_RADIO1                      1048
