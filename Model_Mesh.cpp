@@ -1,5 +1,6 @@
 #include "Dx.h"
 #include "Model.h"
+#include <cmath>
 
 // DEFINE
 #define SAFE_RELEASE(p)		if ( (p) != NULL ) { (p)->Release(); (p) = NULL; }
@@ -446,7 +447,77 @@ void CMesh::Conv2VertexC2(CUSTOMVERTEX *pV,int No1, int No2, WORD Type,
 		}
 	}
 	pV->u	= u; pV->v = v;
-}			
+}
+
+//======================================================================
+//		法線スムージング用の位置キー（量子化座標）
+//======================================================================
+struct SmoothPosKey {
+	int x, y, z;
+	bool operator==( const SmoothPosKey &o ) const { return x == o.x && y == o.y && z == o.z; }
+};
+struct SmoothPosKeyHash {
+	size_t operator()( const SmoothPosKey &k ) const {
+		return (size_t)((unsigned)k.x * 73856093u)
+		     ^ (size_t)((unsigned)k.y * 19349663u)
+		     ^ (size_t)((unsigned)k.z * 83492791u);
+	}
+};
+
+//======================================================================
+//		法線スムージング
+//
+//		同一位置にある重複頂点（UVシームや法線分割で複製された頂点）の
+//		法線を、クリース角(60°)以内のもの同士で平均化する。
+//		クリース角を超えるハードエッジは保持される。
+//		ConvertMesh() がバインドポーズ座標・法線へ変換した後に呼ぶこと。
+//======================================================================
+void CMesh::SmoothNormals( void )
+{
+	static const float kCreaseCos = 0.5f;     // 60度以内をスムージング対象にする
+	static const float kPosScale  = 2000.0f;  // 位置の量子化スケール（1/2000 ワールド単位）
+
+	if ( m_NumVertices == 0 || m_pCPUVertices == nullptr ) return;
+
+	const unsigned long n = m_NumVertices;
+	std::vector<D3DXVECTOR3> orig( n );
+	std::unordered_map<SmoothPosKey, std::vector<unsigned long>, SmoothPosKeyHash> groups;
+
+	for ( unsigned long i = 0; i < n; i++ ) {
+		CUSTOMVERTEX &v = m_pCPUVertices[i];
+		D3DXVECTOR3 nrm( v.n.x, v.n.y, v.n.z );
+		if ( D3DXVec3LengthSq( &nrm ) <= 1e-8f ) {
+			// 法線なし（クロス等）は対象外
+			orig[i] = D3DXVECTOR3( 0.0f, 0.0f, 0.0f );
+			continue;
+		}
+		D3DXVec3Normalize( &nrm, &nrm );
+		orig[i] = nrm;
+		SmoothPosKey key = {
+			(int)std::lroundf( v.p.x * kPosScale ),
+			(int)std::lroundf( v.p.y * kPosScale ),
+			(int)std::lroundf( v.p.z * kPosScale )
+		};
+		groups[key].push_back( i );
+	}
+
+	for ( auto &kv : groups ) {
+		const std::vector<unsigned long> &g = kv.second;
+		if ( g.size() < 2 ) continue;  // 重複なし
+		for ( unsigned long i : g ) {
+			D3DXVECTOR3 sum( 0.0f, 0.0f, 0.0f );
+			for ( unsigned long j : g ) {
+				if ( D3DXVec3Dot( &orig[i], &orig[j] ) >= kCreaseCos )
+					sum += orig[j];
+			}
+			if ( D3DXVec3LengthSq( &sum ) > 1e-8f ) {
+				D3DXVec3Normalize( &sum, &sum );
+				m_pCPUVertices[i].n = sum;
+				if ( m_pCPUVertices2 ) m_pCPUVertices2[i].n = sum;
+			}
+		}
+	}
+}
 
 void CMesh::Conv2Vertex1(CUSTOMVERTEX *pV,int No1,int No2, WORD Type,
 				  WORD *pBone, MODELVERTEX1 *pVertex, float u, float v, int Flip)

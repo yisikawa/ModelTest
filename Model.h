@@ -321,6 +321,7 @@ public:
 				  WORD *pBone, MODELVERTEX2 *pVertex2, float u, float v, int Flip);
 	virtual	void SetMeshBone( int Num1, int Num2, WORD Type, WORD BoneTblNum, WORD *pBone, WORD *pBoneTbl, int Flip );
 	virtual HRESULT LoadMesh( char *pFile, CModel *pModel, unsigned long FVF, int Flip );
+	virtual void SmoothNormals( void );
 	virtual bool prtVertex(FILE *fd);
 	virtual bool prtFace(FILE *fd);
 	virtual bool prtNormal(FILE *fd);

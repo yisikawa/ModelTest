@@ -42,6 +42,9 @@ static ID3D11InputLayout*       g_pFloorInputLayout   = nullptr;
 static ID3D11Buffer*            g_pFloorVB            = nullptr;
 static ID3D11BlendState*        g_pBlendAlpha         = nullptr;
 
+// MSAA サンプル数（D3D11 では 4x が全レンダーターゲットフォーマットで保証される）
+static const UINT kMsaaSampleCount = 4;
+
 
 //======================================================================
 // アクセサー
@@ -93,7 +96,7 @@ bool InitD3D( void )
 	sd.BufferDesc.RefreshRate.Denominator         = 1;
 	sd.BufferUsage                                = DXGI_USAGE_RENDER_TARGET_OUTPUT;
 	sd.OutputWindow                               = GetWindow();
-	sd.SampleDesc.Count                           = 1;
+	sd.SampleDesc.Count                           = kMsaaSampleCount;
 	sd.SampleDesc.Quality                         = 0;
 	sd.Windowed                                   = TRUE;
 	sd.SwapEffect                                 = DXGI_SWAP_EFFECT_DISCARD;
@@ -179,7 +182,7 @@ bool InitRenderTarget( void )
 	depthDesc.MipLevels          = 1;
 	depthDesc.ArraySize          = 1;
 	depthDesc.Format             = DXGI_FORMAT_D24_UNORM_S8_UINT;
-	depthDesc.SampleDesc.Count   = 1;
+	depthDesc.SampleDesc.Count   = kMsaaSampleCount;
 	depthDesc.SampleDesc.Quality = 0;
 	depthDesc.Usage              = D3D11_USAGE_DEFAULT;
 	depthDesc.BindFlags          = D3D11_BIND_DEPTH_STENCIL;
