@@ -1,4 +1,4 @@
-// 基本ピクセルシェーダー（ソフトライティング + 3x3 PCFシャドウ + リムライト）
+// 基本ピクセルシェーダー（ソフトライティング + 5x5 PCFシャドウ + リムライト）
 
 Texture2D    g_texDiffuse : register(t0);
 SamplerState g_samLinear  : register(s0);
@@ -25,13 +25,14 @@ cbuffer CBPerFrame : register(b0)
 static const float shadowMapSize    = 2048.0f;
 static const float minShadowBias    = 0.0005f;
 static const float slopeShadowBias  = 0.0025f;
-static const float specularPower    = 48.0f;
-static const float specularStrength = 0.35f;
-static const float rimPower         = 2.5f;
-static const float rimStrength      = 0.18f;
+static const float specularPower    = 16.0f;
+static const float specularStrength = 0.15f;
+static const float rimPower         = 1.5f;
+static const float rimStrength      = 0.08f;
 static const bool  enableGamma      = false;
 static const float toonRimModulation = 0.35f;  // 陰側のリム抑制(N・Lの累乗)
 static const float toonRimAmount     = 0.30f;  // リム発生の閾値(0..1)
+static const float toonRampBlur      = 0.03f;  // トゥーンランプ段差のぼかし幅(UV)
 
 struct PS_INPUT
 {
@@ -66,16 +67,16 @@ float ComputeShadowBias(float3 normal, float3 lightDirToSurface)
     return max(minShadowBias, slopeShadowBias * (1.0f - ndotl));
 }
 
-float SampleShadow3x3(float2 uv, float depth)
+float SampleShadowPCF(float2 uv, float depth)
 {
     float2 texelSize = float2(1.0f / shadowMapSize, 1.0f / shadowMapSize);
     float shadow = 0.0f;
 
     [unroll]
-    for (int y = -1; y <= 1; ++y)
+    for (int y = -2; y <= 2; ++y)
     {
         [unroll]
-        for (int x = -1; x <= 1; ++x)
+        for (int x = -2; x <= 2; ++x)
         {
             shadow += g_texShadow.SampleCmpLevelZero(
                 g_samShadow,
@@ -84,7 +85,7 @@ float SampleShadow3x3(float2 uv, float depth)
         }
     }
 
-    return shadow / 9.0f;
+    return shadow / 25.0f;
 }
 
 float ComputeShadow(float4 posLightSpace, float3 normal, float3 lightDirToSurface)
@@ -100,7 +101,18 @@ float ComputeShadow(float4 posLightSpace, float3 normal, float3 lightDirToSurfac
         return 1.0f;
 
     float bias = ComputeShadowBias(normal, lightDirToSurface);
-    return SampleShadow3x3(shadowUV, projCoord.z - bias);
+    return SampleShadowPCF(shadowUV, projCoord.z - bias);
+}
+
+float3 SampleToonRamp(float u)
+{
+    // ランプの段差をぼかして、低ポリの面境界でトゥーンの帯が角張るのを抑える
+    float3 c = g_texToonRamp.Sample(g_samClamp, float2(u, 0.5f)).rgb * 6.0f;
+    c += g_texToonRamp.Sample(g_samClamp, float2(u - toonRampBlur, 0.5f)).rgb * 4.0f;
+    c += g_texToonRamp.Sample(g_samClamp, float2(u + toonRampBlur, 0.5f)).rgb * 4.0f;
+    c += g_texToonRamp.Sample(g_samClamp, float2(u - 2.0f * toonRampBlur, 0.5f)).rgb;
+    c += g_texToonRamp.Sample(g_samClamp, float2(u + 2.0f * toonRampBlur, 0.5f)).rgb;
+    return c / 16.0f;
 }
 
 float3 ApplyOutputGamma(float3 color)
@@ -130,14 +142,14 @@ float4 main(PS_INPUT input) : SV_TARGET
 #ifdef TOON
     // セルシェーディング: N・Lをランプテクスチャで階調化(影中は暗部側へ)
     float ndotl        = saturate(dot(N, L));
-    float shadowFactor = smoothstep(0.3f, 0.7f, shadow);
+    float shadowFactor = smoothstep(0.15f, 0.85f, shadow);
     float rampU        = ndotl * shadowFactor;
-    float3 band        = g_texToonRamp.Sample(g_samClamp, float2(rampU, 0.5f)).rgb;
+    float3 band        = SampleToonRamp(rampU);
 
-    float spec = smoothstep(0.4f * specularStrength, 0.5f * specularStrength, specular * shadowFactor) * specularStrength;
+    float spec = smoothstep(0.3f * specularStrength, 0.8f * specularStrength, specular * shadowFactor) * specularStrength;
 
     float rimT    = (rim / rimStrength) * pow(ndotl, toonRimModulation);
-    float rimToon = smoothstep(toonRimAmount - 0.02f, toonRimAmount + 0.02f, rimT) * rimStrength;
+    float rimToon = smoothstep(toonRimAmount - 0.10f, toonRimAmount + 0.10f, rimT) * rimStrength;
 
     float3 lighting = band * (lightAmbient.rgb + lightDiffuse.rgb)
                     + spec * lightSpecular.rgb

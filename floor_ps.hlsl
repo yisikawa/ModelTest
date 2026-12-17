@@ -14,16 +14,16 @@ struct PS_INPUT
     float4 posLightSpace : TEXCOORD0;
 };
 
-float SampleShadow3x3(float2 uv, float depth)
+float SampleShadowPCF(float2 uv, float depth)
 {
     float2 texelSize = float2(1.0f / shadowMapSize, 1.0f / shadowMapSize);
     float shadow = 0.0f;
 
     [unroll]
-    for (int y = -1; y <= 1; ++y)
+    for (int y = -2; y <= 2; ++y)
     {
         [unroll]
-        for (int x = -1; x <= 1; ++x)
+        for (int x = -2; x <= 2; ++x)
         {
             shadow += g_texShadow.SampleCmpLevelZero(
                 g_samShadow,
@@ -32,7 +32,7 @@ float SampleShadow3x3(float2 uv, float depth)
         }
     }
 
-    return shadow / 9.0f;
+    return shadow / 25.0f;
 }
 
 float ComputeShadow(float4 posLightSpace)
@@ -48,7 +48,7 @@ float ComputeShadow(float4 posLightSpace)
     if (projCoord.z > 1.0f)
         return 1.0f;
 
-    return SampleShadow3x3(shadowUV, projCoord.z - shadowBias);
+    return SampleShadowPCF(shadowUV, projCoord.z - shadowBias);
 }
 
 float4 main(PS_INPUT input) : SV_TARGET
