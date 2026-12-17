@@ -965,6 +965,8 @@ bool CModel::ConvertMesh(void) {
 			pV1->n.z = pV2->n.z = norm.z;
 			pV2->u = pV1->u; pV2->v = pV1->v;
 		}
+		// 法線スムージング（同一位置の重複頂点をクリース角内で平均化）
+		pMesh->SmoothNormals();
 		// 変換結果を VB1 / VB2 にアップロード
 		{
 			D3D11_MAPPED_SUBRESOURCE msr = {};
