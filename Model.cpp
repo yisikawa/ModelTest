@@ -941,15 +941,22 @@ bool CModel::ConvertMesh(void) {
 			p1.x = pV1->p.x; p1.y = pV1->p.y; p1.z = pV1->p.z; p1.w = pV1->b1;
 			D3DXVec4Transform(&p1, &p1, &mat);
 			n1.x = pV1->n.x; n1.y = pV1->n.y; n1.z = pV1->n.z;
-			D3DXVec3TransformCoord(&n1, &n1, &mat);
+			// 法線は方向ベクトルなので並進成分を含めず回転のみ適用し、ボーン重みを乗じる
+			D3DXVec3TransformNormal(&n1, &n1, &mat);
+			n1 *= pV1->b1;
 			indx = pV2->indx; if (indx > pMesh->m_mBoneNum || indx < 0) indx = 0;
 			mat = m_Bones[pMesh->m_pBoneTbl[indx]].m_mWorld;
 			p2.x = pV2->p.x; p2.y = pV2->p.y; p2.z = pV2->p.z; p2.w = pV2->b1;
 			D3DXVec4Transform(&p2, &p2, &mat);
 			n2.x = pV2->n.x; n2.y = pV2->n.y; n2.z = pV2->n.z;
-			D3DXVec3TransformCoord(&n2, &n2, &mat);
+			D3DXVec3TransformNormal(&n2, &n2, &mat);
+			n2 *= pV2->b1;
 			pos = (p1 + p2); norm = n1 + n2;
-			D3DXVec3Normalize(&norm, &norm);
+			if ( D3DXVec3LengthSq(&norm) > 1e-8f ) {
+				D3DXVec3Normalize(&norm, &norm);
+			} else {
+				norm = D3DXVECTOR3(0.0f, 1.0f, 0.0f);	// 法線なし（クロス等）のフォールバック
+			}
 			pV1->p.x = pV2->p.x = pos.x;
 			pV1->p.y = pV2->p.y = pos.y;
 			pV1->p.z = pV2->p.z = pos.z;
