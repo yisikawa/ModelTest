@@ -17,20 +17,45 @@
 using namespace std;
 using namespace fbxsdk;
 
-static void SaveTextureToPNG(const char* path, ID3D11Resource* pRes)
+static void SaveTextureToPNG(const char* path, const CPUTextureData& tex)
 {
-    DirectX::ScratchImage image;
-    if (FAILED(DirectX::CaptureTexture(GetDevice(), GetContext(), pRes, image))) return;
-    const DirectX::Image* img = image.GetImage(0, 0, 0);
-    if (!img) return;
+    if (tex.format == CPUTextureFormat::None || tex.pixels.empty()) return;
+
+    DirectX::Image img = {};
+    img.width  = (size_t)tex.width;
+    img.height = (size_t)tex.height;
+    img.rowPitch  = (size_t)tex.pitch;
+    img.slicePitch = tex.pixels.size();
+    img.pixels = const_cast<uint8_t*>(tex.pixels.data());
+    img.format = (tex.format == CPUTextureFormat::BC1) ? DXGI_FORMAT_BC1_UNORM
+               : (tex.format == CPUTextureFormat::BC2) ? DXGI_FORMAT_BC2_UNORM
+               : DXGI_FORMAT_B8G8R8A8_UNORM;
+
     DirectX::ScratchImage converted;
-    if (DirectX::IsCompressed(image.GetMetadata().format)) {
-        if (FAILED(DirectX::Decompress(*img, DXGI_FORMAT_R8G8B8A8_UNORM, converted))) return;
-        img = converted.GetImage(0, 0, 0);
+    if (tex.format == CPUTextureFormat::BC1 || tex.format == CPUTextureFormat::BC2) {
+        if (FAILED(DirectX::Decompress(img, DXGI_FORMAT_R8G8B8A8_UNORM, converted))) return;
+        img = *converted.GetImage(0, 0, 0);
+    } else {
+        // BGRA8 → RGBA8 変換
+        if (FAILED(converted.Initialize2D(DXGI_FORMAT_R8G8B8A8_UNORM, (size_t)tex.width, (size_t)tex.height, 1, 1))) return;
+        const DirectX::Image* dst = converted.GetImage(0, 0, 0);
+        if (!dst) return;
+        for (int y = 0; y < tex.height; ++y) {
+            const uint8_t* s = tex.pixels.data() + (size_t)y * tex.pitch;
+            uint8_t* d = dst->pixels + (size_t)y * dst->rowPitch;
+            for (int x = 0; x < tex.width; ++x) {
+                d[x*4+0] = s[x*4+2];
+                d[x*4+1] = s[x*4+1];
+                d[x*4+2] = s[x*4+0];
+                d[x*4+3] = s[x*4+3];
+            }
+        }
+        img = *dst;
     }
+
     wchar_t wpath[MAX_PATH];
     MultiByteToWideChar(CP_ACP, 0, path, -1, wpath, MAX_PATH);
-    DirectX::SaveToWICFile(*img, DirectX::WIC_FLAGS_NONE, GUID_ContainerFormatPng, wpath);
+    DirectX::SaveToWICFile(img, DirectX::WIC_FLAGS_NONE, GUID_ContainerFormatPng, wpath);
 }
 
 #define SAFE_RELEASE(p)		if ( (p) != NULL ) { (p)->Release(); (p) = NULL; }
@@ -1229,7 +1254,7 @@ bool CModel::saveFBX(char* FPath, char* FName, bool withAnimation)
 		texture->SetMaterialUse(FbxFileTexture::eModelMaterial);
 		material->Diffuse.ConnectSrcObject(texture);
 		fbxMaterials.push_back(material);
-		{ if (pMaterial->m_pTexture) { ID3D11Resource* pRes = nullptr; pMaterial->m_pTexture->GetResource(&pRes); SaveTextureToPNG(texpath, pRes); pRes->Release(); } }
+		SaveTextureToPNG(texpath, pMaterial->GetTextureData());
 		pMaterial = (CMaterial*)pMaterial->Next;
 	}
 
@@ -1543,7 +1568,7 @@ bool CModel::outputMeshX(char* FPath, char* FName, FILE* fd) {
 		strcpynosp(texName, pMaterial->m_Name);
 		Trim(texName);
 		sprintf(texpath, "%s%s.png", fpath, texName);
-		{ if(pMaterial->m_pTexture){ ID3D11Resource* pRes=nullptr; pMaterial->m_pTexture->GetResource(&pRes); SaveTextureToPNG(texpath, pRes); pRes->Release(); } }
+		SaveTextureToPNG(texpath, pMaterial->GetTextureData());
 		pMaterial = (CMaterial*)pMaterial->Next;
 
 	}
@@ -1575,7 +1600,7 @@ bool CModel::outputMultiMeshX(char* FPath, char* FName, FILE* fd) {
 	{
 		char texName[256]; strcpynosp(texName, pMaterial->m_Name); Trim(texName);
 		sprintf(texpath, "%s%s.png", fpath, texName);
-		{ if(pMaterial->m_pTexture){ ID3D11Resource* pRes=nullptr; pMaterial->m_pTexture->GetResource(&pRes); SaveTextureToPNG(texpath, pRes); pRes->Release(); } }
+		SaveTextureToPNG(texpath, pMaterial->GetTextureData());
 		pMaterial = (CMaterial*)pMaterial->Next;
 
 	}
@@ -2234,7 +2259,7 @@ bool CModel::outputTex(char* FPath, char* FName, FILE* fd)
 		fprintf(fd, "    \"texture%s%02d\" col(1.000 1.000 1.000 1.000)", FName, count);
 		fprintf(fd, " dif(1.000) amb(0.250) emi(0.250) spc(0.000) power(5.00) tex(\"%s%02d.png\")\n", FName, count);
 		sprintf(texpath, "%s%02d.png", FPath, count);
-		{ if(pMaterial->m_pTexture){ ID3D11Resource* pRes=nullptr; pMaterial->m_pTexture->GetResource(&pRes); SaveTextureToPNG(texpath, pRes); pRes->Release(); } }
+		SaveTextureToPNG(texpath, pMaterial->GetTextureData());
 		pMaterial = (CMaterial*)pMaterial->Next;
 		count++;
 	}

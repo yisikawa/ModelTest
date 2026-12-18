@@ -518,6 +518,35 @@ HRESULT CData::LoadTextureFromFile( char *FileName  )
 			UINT yy = *(UINT*)(pdat+pos+33+8);
 			DWORD fourCC = *(DWORD*)(pdat+pos+33+0x28);
 
+			// CPU 側テクスチャデータを保持する
+			CPUTextureData cpuTex;
+			cpuTex.width  = (int)xx;
+			cpuTex.height = (int)yy;
+			if( fourCC == 'DXT3' ) {
+				cpuTex.format = CPUTextureFormat::BC2;
+				cpuTex.pitch  = ((int)xx + 3) / 4 * 16;
+				const size_t bytes = (size_t)cpuTex.pitch * (((int)yy + 3) / 4);
+				const BYTE* src = (const BYTE*)(pdat + pos + 33 + 0x28 + 12);
+				cpuTex.pixels.assign( src, src + bytes );
+			} else if( fourCC == 'DXT1' ) {
+				cpuTex.format = CPUTextureFormat::BC1;
+				cpuTex.pitch  = ((int)xx + 3) / 4 * 8;
+				const size_t bytes = (size_t)cpuTex.pitch * (((int)yy + 3) / 4);
+				const BYTE* src = (const BYTE*)(pdat + pos + 33 + 0x28 + 12);
+				cpuTex.pixels.assign( src, src + bytes );
+			} else {
+				cpuTex.format = CPUTextureFormat::BGRA8;
+				cpuTex.pitch  = (int)xx * 4;
+				cpuTex.pixels.resize( (size_t)xx * yy * 4 );
+				BYTE  *idx = (BYTE* )(pdat+pos+33+0x28+0x400);
+				DWORD *pal = (DWORD*)(pdat+pos+33+0x28);
+				DWORD *pp  = (DWORD*)cpuTex.pixels.data();
+				for( DWORD jy=0; jy<yy; jy++ )
+					for( DWORD jx=0; jx<xx; jx++ )
+						pp[(yy-jy-1)*xx+jx] = pal[idx[jy*xx+jx]];
+			}
+			pMaterial->SetTextureData( cpuTex );
+
 			D3D11_TEXTURE2D_DESC texDesc = {};
 			texDesc.Width            = xx;
 			texDesc.Height           = yy;
@@ -527,33 +556,17 @@ HRESULT CData::LoadTextureFromFile( char *FileName  )
 			texDesc.Usage            = D3D11_USAGE_DEFAULT;
 			texDesc.BindFlags        = D3D11_BIND_SHADER_RESOURCE;
 
-			D3D11_SUBRESOURCE_DATA initData = {};
-			BYTE *pTempBuf = nullptr;
+			const CPUTextureData& stored = pMaterial->GetTextureData();
+			if( stored.format == CPUTextureFormat::BC2 )      texDesc.Format = DXGI_FORMAT_BC2_UNORM;
+			else if( stored.format == CPUTextureFormat::BC1 ) texDesc.Format = DXGI_FORMAT_BC1_UNORM;
+			else                                              texDesc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
 
-			if( fourCC == 'DXT3' ){
-				texDesc.Format           = DXGI_FORMAT_BC2_UNORM;
-				initData.pSysMem         = pdat+pos+33+0x28+12;
-				initData.SysMemPitch     = ((xx+3)/4) * 16;
-			} else if( fourCC == 'DXT1' ){
-				texDesc.Format           = DXGI_FORMAT_BC1_UNORM;
-				initData.pSysMem         = pdat+pos+33+0x28+12;
-				initData.SysMemPitch     = ((xx+3)/4) * 8;
-			} else {
-				texDesc.Format           = DXGI_FORMAT_B8G8R8A8_UNORM;
-				pTempBuf = new BYTE[xx * yy * 4];
-				BYTE  *idx = (BYTE* )(pdat+pos+33+0x28+0x400);
-				DWORD *pal = (DWORD*)(pdat+pos+33+0x28);
-				DWORD *pp  = (DWORD*)pTempBuf;
-				for( DWORD jy=0; jy<yy; jy++ )
-					for( DWORD jx=0; jx<xx; jx++ )
-						pp[(yy-jy-1)*xx+jx] = pal[idx[jy*xx+jx]];
-				initData.pSysMem         = pTempBuf;
-				initData.SysMemPitch     = xx * 4;
-			}
+			D3D11_SUBRESOURCE_DATA initData = {};
+			initData.pSysMem     = stored.pixels.data();
+			initData.SysMemPitch = stored.pitch;
 
 			ID3D11Texture2D *pTex2D = nullptr;
 			hr = GetDevice()->CreateTexture2D( &texDesc, &initData, &pTex2D );
-			delete[] pTempBuf;
 			if( FAILED(hr) ) break;
 
 			ID3D11ShaderResourceView *pSRV = nullptr;

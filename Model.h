@@ -234,6 +234,16 @@ public:
 }
 CStream, LPCStream;
 
+enum class CPUTextureFormat { None, BC1, BC2, BGRA8 };
+
+struct CPUTextureData {
+	int                        width  = 0;
+	int                        height = 0;
+	CPUTextureFormat           format = CPUTextureFormat::None;
+	int                        pitch  = 0;   // BC1/BC2: ブロック行バイト数、BGRA8: width*4
+	std::vector<unsigned char> pixels;      // BC1/BC2 はブロックデータ、BGRA8 は width*height*4
+};
+
 //======================================================================
 // マテリアルクラス
 //======================================================================
@@ -249,6 +259,7 @@ protected:
 	}					m_Material;
 	unsigned long		m_IndexStart;
 	unsigned long		m_FaceCount;
+	CPUTextureData		m_TextureData;
 
 public:
 	char				m_Name[18];
@@ -260,6 +271,8 @@ public:
 	virtual void SetData( unsigned long index_start, unsigned long face_count );
 	virtual void SetTexture( ID3D11ShaderResourceView *pSRV );
 	virtual ID3D11ShaderResourceView *GetTexture( void );
+	virtual void SetTextureData( const CPUTextureData& data );
+	virtual const CPUTextureData& GetTextureData( void ) const;
 	virtual unsigned long GetIndexStart( void );
 	virtual unsigned long GetFaceCount( void );
 }
