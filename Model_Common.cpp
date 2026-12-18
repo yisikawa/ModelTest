@@ -8,9 +8,9 @@
 #include "Dx.h"
 #include "Render.h"
 #include "Model.h"
+#include "ModelConfig.h"
 //Function
 DWORD _GetFileNameFromIDsub(DWORD dwV,DWORD dwID);
-BOOL GetFileNameFromDno(LPSTR filename,DWORD dwID);
 BOOL GetFileNameFromDir(LPSTR filename,char *DataName );
 DWORD	ConvertStr2Dno( char* DataName );
 // DEFINE
@@ -38,8 +38,6 @@ extern	D3DXVECTOR3	g_mLightPosition;
 extern	D3DXMATRIX	g_mViewLight;					// ライトから見た場合のビューマトリックス
 extern	bool		g_mDispToon,g_mDispToon2,g_mDispBone;
 extern	int			g_mDispBoneNo,g_mShlBoneNoR,g_mShlBoneNoL;
-extern	char		g_meshPath[];
-extern	char		g_texPath[];
 
 // 二刀流コンバートテーブル
 int g_mBLCnvTbl[9][10] = {
@@ -471,25 +469,6 @@ CData::~CData()
 //
 //======================================================================
 
-bool convert_path(char* src, const char* base) {
-	// 検索の目印となる文字列（ゲームのデータフォルダ名）
-	static const char* search_term = "ROM";
-	// 新しいベースディレクトリ
-	static const char* new_base = base;
-	// "ROM\" が出現する位置を検索
-	const char* relative_path = strstr(src, search_term);
-	if (relative_path != NULL) {
-		// 新しいベースパスと相対パスを結合
-		// snprintfを使うことでバッファオーバーフローを防ぎつつ結合可能です
-		snprintf(src, strlen(src), "%s%s", new_base, relative_path);
-		return true;
-	}
-	else {
-		return false;
-	}
-}
-
-
 HRESULT CData::LoadTextureFromFile( char *FileName  )
 {
 	HRESULT hr							= S_OK;
@@ -502,8 +481,8 @@ HRESULT CData::LoadTextureFromFile( char *FileName  )
 	unsigned long	cnt;
 
 	strcpy(path, FileName);
-	if (strlen(g_texPath) > 0) {
-		convert_path(path, g_texPath);
+	if ( !g_modelConfig.texRedirectPath.empty() ) {
+		convert_path( path, sizeof(path), g_modelConfig.texRedirectPath.c_str() );
 	}
 	HANDLE	hFile = CreateFile(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_ARCHIVE, NULL);
 	if( hFile!=INVALID_HANDLE_VALUE ){

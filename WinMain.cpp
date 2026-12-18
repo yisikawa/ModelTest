@@ -10,6 +10,7 @@
 #include "Render.h"
 #include "model.h"
 #include "resource.h"
+#include "ModelConfig.h"
 #include <commdlg.h>
 #include <string>
 #include <vector>
@@ -27,7 +28,6 @@ LRESULT CALLBACK WinProc( HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam );
 LRESULT CALLBACK Dlg2Proc( HWND,UINT,WPARAM,LPARAM);
 DWORD	ConvertStr2Dno( char* DataName );
 DWORD	ConvertStr2Dno2( char* DataName );
-BOOL GetFileNameFromDno(LPSTR filename,DWORD dwID);
 BOOL GetFileNameFromDir(LPSTR filename,char *DataName );
 BOOL GetFileNameFromDir2(LPSTR filename,char *DataName );
 //======================================================================
@@ -91,15 +91,6 @@ long GetScreenHeight( void ) { return g_mScreenHeight; }
 HWND GetWindow( void ) { return hWindow; }
 void AdDrawPolygons( unsigned long polys ) { Polygons += polys; }
 
-static const	LPCTSTR		OriginRace[] = {
-	"ヒューム♂","ヒューム♀",
-	"エルヴァーン♂","エルヴァーン♀",
-	"タルタル♂","タルタル♀",
-	"ミスラ","ガルカ","なし" };
-static const	LPCTSTR		OriginParts[] = {
-	"種族","顔","頭","胴","両手","両脚","両足",
-	"右手武器","左手武器","遠隔武器" };
-
 DWORD	ConvertStr2Dno2( char* DataName )
 {
 	int		Dno,Type,Hi,Lo;
@@ -116,78 +107,6 @@ DWORD	ConvertStr2Dno( char* DataName )
 	sscanf(DataName,"%d-%d,",&Hi,&Lo);
 	Dno = Type*0x10000 + Hi*0x80 + Lo%0x80;
 	return Dno ;
-}
-
-BOOL GetFileNameFromDno(LPSTR filename,DWORD Dno)
-{
-	DWORD	dum1,dum2,dum3,no,ComboNo,ComboNoBkup;
-	char	ComboString[128],PartsName[64];
- 
-	no = LOWORD(Dno);
-
-	if( HIWORD(Dno)==1 ) wsprintf(filename,"%sROM\\%d\\%d.dat",ffxidir,no/0x80,no%0x80);
-	else if( HIWORD(Dno)==2 ) wsprintf(filename,"%sROM2\\%d\\%d.dat",ffxidir,no/0x80,no%0x80);
-	else if( HIWORD(Dno)==3 ) wsprintf(filename,"%sROM3\\%d\\%d.dat",ffxidir,no/0x80,no%0x80);
-	else if( HIWORD(Dno)==4 ) wsprintf(filename,"%sROM4\\%d\\%d.dat",ffxidir,no/0x80,no%0x80);
-	else if( HIWORD(Dno)==5 ) wsprintf(filename,"%sROM5\\%d\\%d.dat",ffxidir,no/0x80,no%0x80);
-	else if( HIWORD(Dno)==6 ) wsprintf(filename,"%sROM6\\%d\\%d.dat",ffxidir,no/0x80,no%0x80);
-	else if( HIWORD(Dno)==7 ) wsprintf(filename,"%sROM7\\%d\\%d.dat",ffxidir,no/0x80,no%0x80);
-	else if (HIWORD(Dno) == 8) wsprintf(filename, "%sROM8\\%d\\%d.dat", ffxidir, no / 0x80, no % 0x80);
-	else if (HIWORD(Dno) == 9) wsprintf(filename, "%sROM9\\%d\\%d.dat", ffxidir, no / 0x80, no % 0x80);
-	else if (HIWORD(Dno) == 254) {
-		sprintf(ComboString,"%d-%d-%d,",HIWORD(Dno),LOWORD(Dno)/0x80,LOWORD(Dno)%0x80);
-		ComboNoBkup = SendMessage(GetDlgItem(hDlg2, IDC_COMBO10), CB_GETCURSEL, 0L, 0L);
-		ComboNo = SendMessage(GetDlgItem(hDlg2, IDC_COMBO10), CB_FINDSTRING, 0, (LPARAM)ComboString);
-		SendMessage(GetDlgItem(hDlg2, IDC_COMBO10), CB_SETCURSEL, ComboNo, 0);
-		GetWindowText(GetDlgItem(hDlg2, IDC_COMBO10), ComboString, sizeof(ComboString));
-		SendMessage(GetDlgItem(hDlg2, IDC_COMBO10), CB_SETCURSEL, ComboNoBkup, 0);
-		sscanf(ComboString,"%d-%d-%d,%s",&dum1,&dum2,&dum3,PartsName);
-		wsprintf(filename,"%s\\List\\Original\\NPC\\%s",execDir,PartsName);
-	} else if( HIWORD(Dno)>=255 ) {
-		sprintf(ComboString,"%d-%d-%d,",HIWORD(Dno),LOWORD(Dno)/0x80,LOWORD(Dno)%0x80);
-		switch( LOWORD(Dno)/0x80 ) {
-			case 1:
-				ComboNo = SendMessage(GetDlgItem(hDlg2, IDC_COMBO2), CB_FINDSTRING, 0, (LPARAM)ComboString);
-				GetWindowText(GetDlgItem(hDlg2, IDC_COMBO2), ComboString, sizeof(ComboString));
-				break;
-			case 2:
-				ComboNo = SendMessage(GetDlgItem(hDlg2, IDC_COMBO3), CB_FINDSTRING, 0, (LPARAM)ComboString);
-				GetWindowText(GetDlgItem(hDlg2, IDC_COMBO3), ComboString, sizeof(ComboString));
-				break;
-			case 3:
-				ComboNo = SendMessage(GetDlgItem(hDlg2, IDC_COMBO4), CB_FINDSTRING, 0, (LPARAM)ComboString);
-				GetWindowText(GetDlgItem(hDlg2, IDC_COMBO4), ComboString, sizeof(ComboString));
-				break;
-			case 4:
-				ComboNo = SendMessage(GetDlgItem(hDlg2, IDC_COMBO5), CB_FINDSTRING, 0, (LPARAM)ComboString);
-				GetWindowText(GetDlgItem(hDlg2, IDC_COMBO5), ComboString, sizeof(ComboString));
-				break;
-			case 5:
-				ComboNo = SendMessage(GetDlgItem(hDlg2, IDC_COMBO6), CB_FINDSTRING, 0, (LPARAM)ComboString);
-				GetWindowText(GetDlgItem(hDlg2, IDC_COMBO6), ComboString, sizeof(ComboString));
-				break;
-			case 6:
-				ComboNo = SendMessage(GetDlgItem(hDlg2, IDC_COMBO7), CB_FINDSTRING, 0, (LPARAM)ComboString);
-				GetWindowText(GetDlgItem(hDlg2, IDC_COMBO7), ComboString, sizeof(ComboString));
-				break;
-			case 7:
-				ComboNo = SendMessage(GetDlgItem(hDlg2, IDC_COMBO10), CB_FINDSTRING, 0, (LPARAM)ComboString);
-				GetWindowText(GetDlgItem(hDlg2, IDC_COMBO10), ComboString, sizeof(ComboString));
-				break;
-			case 8:
-				ComboNo = SendMessage(GetDlgItem(hDlg2, IDC_COMBO11), CB_FINDSTRING, 0, (LPARAM)ComboString);
-				GetWindowText(GetDlgItem(hDlg2, IDC_COMBO11), ComboString, sizeof(ComboString));
-				break;
-			case 9:
-				ComboNo = SendMessage(GetDlgItem(hDlg2, IDC_COMBO12), CB_FINDSTRING, 0, (LPARAM)ComboString);
-				GetWindowText(GetDlgItem(hDlg2, IDC_COMBO12), ComboString, sizeof(ComboString));
-				break;
-		}
-		sscanf(ComboString,"%d-%d-%d,%s",&dum1,&dum2,&dum3,PartsName);
-		wsprintf(filename,"%s\\List\\Original\\%s\\%s\\%s",
-		execDir,OriginRace[HIWORD(Dno)-255],OriginParts[LOWORD(Dno)/0x80],PartsName);
-	}
-	return TRUE;
 }
 
 DWORD _GetFileNameFromIDsub(DWORD dwV,DWORD dwID)
@@ -332,6 +251,10 @@ int __stdcall WinMain( HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show )
 			lstrcat(ffxidir,"\\");
 		}
 	}
+	g_modelConfig.ffxiDir          = ffxidir;
+	g_modelConfig.listDir          = std::string(execDir) + "\\List";
+	g_modelConfig.meshRedirectPath = g_meshPath;
+	g_modelConfig.texRedirectPath  = g_texPath;
 	timeBeginPeriod( 1 );
 
 	//============================================================

@@ -311,6 +311,7 @@
     <ClCompile Include="Model_Common.cpp" />
     <ClCompile Include="Model_Mesh.cpp" />
     <ClCompile Include="Model_Anim.cpp" />
+    <ClCompile Include="ModelConfig.cpp" />
     <ClCompile Include="Render.cpp">
       <Optimization Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">MaxSpeed</Optimization>
       <PreprocessorDefinitions Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">%(PreprocessorDefinitions)</PreprocessorDefinitions>
@@ -336,6 +337,7 @@
     <ClInclude Include="Dx.h" />
     <ClInclude Include="DxMath.h" />
     <ClInclude Include="Model.h" />
+    <ClInclude Include="ModelConfig.h" />
     <ClInclude Include="Render.h" />
     <ClInclude Include="resource.h" />
     <ClInclude Include="WinMain.h" />

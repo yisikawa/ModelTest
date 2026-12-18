@@ -9,10 +9,16 @@
 #include "Dx.h"
 #include "Render.h"
 #include "Model.h"
+#include "ModelConfig.h"
+
+template <size_t N>
+static bool ResolveDno( char (&out)[N], DWORD dno )
+{
+	return GetFileNameFromDno( out, N, dno, g_modelConfig );
+}
 
 //Function
 DWORD _GetFileNameFromIDsub(DWORD dwV,DWORD dwID);
-BOOL GetFileNameFromDno(LPSTR filename,DWORD dwID);
 BOOL GetFileNameFromDir(LPSTR filename,char *DataName );
 DWORD	ConvertStr2Dno( char* DataName );
 
@@ -35,7 +41,6 @@ extern D3DXMATRIX g_mProjLight;
 
 // Model_Common.cpp で定義されているユーティリティ関数の宣言
 extern int Trim(char *s);
-extern bool convert_path(char *path, const char *target);
 extern void convert_texture_path(char *path);
 extern	CPC			*pPC;
 extern	CNPC		*pNPC;
@@ -43,8 +48,6 @@ extern	bool		g_mPCFlag;
 extern	bool		g_mDispToon,g_mDispToon2,g_mDispBone;
 extern	bool		g_mDispBackFace;
 extern	int			g_mDispBoneNo,g_mShlBoneNoR,g_mShlBoneNoL;
-extern	char		g_meshPath[];
-extern	char		g_texPath[];
 
 // Model_Common.cpp で定義されている変数・テーブルを extern で参照
 extern int			g_mPCMotion;
@@ -270,8 +273,8 @@ HRESULT CModel::LoadMeshFromFile( char *FileName, unsigned long FVF,int PartsNo 
 	int dwSize;
 	unsigned long	cnt;
 	strcpy(path, FileName);
-	if (strlen(g_meshPath) > 0) {
-		convert_path(path, g_meshPath);
+	if ( !g_modelConfig.meshRedirectPath.empty() ) {
+		convert_path( path, sizeof(path), g_modelConfig.meshRedirectPath.c_str() );
 	}
 	HANDLE hFile = CreateFile(path,GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,FILE_ATTRIBUTE_ARCHIVE,NULL);
 	if( hFile!=INVALID_HANDLE_VALUE ){
@@ -1219,19 +1222,19 @@ bool CPC::LoadDefaultMotion( void )
 {
 	char	FileName[128];
 
-	GetFileNameFromDno( FileName, (DWORD)(0x10000+g_mBaseMotionFileNo[GetType()]) );
+	ResolveDno( FileName, (DWORD)(0x10000+g_mBaseMotionFileNo[GetType()]) );
 	LoadMotionFromFile( FileName );
 	// Body 1
 	if( GetInfoLWeapon()==1 ) 
-		GetFileNameFromDno( FileName, (DWORD)(0x10000+g_mBaseMotionFileNo[GetType()]+2) );
+		ResolveDno( FileName, (DWORD)(0x10000+g_mBaseMotionFileNo[GetType()]+2) );
 	else 
-		GetFileNameFromDno( FileName, (DWORD)(0x10000+g_mBaseMotionFileNo[GetType()]+1) );
+		ResolveDno( FileName, (DWORD)(0x10000+g_mBaseMotionFileNo[GetType()]+1) );
 	LoadMotionFromFile( FileName );
 	// Legs 2
 	if( GetInfoBody()==2 ) 
-		GetFileNameFromDno( FileName, (DWORD)(0x10000+g_mBaseMotionFileNo[GetType()]+4) );
+		ResolveDno( FileName, (DWORD)(0x10000+g_mBaseMotionFileNo[GetType()]+4) );
 	else 
-		GetFileNameFromDno( FileName, (DWORD)(0x10000+g_mBaseMotionFileNo[GetType()]+3) );
+		ResolveDno( FileName, (DWORD)(0x10000+g_mBaseMotionFileNo[GetType()]+3) );
 	LoadMotionFromFile( FileName );
 	return true;
 }
@@ -1263,50 +1266,50 @@ bool CPC::LoadPCParts()
 	//  ファイルのロード
 	//==============================================================
 	// ボーンのロード
-	GetFileNameFromDno(FileName,GetRace());
+	ResolveDno(FileName,GetRace());
 	if( CountBoneFromFile( FileName ) <=0 ) return false;
 	hr = LoadBoneFromFile( FileName );
 
 
 	// 顔　テクスチャ、メッシュのロード
-	GetFileNameFromDno(FileName,GetFace());
+	ResolveDno(FileName,GetFace());
 	if( CountTextureFromFile( FileName ) > 0 ) {
 		hr = LoadTextureFromFile( FileName );
 		hr = LoadMeshFromFile( FileName, FVF, 1 );
 	}
 	// 防具　頭　テクスチャ、メッシュのロード
-	GetFileNameFromDno(FileName,GetHead());
+	ResolveDno(FileName,GetHead());
 	if( CountTextureFromFile( FileName ) > 0 ) {
 		hr = LoadTextureFromFile( FileName );
 		hr = LoadMeshFromFile( FileName, FVF, 2 );
 	}
 	// 防具　胴　テクスチャ、メッシュのロード
-	GetFileNameFromDno(FileName,GetBody());
+	ResolveDno(FileName,GetBody());
 	if( CountTextureFromFile( FileName ) > 0 ) {
 		hr = LoadTextureFromFile( FileName );
 		hr = LoadMeshFromFile( FileName, FVF, 3 );
 		SetInfoBody( LoadInfoFromFile( FileName, 0x19) );
 	}
 	// 防具　手　テクスチャ、メッシュのロード
-	GetFileNameFromDno(FileName,GetHand());
+	ResolveDno(FileName,GetHand());
 	if( CountTextureFromFile( FileName ) > 0 ) {
 		hr = LoadTextureFromFile( FileName );
 		hr = LoadMeshFromFile( FileName, FVF, 4 );
 	}
 	// 防具　脚　テクスチャ、メッシュのロード
-	GetFileNameFromDno(FileName,GetLegs());
+	ResolveDno(FileName,GetLegs());
 	if( CountTextureFromFile( FileName ) > 0 ) {
 		hr = LoadTextureFromFile( FileName );
 		hr = LoadMeshFromFile( FileName, FVF, 5 );
 	}
 	// 防具　足　テクスチャ、メッシュのロード
-	GetFileNameFromDno(FileName,GetFoot());
+	ResolveDno(FileName,GetFoot());
 	if( CountTextureFromFile( FileName ) > 0 ) {
 		hr = LoadTextureFromFile( FileName );
 		hr = LoadMeshFromFile( FileName, FVF, 6 );
 	}
 	//武器　右手　　テクスチャ、メッシュのロード
-	GetFileNameFromDno(FileName,GetRightWeapon());
+	ResolveDno(FileName,GetRightWeapon());
 	if( CountTextureFromFile( FileName ) > 0 ) {
 		hr = LoadTextureFromFile( FileName );
 		hr = LoadMeshFromFile( FileName, FVF, 7 );
@@ -1314,7 +1317,7 @@ bool CPC::LoadPCParts()
 	SetInfoRWeapon( LoadInfoFromFile( FileName , 0x13 ) );
 	SetInfoRWeapon2( LoadInfoFromFile( FileName , 0x16 ) );
 	//武器　左手　　テクスチャ、メッシュのロード
-	GetFileNameFromDno(FileName,GetLeftWeapon());
+	ResolveDno(FileName,GetLeftWeapon());
 	if( CountTextureFromFile( FileName ) > 0 ) {
 		hr = LoadTextureFromFile( FileName );
 		hr = LoadMeshFromFile( FileName, FVF, 8 );
@@ -1322,7 +1325,7 @@ bool CPC::LoadPCParts()
 	SetInfoLWeapon( LoadInfoFromFile( FileName , 0x15 ) );
 	SetInfoLWeapon2( LoadInfoFromFile( FileName , 0x13 ) );
 	//遠隔　　　テクスチャ、メッシュのロード
-	GetFileNameFromDno(FileName,GetRemoteWeapon());
+	ResolveDno(FileName,GetRemoteWeapon());
 	if( CountTextureFromFile( FileName ) > 0 ) {
 		hr = LoadTextureFromFile( FileName );
 		hr = LoadMeshFromFile( FileName, FVF, 9 );
@@ -1387,26 +1390,26 @@ bool CPC::LoadPCMotion()
 		case 1:
 			idx = GetInfoRWeapon() & 0x0f;
 			if (idx == g_mkatanaINFO[GetType()]) {
-				GetFileNameFromDno(FileName, (DWORD)(0x10000 +
+				ResolveDno(FileName, (DWORD)(0x10000 +
 					g_mMotionB2FileNo[GetType()] + 1));
 				LoadMotionFromFile(FileName);
 				if (GetInfoBody() == 2)
-					GetFileNameFromDno(FileName, (DWORD)(0x10000 +
+					ResolveDno(FileName, (DWORD)(0x10000 +
 					g_mMotionB2FileNo[GetType()] + g_mmotionB2num[GetType()] * 2 + 1));
 				else
-					GetFileNameFromDno(FileName, (DWORD)(0x10000 +
+					ResolveDno(FileName, (DWORD)(0x10000 +
 					g_mMotionB2FileNo[GetType()] + g_mmotionB2num[GetType()] + 1));
 				LoadMotionFromFile(FileName);
 			}
 			else if (idx == g_msinobiINFO[GetType()]) {
-				GetFileNameFromDno(FileName, (DWORD)(0x10000 +
+				ResolveDno(FileName, (DWORD)(0x10000 +
 					g_mMotionB2FileNo[GetType()]));
 				LoadMotionFromFile(FileName);
 				if (GetInfoBody() == 2)
-					GetFileNameFromDno(FileName, (DWORD)(0x10000 +
+					ResolveDno(FileName, (DWORD)(0x10000 +
 					g_mMotionB2FileNo[GetType()] + g_mmotionB2num[GetType()] * 2));
 				else
-					GetFileNameFromDno(FileName, (DWORD)(0x10000 +
+					ResolveDno(FileName, (DWORD)(0x10000 +
 					g_mMotionB2FileNo[GetType()] + g_mmotionB2num[GetType()]));
 				LoadMotionFromFile(FileName);
 			}
@@ -1418,51 +1421,51 @@ bool CPC::LoadPCMotion()
 					idx--;
 					if (GetType() == 3) idx--;
 				}
-				GetFileNameFromDno(FileName, (DWORD)(0x10000 +
+				ResolveDno(FileName, (DWORD)(0x10000 +
 					g_mMotionBFileNo[GetType()] + idx));
 				LoadMotionFromFile(FileName);
 				if (GetInfoBody() == 2)
-					GetFileNameFromDno(FileName, (DWORD)(0x10000 +
+					ResolveDno(FileName, (DWORD)(0x10000 +
 					g_mMotionBFileNo[GetType()] + g_mmotionBnum[GetType()] * 2 + idx));
 				else
-					GetFileNameFromDno(FileName, (DWORD)(0x10000 +
+					ResolveDno(FileName, (DWORD)(0x10000 +
 					g_mMotionBFileNo[GetType()] + g_mmotionBnum[GetType()] + idx));
 				LoadMotionFromFile(FileName);
 			}
 			//			if( GetInfoLWeapon()==0 && (BYTE)GetInfoLWeapon2()<g_mmotionBLnum[GetType()] ) {
 			if (GetInfoLWeapon() == 0 && GetInfoLWeapon2() >= 0 && GetInfoRWeapon() >= 0) {
-				GetFileNameFromDno(FileName, (DWORD)(0x10000 +
+				ResolveDno(FileName, (DWORD)(0x10000 +
 					g_mMotionBLFileNo[GetType()] + g_mBLCnvTbl[GetType()][GetInfoLWeapon2()]));
 				LoadMotionFromFile(FileName);
-				GetFileNameFromDno(FileName, (DWORD)(0x10000 + g_mMotionBLFileNo[GetType()] +
+				ResolveDno(FileName, (DWORD)(0x10000 + g_mMotionBLFileNo[GetType()] +
 					g_mmotionBLnum[GetType()] * 3 + g_mBLCnvTbl[GetType()][GetInfoRWeapon()]));
 				LoadMotionFromFile(FileName);
 				if (GetInfoBody() == 2) {
-					GetFileNameFromDno(FileName, (DWORD)(0x10000 + g_mMotionBLFileNo[GetType()] +
+					ResolveDno(FileName, (DWORD)(0x10000 + g_mMotionBLFileNo[GetType()] +
 						g_mmotionBLnum[GetType()] * 2 + g_mBLCnvTbl[GetType()][GetInfoLWeapon2()]));
 					LoadMotionFromFile(FileName);
-					GetFileNameFromDno(FileName, (DWORD)(0x10000 + g_mMotionBLFileNo[GetType()] +
+					ResolveDno(FileName, (DWORD)(0x10000 + g_mMotionBLFileNo[GetType()] +
 						g_mmotionBLnum[GetType()] * 5 + g_mBLCnvTbl[GetType()][GetInfoLWeapon2()]));
 					LoadMotionFromFile(FileName);
 				}
 				else {
-					GetFileNameFromDno(FileName, (DWORD)(0x10000 + g_mMotionBLFileNo[GetType()] +
+					ResolveDno(FileName, (DWORD)(0x10000 + g_mMotionBLFileNo[GetType()] +
 						g_mmotionBLnum[GetType()] * 1 + g_mBLCnvTbl[GetType()][GetInfoRWeapon()]));
 					LoadMotionFromFile(FileName);
-					GetFileNameFromDno(FileName, (DWORD)(0x10000 + g_mMotionBLFileNo[GetType()] +
+					ResolveDno(FileName, (DWORD)(0x10000 + g_mMotionBLFileNo[GetType()] +
 						g_mmotionBLnum[GetType()] * 4 + g_mBLCnvTbl[GetType()][GetInfoRWeapon()]));
 					LoadMotionFromFile(FileName);
 				}
 			}
 			break;
 		case 2:
-			GetFileNameFromDno(FileName, (DWORD)(0x10000 + g_mMotionEFileNo[GetType()] ));
+			ResolveDno(FileName, (DWORD)(0x10000 + g_mMotionEFileNo[GetType()] ));
 			LoadMotionFromFile(FileName);
 			if (GetInfoBody() == 2)
-				GetFileNameFromDno(FileName, (DWORD)(0x10000 +
+				ResolveDno(FileName, (DWORD)(0x10000 +
 				g_mMotionEFileNo[GetType()] + g_mmotionEnum * 2));
 			else
-				GetFileNameFromDno(FileName, (DWORD)(0x10000 +
+				ResolveDno(FileName, (DWORD)(0x10000 +
 				g_mMotionAFileNo[GetType()] + g_mmotionEnum ));
 			LoadMotionFromFile(FileName);
 			break;
@@ -1568,7 +1571,7 @@ bool CNPC::LoadNPCMotion()
 	char FileName[512];
 	InitMotionData();
 	if( (GetBody()&0xffff) == 0 ) return false;
-	GetFileNameFromDno(FileName,GetBody());
+	ResolveDno(FileName,GetBody());
 	LoadMotionFromFile( FileName);
 	SetMotion3FromList( 0, GetMotionName() );
 	return true;
@@ -1594,7 +1597,7 @@ bool CNPC::LoadNPC()
 	//==============================================================
 	//  ファイルのロード
 	//==============================================================
-	GetFileNameFromDno(FileName,GetBody());
+	ResolveDno(FileName,GetBody());
 	if( CountBoneFromFile( FileName ) <= 0 ) return false;
 	//==============================================================
 	//  ファイルのロード

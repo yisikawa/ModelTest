@@ -9,7 +9,6 @@
 
 // Model_Common.cpp で定義されているユーティリティ関数の宣言
 extern int Trim(char *s);
-extern bool convert_path(char *path, const char *target);
 extern void convert_texture_path(char *path);
 
 // 他のファイルで定義されているグローバル変数の宣言
