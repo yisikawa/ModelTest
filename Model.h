@@ -365,12 +365,12 @@ public:
 	virtual void AddMotion( int No, int Keys,
 					float Times, DAT2B *bDat, float *fDat);
 	virtual	float		GetFinalTime( void );
-	virtual D3DXMATRIX *GetMotionMatrix(float time, D3DXMATRIX *iMatrix);
-	virtual D3DXMATRIX *GetMotionMatrix2(float time);
-	virtual D3DXMATRIX *GetAnimationMatrix(int keyNo, D3DXMATRIX *iMatrix);
-	virtual D3DXMATRIX *GetMotionScaling(float time);
-	virtual D3DXMATRIX *GetMotionTranslate( float time );
-	virtual D3DXMATRIX *GetMotionRotation( float time );
+	virtual void GetMotionMatrix(float time, D3DXMATRIX *iMatrix, D3DXMATRIX *oMatrix);
+	virtual void GetMotionMatrix2(float time, D3DXMATRIX *oMatrix);
+	virtual void GetAnimationMatrix(int keyNo, D3DXMATRIX *iMatrix, D3DXMATRIX *oMatrix);
+	virtual void GetMotionScaling(float time, D3DXMATRIX *oMatrix);
+	virtual void GetMotionTranslate( float time, D3DXMATRIX *oMatrix );
+	virtual void GetMotionRotation( float time, D3DXMATRIX *oMatrix );
 	virtual int			SetBoneNo(int BoneNo);
 	virtual int			GetBoneNo(void);
 	virtual	bool		CopyMotionElement( CMotionElement *pAnimElement);
@@ -479,7 +479,6 @@ public:
 	virtual void	GetXAxis( D3DXVECTOR3 &pos );
 	virtual void	GetYAxis( D3DXVECTOR3 &pos );
 	virtual void	GetZAxis( D3DXVECTOR3 &pos );
-	virtual bool	GetScreenPosition( D3DXVECTOR4 &pos );
 }
 CData, *LPCData;
 

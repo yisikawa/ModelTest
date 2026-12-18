@@ -637,8 +637,10 @@ void CModel::DynamicTransform(void)
 	int i;
 
 	for (i = 0; i<m_nBone; i++) {
+		D3DXMATRIX motion;
+		m_MotionArray[i].GetMotionMatrix(m_Time, &m_Bones[i].m_mTransform, &motion);
 		m_Bones[i].m_mWorld = m_Bones[i].m_mTransform;
-		m_Bones[i].m_mWorld *= *(m_MotionArray[i].GetMotionMatrix(m_Time, &m_Bones[i].m_mTransform));
+		m_Bones[i].m_mWorld *= motion;
 	}
 	for (i = 0; i<m_nBone; i++) {
 		if (m_Bones[i].m_pParent)

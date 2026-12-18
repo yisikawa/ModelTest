@@ -1064,15 +1064,10 @@ bool CModel::outputFBXAnimation(FbxScene* pScene, const std::unordered_map<std::
                     if (fbxTime > fbxEnd) fbxEnd = fbxTime;
 			D3DXMATRIX iMatrix;
 			if (keyNum > 0) {
-				// GetAnimationMatrix のNULLチェック
-				D3DXMATRIX* pAnimMat = m_MotionArray[tboneNo].GetAnimationMatrix(k, &m_Bones[tboneNo].m_mTransform);
-				if (pAnimMat != NULL) {
-					iMatrix = m_Bones[tboneNo].m_mTransform;
-					iMatrix *= *pAnimMat;
-				} else {
-					// アニメーション行列が取得できない場合はバインドポーズをそのまま使用
-					iMatrix = m_Bones[tboneNo].m_mTransform;
-				}
+				D3DXMATRIX animMat;
+				m_MotionArray[tboneNo].GetAnimationMatrix(k, &m_Bones[tboneNo].m_mTransform, &animMat);
+				iMatrix = m_Bones[tboneNo].m_mTransform;
+				iMatrix *= animMat;
 			} else {
 				iMatrix = m_Bones[i].m_mTransform;
 			}
@@ -1749,8 +1744,10 @@ bool CModel::outputAnimationX(FILE* fd, int boneNo) {
 	for (int i = 0; i < tkeyNum; i++) {
 		float fTime = (float)m_MotionArray[tboneNo].m_pRotationKeys[i].Time;
 		if (keyNum > 0) {
+			D3DXMATRIX animMat;
+			m_MotionArray[tboneNo].GetAnimationMatrix(i, &m_Bones[tboneNo].m_mTransform, &animMat);
 			iMatrix = m_Bones[tboneNo].m_mTransform;
-			iMatrix *= *(m_MotionArray[tboneNo].GetAnimationMatrix(i, &m_Bones[tboneNo].m_mTransform));
+			iMatrix *= animMat;
 		}
 		else {
 			iMatrix = m_Bones[boneNo].m_mTransform;
