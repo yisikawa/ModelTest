@@ -2,7 +2,6 @@
 #include "Dx.h"
 #include "Render.h"
 #include "Model.h"
-#include <d3dx11.h>
 
 #include <iostream>
 #include <sstream>
