@@ -11,6 +11,7 @@
 #include "model.h"
 #include "resource.h"
 #include "ModelConfig.h"
+#include "FbxExport.h"
 #include <commdlg.h>
 #include <string>
 #include <vector>
@@ -1469,7 +1470,7 @@ static short	x1=-1,y1=-1,x2,y2;
 				bool withAnim = !(GetKeyState(VK_SHIFT) & 0x8000);
 				if (g_mPCFlag) {
 					if (GetSaveFileName(&sfbx)) {
-						if (!pPC->saveFBX(szFPathfbx, szFNamefbx, withAnim)) {
+						if (!SaveFBX(*pPC, szFPathfbx, szFNamefbx, withAnim)) {
 							wsprintf(strmsg, "ファイル %s　は正しく処理できませんでした", szFPathfbx);
 							MessageBox(NULL, strmsg, "セーブファイルオープン", MB_OK | MB_ICONINFORMATION);
 						}
@@ -1477,7 +1478,7 @@ static short	x1=-1,y1=-1,x2,y2;
 				}
 				else {
 					if (GetSaveFileName(&sfbx)) {
-						if (!pNPC->saveFBX(szFPathfbx, szFNamefbx, withAnim)) {
+						if (!SaveFBX(*pNPC, szFPathfbx, szFNamefbx, withAnim)) {
 							wsprintf(strmsg, "ファイル %s　は正しく処理できませんでした", szFPathfbx);
 							MessageBox(NULL, strmsg, "セーブファイルオープン", MB_OK | MB_ICONINFORMATION);
 						}

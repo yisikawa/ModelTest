@@ -4,7 +4,6 @@
 //======================================================================
 // INCLUDE
 //======================================================================
-#include <fbxsdk.h>
 #include "DxMath.h"
 #include <vector>
 #include <unordered_map>
@@ -284,6 +283,7 @@ CMaterial, LPCMaterial;
 typedef class CMesh : public CListBase
 {
 	friend class CModel;
+	friend class ModelFbxExporter;
 
 protected:
 	bool					m_FlipFlag;
@@ -356,6 +356,7 @@ CMesh, *LPCMesh;
 typedef class CMotionElement : public CListBase
 {
 	friend class CModel;
+	friend class ModelFbxExporter;
 
 protected:
 	// モーションデータ
@@ -418,6 +419,7 @@ CMotionFrame, LPCMotionFrame;
 typedef class CBone : public CListBase
 {
 	friend class CModel;
+	friend class ModelFbxExporter;
 
 protected:
 	CBone					*m_pParent;
@@ -523,24 +525,9 @@ struct WELDED_VERTEX {
 	int originalIndex;
 };
 
-struct MeshContext {
-	std::vector<int>           vertexRemap;    // [localVertexIdx] -> weldedIdx (0-based per mesh)
-	std::vector<WELDED_VERTEX> weldedVertices; // このメッシュ専用のユニーク頂点
-};
-
-struct PartMeshSource {
-	CMesh*      mesh;
-	MeshContext meshContext;
-	int         baseIndex;
-};
-
-struct PartMeshContext {
-	std::vector<PartMeshSource> sources;
-	std::vector<WELDED_VERTEX>  weldedVertices;
-};
-
 typedef class CModel : public CData
 {
+	friend class ModelFbxExporter;
 protected:
 	char					m_MotionName[64];
 	CList					m_Meshs;
@@ -583,7 +570,6 @@ public:
 	virtual bool	outputBone2VerNo(FILE *fd, int boneNo);
 	virtual bool	outputBone2VerWeight(FILE *fd, int boneNo);
 	virtual bool	saveX(char *FPath, char *FName);
-	virtual bool	saveFBX(char* FPath, char* FName, bool withAnimation = true);
 	virtual bool	outputConvMatrix(FILE *fd, D3DXMATRIX *iMatrix);
 	virtual bool	outputMatrix(FILE *fd, D3DXMATRIX *iMatrix);
 	virtual bool	outputMatrixSub(FILE *fd, D3DXMATRIX *iMatrix);
@@ -591,11 +577,6 @@ public:
 	virtual bool	outputMultiMeshX(char *FPath, char *Fname, FILE *fd);
 	virtual bool	outputVertex(FILE *fd);
 	virtual bool	outputFace(FILE* fd);
-	virtual bool	outputFBXVertex(FbxMesh *pfbxMesh);
-	virtual bool	outputFBXFace(FbxMesh* pfbxMesh, FbxLayerElementMaterial* pMaterialElement);
-	virtual bool	outputFBXBone(FbxNode* pRootNode,FbxScene* pScene,FbxMesh *pMesh);
-	virtual bool	SetFBXBone2VerNo(FbxCluster* pCBCluster, int boneNo);
-	virtual bool    outputFBXAnimation(FbxScene* pShene, const std::unordered_map<std::string, FbxNode*>& nodeMap);
 	virtual bool	outputNormal(FILE *fd);
 	virtual bool	outputNormalFace(FILE *fd);
 	virtual bool	outputTexCoord(FILE *fd);
@@ -613,33 +594,6 @@ public:
 	virtual bool    outputVerFace( FILE *fd, int partsNo, int type );
 	virtual int		countParts( int partsNo );
 	virtual bool    ConvertMesh(void);
-
-	// per-mesh FBX出力（マルチメッシュ対応）
-	virtual void OptimizeVerticesForMesh(CMesh* pMesh, MeshContext& ctx, bool enable);
-	virtual bool outputFBXVertexForMesh(FbxMesh* pfbxMesh, const MeshContext& ctx);
-	virtual bool outputFBXFaceForMesh(FbxMesh* pfbxMesh, CMesh* pMesh,
-	                                   FbxLayerElementMaterial* pMatElem, const MeshContext& ctx);
-	virtual bool createFBXBoneNodes(FbxNode* pRootNode, FbxScene* pScene,
-	                                 FbxNode*& outRootBoneNode,
-	                                 std::vector<FbxNode*>& outBoneNodes,
-	                                 FbxPose* bindPose);
-	virtual bool attachFBXSkinToMesh(FbxScene* pScene, FbxMesh* pfbxMesh, CMesh* srcMesh,
-	                                  int meshIdx, FbxNode* rootBoneNode,
-	                                  const std::vector<FbxNode*>& boneNodes,
-	                                  const MeshContext& ctx);
-	virtual bool SetFBXBone2VerNoForMesh(FbxCluster* pCluster, int boneNo,
-	                                      CMesh* pMesh, const MeshContext& ctx);
-	virtual int  countBone2VerForMesh(int boneNo, const MeshContext& ctx);
-
-	// per-parts FBX出力（PartsNo単位でCMeshを集約）
-	virtual void OptimizeVerticesForPart(const std::vector<CMesh*>& meshes, PartMeshContext& ctx, bool enable);
-	virtual bool outputFBXVertexForPart(FbxMesh* pfbxMesh, const PartMeshContext& ctx);
-	virtual bool outputFBXFaceForPart(FbxMesh* pfbxMesh, FbxLayerElementMaterial* pMatElem, const PartMeshContext& ctx);
-	virtual int  countBone2VerForPart(int boneNo, const PartMeshContext& ctx);
-	virtual bool SetFBXBone2VerNoForPart(FbxCluster* pCluster, int boneNo, const PartMeshContext& ctx);
-	virtual bool attachFBXSkinToPart(FbxScene* pScene, FbxMesh* pfbxMesh, int partsNo,
-	                                  FbxNode* rootBoneNode, const std::vector<FbxNode*>& boneNodes,
-	                                  const PartMeshContext& ctx);
 } CModel, *LPCModel;
 
 //======================================================================
