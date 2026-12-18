@@ -50,7 +50,6 @@ extern	bool		g_mDispBackFace;
 extern	int			g_mDispBoneNo,g_mShlBoneNoR,g_mShlBoneNoL;
 
 // Model_Common.cpp で定義されている変数・テーブルを extern で参照
-extern int			g_mPCMotion;
 extern int			g_mBaseMotionFileNo[];
 extern int			g_mMotionBFileNo[];
 extern int			g_mmotionBnum[];
@@ -1378,7 +1377,7 @@ bool CPC::LoadPCParts()
 //		モデル読み込み
 //
 //======================================================================
-bool CPC::LoadPCMotion()
+bool CPC::LoadPCMotion( int motionType )
 {
 	//unsigned long FVF = (D3DFVF_XYZ | D3DFVF_NORMAL | D3DFVF_TEX1);
 	//unsigned long FVF1 = (D3DFVF_XYZ|D3DFVF_NORMAL|D3DFVF_DIFFUSE|D3DFVF_TEX1);
@@ -1386,7 +1385,7 @@ bool CPC::LoadPCMotion()
 	BYTE	idx;
 	InitMotionData();
 	LoadDefaultMotion();
-	switch (g_mPCMotion) {
+	switch (motionType) {
 		case 1:
 			idx = GetInfoRWeapon() & 0x0f;
 			if (idx == g_mkatanaINFO[GetType()]) {

@@ -63,6 +63,7 @@ D3DXMATRIX			g_mProjLight;
 
 extern	long		g_mScreenWidth;
 extern	long		g_mScreenHeight;
+extern	int			g_mPCMotion;
 //-------------------------------------------------------------
 // デバッグ用に表示するテクスチャ用の構造体
 //-------------------------------------------------------------
@@ -272,7 +273,7 @@ bool InitRender( void )
 	g_mEye = g_mAt + g_mEyebase;
 	// PC load
 	if (!pPC->LoadPCParts()) return false;
-	if (!pPC->LoadPCMotion()) return false;
+	if (!pPC->LoadPCMotion(g_mPCMotion)) return false;
 	pPC->InitialTransform();
 	pPC->ConvertMesh();
 	pNPC->MirrorY();

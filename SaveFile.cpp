@@ -42,6 +42,7 @@ static void SaveTextureToPNG(const char* path, ID3D11Resource* pRes)
 extern	CPC* pPC;
 extern	CNPC* pNPC;
 extern	bool		g_mPCFlag;
+extern	int			g_mPCMotion;
 // 検索対象文字列
 int Trim(char* s);
 char* strrstr(const char* string, const char* pattern);// 検索対象文字列を指定する文字列で検索する
@@ -1318,13 +1319,13 @@ bool CModel::saveFBX(char* FPath, char* FName, bool withAnimation)
 				if (k >= (int)strlist.size()) {
 					strlist.push_back(mName);
 					pPC->SetMotionName(mName);
-					pPC->LoadPCMotion();
+					pPC->LoadPCMotion(g_mPCMotion);
 					outputFBXAnimation(fbxScene, nodeMap);
 				}
 				pMotionFrame = (CMotionFrame*)pMotionFrame->Next;
 			}
 			pPC->SetMotionName(nameback);
-			pPC->LoadPCMotion();
+			pPC->LoadPCMotion(g_mPCMotion);
 		}
 		else {
 			CMotionFrame* pMotionFrame = (CMotionFrame*)pNPC->m_motions.Top();
@@ -1457,13 +1458,13 @@ bool CModel::saveX(char* FPath, char* FName)
 			if (k >= (int)strlist.size()) {
 				strlist.push_back(mName);
 				pPC->SetMotionName(mName);
-				pPC->LoadPCMotion();
+				pPC->LoadPCMotion(g_mPCMotion);
 				outputAnimationSet(fd, mName);
 			}
 			pMotionFrame = (CMotionFrame*)pMotionFrame->Next;
 		}
 		pPC->SetMotionName(nameback);
-		pPC->LoadPCMotion();
+		pPC->LoadPCMotion(g_mPCMotion);
 	}
 	else {
 		CMotionFrame* pMotionFrame = (CMotionFrame*)pNPC->m_motions.Top();

@@ -658,7 +658,7 @@ public:
 	CPC();
 	virtual ~CPC();
 	virtual	bool	LoadPCParts( void );
-	virtual	bool	LoadPCMotion( void );
+	virtual	bool	LoadPCMotion( int motionType );
 	virtual	bool	Get8010Flag( void );
 	virtual	bool	LoadDefaultMotion( void );
 	virtual	void	SetInventoryInit(void);

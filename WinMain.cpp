@@ -836,7 +836,7 @@ LRESULT CALLBACK Dlg2Proc(HWND in_hWnd, UINT in_Message,WPARAM in_wParam, LPARAM
 						ChangeInventory( in_hWnd, RaceName );
 						Inventory_init();
 						pPC->LoadPCParts();
-						pPC->LoadPCMotion();
+						pPC->LoadPCMotion(g_mPCMotion);
 						pPC->InitialTransform();
 						pPC->ConvertMesh();
 						while (SendMessage(GetDlgItem(in_hWnd, IDC_COMBO8), CB_GETCOUNT, 0, 0) != 0) {
@@ -855,7 +855,7 @@ LRESULT CALLBACK Dlg2Proc(HWND in_hWnd, UINT in_Message,WPARAM in_wParam, LPARAM
 						SendMessage(GetDlgItem(in_hWnd, IDC_COMBO8), CB_SETCURSEL, (WPARAM)0, 0L);
 						GetWindowText(GetDlgItem(in_hWnd, IDC_COMBO8), ComboString, sizeof(ComboString));
 						pPC->SetMotionName(ComboString);
-						pPC->LoadPCMotion();
+						pPC->LoadPCMotion(g_mPCMotion);
 					}
 					break;
 				case IDC_COMBO2:
@@ -864,7 +864,7 @@ LRESULT CALLBACK Dlg2Proc(HWND in_hWnd, UINT in_Message,WPARAM in_wParam, LPARAM
 						GetWindowText(GetDlgItem(in_hWnd, IDC_COMBO2), ComboString, sizeof(ComboString));
 						pPC->SetFace(ConvertStr2Dno2( ComboString ));
 						pPC->LoadPCParts();
-						pPC->LoadPCMotion();
+						pPC->LoadPCMotion(g_mPCMotion);
 						pPC->InitialTransform();
 						pPC->ConvertMesh();
 					}
@@ -875,7 +875,7 @@ LRESULT CALLBACK Dlg2Proc(HWND in_hWnd, UINT in_Message,WPARAM in_wParam, LPARAM
 						GetWindowText(GetDlgItem(in_hWnd, IDC_COMBO3), ComboString, sizeof(ComboString));
 						pPC->SetHead(ConvertStr2Dno2( ComboString ));
 						pPC->LoadPCParts();
-						pPC->LoadPCMotion();
+						pPC->LoadPCMotion(g_mPCMotion);
 						pPC->InitialTransform();
 						pPC->ConvertMesh();
 					}
@@ -886,7 +886,7 @@ LRESULT CALLBACK Dlg2Proc(HWND in_hWnd, UINT in_Message,WPARAM in_wParam, LPARAM
 						GetWindowText(GetDlgItem(in_hWnd, IDC_COMBO4), ComboString, sizeof(ComboString));
 						pPC->SetBody(ConvertStr2Dno2( ComboString ));
 						pPC->LoadPCParts();
-						pPC->LoadPCMotion();
+						pPC->LoadPCMotion(g_mPCMotion);
 						pPC->InitialTransform();
 						pPC->ConvertMesh();
 					}
@@ -897,7 +897,7 @@ LRESULT CALLBACK Dlg2Proc(HWND in_hWnd, UINT in_Message,WPARAM in_wParam, LPARAM
 						GetWindowText(GetDlgItem(in_hWnd, IDC_COMBO5), ComboString, sizeof(ComboString));
 						pPC->SetHand(ConvertStr2Dno2( ComboString ));
 						pPC->LoadPCParts();
-						pPC->LoadPCMotion();
+						pPC->LoadPCMotion(g_mPCMotion);
 						pPC->InitialTransform();
 						pPC->ConvertMesh();
 					}
@@ -908,7 +908,7 @@ LRESULT CALLBACK Dlg2Proc(HWND in_hWnd, UINT in_Message,WPARAM in_wParam, LPARAM
 						GetWindowText(GetDlgItem(in_hWnd, IDC_COMBO6), ComboString, sizeof(ComboString));
 						pPC->SetLegs(ConvertStr2Dno2( ComboString ));
 						pPC->LoadPCParts();
-						pPC->LoadPCMotion();
+						pPC->LoadPCMotion(g_mPCMotion);
 						pPC->InitialTransform();
 						pPC->ConvertMesh();
 					}
@@ -919,7 +919,7 @@ LRESULT CALLBACK Dlg2Proc(HWND in_hWnd, UINT in_Message,WPARAM in_wParam, LPARAM
 						GetWindowText(GetDlgItem(in_hWnd, IDC_COMBO7), ComboString, sizeof(ComboString));
 						pPC->SetFoot(ConvertStr2Dno2( ComboString ));
 						pPC->LoadPCParts();
-						pPC->LoadPCMotion();
+						pPC->LoadPCMotion(g_mPCMotion);
 						pPC->InitialTransform();
 						pPC->ConvertMesh();
 					}
@@ -929,7 +929,7 @@ LRESULT CALLBACK Dlg2Proc(HWND in_hWnd, UINT in_Message,WPARAM in_wParam, LPARAM
 						//	PCのモーション設定
 						GetWindowText(GetDlgItem(in_hWnd, IDC_COMBO8), ComboString, sizeof(ComboString));
 						pPC->SetMotionName(ComboString);
-						pPC->LoadPCMotion();
+						pPC->LoadPCMotion(g_mPCMotion);
 						UpdateAnimControlState(in_hWnd);
 					}
 					break;
@@ -948,7 +948,7 @@ LRESULT CALLBACK Dlg2Proc(HWND in_hWnd, UINT in_Message,WPARAM in_wParam, LPARAM
 						GetWindowText(GetDlgItem(in_hWnd, IDC_COMBO10), ComboString, sizeof(ComboString));
 						pPC->SetRightWeapon(ConvertStr2Dno2( ComboString ));
 						pPC->LoadPCParts();
-						pPC->LoadPCMotion();
+						pPC->LoadPCMotion(g_mPCMotion);
 						pPC->InitialTransform();
 						pPC->ConvertMesh();
 					}
@@ -959,7 +959,7 @@ LRESULT CALLBACK Dlg2Proc(HWND in_hWnd, UINT in_Message,WPARAM in_wParam, LPARAM
 						GetWindowText(GetDlgItem(in_hWnd, IDC_COMBO11), ComboString, sizeof(ComboString));
 						pPC->SetLeftWeapon(ConvertStr2Dno2( ComboString ));
 						pPC->LoadPCParts();
-						pPC->LoadPCMotion();
+						pPC->LoadPCMotion(g_mPCMotion);
 						pPC->InitialTransform();
 						pPC->ConvertMesh();
 					}
@@ -970,7 +970,7 @@ LRESULT CALLBACK Dlg2Proc(HWND in_hWnd, UINT in_Message,WPARAM in_wParam, LPARAM
 						GetWindowText(GetDlgItem(in_hWnd, IDC_COMBO12), ComboString, sizeof(ComboString));
 						pPC->SetRemoteWeapon(ConvertStr2Dno2( ComboString ));
 						pPC->LoadPCParts();
-						pPC->LoadPCMotion();
+						pPC->LoadPCMotion(g_mPCMotion);
 						pPC->InitialTransform();
 						pPC->ConvertMesh();
 					}
@@ -1008,7 +1008,7 @@ LRESULT CALLBACK Dlg2Proc(HWND in_hWnd, UINT in_Message,WPARAM in_wParam, LPARAM
 					if (IsDlgButtonChecked(in_hWnd, IDC_RADIO1) == BST_CHECKED) {
 						g_mPCMotion = 0;
 					}
-					pPC->LoadPCMotion();
+					pPC->LoadPCMotion(g_mPCMotion);
 					while (SendMessage(GetDlgItem(in_hWnd, IDC_COMBO8), CB_GETCOUNT, 0, 0) != 0) {
 						SendMessage(GetDlgItem(in_hWnd, IDC_COMBO8), CB_DELETESTRING, 0, 0);
 					}
@@ -1025,13 +1025,13 @@ LRESULT CALLBACK Dlg2Proc(HWND in_hWnd, UINT in_Message,WPARAM in_wParam, LPARAM
 					SendMessage(GetDlgItem(in_hWnd, IDC_COMBO8), CB_SETCURSEL, (WPARAM)0, 0L);
 					GetWindowText(GetDlgItem(in_hWnd, IDC_COMBO8), ComboString, sizeof(ComboString));
 					pPC->SetMotionName(ComboString);
-					pPC->LoadPCMotion();
+					pPC->LoadPCMotion(g_mPCMotion);
 					break;
 				case IDC_RADIO2:
 					if (IsDlgButtonChecked(in_hWnd, IDC_RADIO2) == BST_CHECKED) {
 						g_mPCMotion = 1;
 					}
-					pPC->LoadPCMotion();
+					pPC->LoadPCMotion(g_mPCMotion);
 					while (SendMessage(GetDlgItem(in_hWnd, IDC_COMBO8), CB_GETCOUNT, 0, 0) != 0) {
 						SendMessage(GetDlgItem(in_hWnd, IDC_COMBO8), CB_DELETESTRING, 0, 0);
 					}
@@ -1048,13 +1048,13 @@ LRESULT CALLBACK Dlg2Proc(HWND in_hWnd, UINT in_Message,WPARAM in_wParam, LPARAM
 					SendMessage(GetDlgItem(in_hWnd, IDC_COMBO8), CB_SETCURSEL, (WPARAM)0, 0L);
 					GetWindowText(GetDlgItem(in_hWnd, IDC_COMBO8), ComboString, sizeof(ComboString));
 					pPC->SetMotionName(ComboString);
-					pPC->LoadPCMotion();
+					pPC->LoadPCMotion(g_mPCMotion);
 					break;
 				case IDC_RADIO3:
 					if (IsDlgButtonChecked(in_hWnd, IDC_RADIO3) == BST_CHECKED) {
 						g_mPCMotion = 2;
 					}
-					pPC->LoadPCMotion();
+					pPC->LoadPCMotion(g_mPCMotion);
 					while (SendMessage(GetDlgItem(in_hWnd, IDC_COMBO8), CB_GETCOUNT, 0, 0) != 0) {
 						SendMessage(GetDlgItem(in_hWnd, IDC_COMBO8), CB_DELETESTRING, 0, 0);
 					}
@@ -1071,13 +1071,13 @@ LRESULT CALLBACK Dlg2Proc(HWND in_hWnd, UINT in_Message,WPARAM in_wParam, LPARAM
 					SendMessage(GetDlgItem(in_hWnd, IDC_COMBO8), CB_SETCURSEL, (WPARAM)0, 0L);
 					GetWindowText(GetDlgItem(in_hWnd, IDC_COMBO8), ComboString, sizeof(ComboString));
 					pPC->SetMotionName(ComboString);
-					pPC->LoadPCMotion();
+					pPC->LoadPCMotion(g_mPCMotion);
 					break;
 				case IDC_RADIO4:
 					if (IsDlgButtonChecked(in_hWnd, IDC_RADIO4) == BST_CHECKED) {
 						g_mPCMotion = 3;
 					}
-					pPC->LoadPCMotion();
+					pPC->LoadPCMotion(g_mPCMotion);
 					while (SendMessage(GetDlgItem(in_hWnd, IDC_COMBO8), CB_GETCOUNT, 0, 0) != 0) {
 						SendMessage(GetDlgItem(in_hWnd, IDC_COMBO8), CB_DELETESTRING, 0, 0);
 					}
@@ -1094,7 +1094,7 @@ LRESULT CALLBACK Dlg2Proc(HWND in_hWnd, UINT in_Message,WPARAM in_wParam, LPARAM
 					SendMessage(GetDlgItem(in_hWnd, IDC_COMBO8), CB_SETCURSEL, (WPARAM)0, 0L);
 					GetWindowText(GetDlgItem(in_hWnd, IDC_COMBO8), ComboString, sizeof(ComboString));
 					pPC->SetMotionName(ComboString);
-					pPC->LoadPCMotion();
+					pPC->LoadPCMotion(g_mPCMotion);
 					break;
 				case IDC_RADIO8:
 					if( IsDlgButtonChecked(in_hWnd, IDC_RADIO8) == BST_CHECKED) {
@@ -1122,7 +1122,7 @@ LRESULT CALLBACK Dlg2Proc(HWND in_hWnd, UINT in_Message,WPARAM in_wParam, LPARAM
 					//	pPC->SetMotionName("wlk");
 					//	pNPC->SetMotionName("wlk");
 					//}
-					pPC->LoadPCMotion();
+					pPC->LoadPCMotion(g_mPCMotion);
 					pNPC->LoadNPCMotion();
 					break;
 				case IDC_CHECK2:
