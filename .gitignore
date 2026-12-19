@@ -13,3 +13,4 @@ packages/
 resource.aps
 src/core/obj/
 src/export/obj/
+src/scenario/obj/

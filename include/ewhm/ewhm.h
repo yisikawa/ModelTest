@@ -183,6 +183,75 @@ private:
     std::unique_ptr<Impl> m_impl;
 };
 
+// ---- Scenario ----
+enum class ActorKind { PC, NPC };
+
+struct ActorDef {
+    std::string id;
+    ActorKind   kind = ActorKind::PC;
+    PcLoadout   pc;
+    NpcDef      npc;
+    Transform   transform;
+};
+
+struct Cue {
+    double      time = 0.0;   // 秒
+    std::string actor;
+    std::string action;
+    // action ごとに使用するフィールドが異なる（Scenario 設計の表を参照）。
+    // JSON との対応: moveTo.to → pos、event.name → eventName、play.set → motionSet
+    std::string motion, target, eventName;
+    MotionSet   motionSet = MotionSet::Default;
+    std::string easing = "linear";
+    bool        loop = false, visible = true;
+    float       speed = 1.0f;
+    double      duration = 0.0;
+    std::optional<D3DXVECTOR3> pos;     // 省略されたフィールドは変更しない
+    std::optional<float>       rotY;
+    std::optional<float>       scale;
+};
+
+class Scenario {
+public:
+    std::vector<ActorDef> actors;
+    std::vector<Cue>      cues;
+    // JSON ファイルを読み込んで actors / cues を構築する。失敗時は *out を変更しない。
+    static Result LoadFile( const char* path, Scenario* out );
+    // actors / cues を JSON として書き出す。cue の配列順はそのまま保持する（並べ替えは ScenarioRunner 側で行う）。
+    Result SaveFile( const char* path ) const;
+};
+
+// 複数 actor のシナリオを Scene 上で再生する。
+// - LoadFile / Reload / Reset は再生停止・時刻 0 に戻し、cue 未適用の初期状態にする。
+// - Seek は先頭から cue を再適用して決定的に状態を復元する（イベントは発火しない）。
+// - Update はシナリオ時刻の前進・cue の適用・Scene::Update までを行う。
+// - Pause 中の Update では時刻・モーションとも進めない。SetSpeed はシナリオとモーションの双方に掛かる。
+// - Event コールバックの actor は、cue に actor が無い場合（event action では省略可）空文字列になり得る。
+// - AssetResolver が nullptr の場合は ModelAsset::LoadPC / LoadNPC を EngineConfig で呼ぶ。
+// - cue は time の昇順（同時刻はファイル順）で評価する。
+class ScenarioRunner {
+public:
+    // 既定（nullptr）は ModelAsset::LoadPC / LoadNPC を EngineConfig で呼ぶ
+    using AssetResolver = std::function<std::shared_ptr<ModelAsset>( const ActorDef&, const EngineConfig&, Result* )>;
+    ScenarioRunner( Scene&, const EngineConfig&, AssetResolver = nullptr );
+    ~ScenarioRunner();
+    ScenarioRunner( const ScenarioRunner& ) = delete;
+    ScenarioRunner& operator=( const ScenarioRunner& ) = delete;
+    Result LoadFile( const char* path );
+    Result Reload();                 // 直前に Load したファイルを再読込
+    void   Reset();
+    void   Seek( double seconds );   // 先頭から再適用して決定的に状態を復元（イベントは発火しない）
+    void   Play();
+    void   Pause();
+    void   SetSpeed( double speed );
+    void   Update( double dt );      // シナリオ時刻を進め、cue 適用と Scene の更新まで行う
+    void   SetEventCallback( std::function<void( const char* actor, const char* name )> );
+    Scenario& GetScenario();
+private:
+    struct Impl;
+    std::unique_ptr<Impl> m_impl;
+};
+
 // ---- Export ----
 struct FbxExportOptions {
     bool withAnimation = true;
