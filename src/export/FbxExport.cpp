@@ -1080,7 +1080,7 @@ bool ModelFbxExporter::Save(const char* path, bool withAnimation, bool ascii, ew
 		material->Specular.Set(FbxDouble3(0., 0., 0.));
 		material->ShadingModel.Set("Phong");
 		FbxFileTexture* texture = FbxFileTexture::Create(fbxScene, ("Tex_" + string(texName)).c_str());
-		texture->SetFileName((string(texName) + ".png").c_str());
+		texture->SetFileName(texpath.c_str());
 		texture->SetRelativeFileName((string(texName) + ".png").c_str());
 		texture->SetTextureUse(FbxTexture::eStandard);
 		texture->SetMappingType(FbxTexture::eUV);
