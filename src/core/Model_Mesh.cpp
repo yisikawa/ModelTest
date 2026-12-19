@@ -9,16 +9,11 @@
 
 // Model_Common.cpp で定義されているユーティリティ関数の宣言
 extern int Trim(char *s);
-extern void convert_texture_path(char *path);
-
-// 他のファイルで定義されているグローバル変数の宣言
-extern bool g_mPCFlag;
 
 // Model_Common.cpp で定義されている定数・変数の宣言
 extern const D3DXMATRIX matrixMirrorX;
 extern const D3DXMATRIX matrixMirrorY;
 extern const D3DXMATRIX matrixMirrorZ;
-extern int g_mBLCnvTbl[9][10];
 
 //------------------------------------------------------------------------------------------//																					//
 //									CStream													//																				//
@@ -33,7 +28,7 @@ CStream::CStream()
 	m_MinIdx		= 65535;
 	m_MaxIdx		= -65535;
 	m_pMaterial		= NULL;
-	m_PrimitiveType	= D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
+	m_PrimitiveType	= ewhm::Topology::TriangleList;
 	m_IndexStart	= 0;
 	m_FaceCount		= 0;
 	m_DispLevel		= 0;
@@ -52,7 +47,7 @@ CStream::~CStream()
 //======================================================================
 //		インデックスデータ設定
 //======================================================================
-void CStream::SetData( D3D11_PRIMITIVE_TOPOLOGY PrimitiveType, unsigned long index_start, unsigned long face_count )
+void CStream::SetData( ewhm::Topology PrimitiveType, unsigned long index_start, unsigned long face_count )
 {
 	m_PrimitiveType	= PrimitiveType;
 	m_IndexStart	= index_start;
@@ -62,7 +57,7 @@ void CStream::SetData( D3D11_PRIMITIVE_TOPOLOGY PrimitiveType, unsigned long ind
 //======================================================================
 //		プリミティブタイプ取得
 //======================================================================
-D3D11_PRIMITIVE_TOPOLOGY CStream::GetPrimitiveType( void )
+ewhm::Topology CStream::GetPrimitiveType( void )
 {
 	return m_PrimitiveType;
 }
@@ -963,7 +958,7 @@ HRESULT CMesh::LoadMesh
 			CStream		*pStream;
 			pStream = new CStream;
 			m_Streams.InsertEnd( pStream );	m_Stnum++;
-			pStream->SetData(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP,count,FaceNum);
+			pStream->SetData(ewhm::Topology::TriangleStrip,count,FaceNum);
 			pStream->m_texNo = texNo;
 			pStream->m_pMaterial = pMaterial;
 			if( pH8010 ) {
@@ -995,7 +990,7 @@ HRESULT CMesh::LoadMesh
 			CStream		*pStream;
 			pStream = new CStream;
 			m_Streams.InsertEnd( pStream );	m_Stnum++;
-			pStream->SetData(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST,count,FaceNum);
+			pStream->SetData(ewhm::Topology::TriangleList,count,FaceNum);
 			pStream->m_texNo = texNo;
 			pStream->m_pMaterial = pMaterial;
 			if( pH8010 ) {
@@ -1049,7 +1044,7 @@ int	 CMesh::cntNumFace(void){
 	while (pStream != NULL) {
 		fCnt += pStream->GetFaceCount();
 		int	dispLevel = pStream->GetDispLevel();
-		if (g_mPCFlag==false || dispLevel == 0 || dispLevel >= dispCheck) {
+		if (!m_isPC || dispLevel == 0 || dispLevel >= dispCheck) {
 			numFace += pStream->GetFaceCount();
 		}
 		pStream = (CStream*)pStream->Next;
@@ -1103,12 +1098,12 @@ bool CMesh::prtFace(FILE *fd) {
 	CStream *pStream = (CStream*)m_Streams.Top();
 	while (pStream != NULL) {
 		int	dispLevel = pStream->GetDispLevel();
-		if (g_mPCFlag && dispLevel != 0 && dispLevel < dispCheck) {
+		if (m_isPC && dispLevel != 0 && dispLevel < dispCheck) {
 			pStream = (CStream*)pStream->Next;
 			continue;
 		}
 		pI = pIndex + pStream->GetIndexStart();
-		if (pStream->m_PrimitiveType == D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP) {
+		if (pStream->m_PrimitiveType == ewhm::Topology::TriangleStrip) {
 			i1 = *pI++; i2 = *pI++;
 			for (unsigned int i = 0; i < pStream->GetFaceCount(); i++) {
 				i3 = *pI++;
@@ -1136,7 +1131,7 @@ bool CMesh::prtFace(FILE *fd) {
 				i1 = i2; i2 = i3;
 			}
 		}
-		else if (pStream->m_PrimitiveType == D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST) {
+		else if (pStream->m_PrimitiveType == ewhm::Topology::TriangleList) {
 			for (unsigned int i = 0; i < pStream->GetFaceCount(); i++) {
 				i1 = *pI++; i2 = *pI++; i3 = *pI++;
 				if (m_FlipFlag) {
@@ -1231,12 +1226,12 @@ bool CMesh::prtMaterialList(FILE *fd) {
 	CStream *pStream = (CStream*)m_Streams.Top();
 	while (pStream != NULL) {
 		int	dispLevel = pStream->GetDispLevel();
-		if ( g_mPCFlag && dispLevel != 0 && dispLevel < dispCheck) {
+		if ( m_isPC && dispLevel != 0 && dispLevel < dispCheck) {
 			pStream = (CStream*)pStream->Next;
 			continue;
 		}
 		pI = pIndex + pStream->GetIndexStart();
-		if (pStream->m_PrimitiveType == D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP) {
+		if (pStream->m_PrimitiveType == ewhm::Topology::TriangleStrip) {
 			i1 = *pI++; i2 = *pI++;
 			for (unsigned int i = 0; i < pStream->GetFaceCount(); i++) {
 				i3 = *pI++;
@@ -1265,7 +1260,7 @@ bool CMesh::prtMaterialList(FILE *fd) {
 				i1 = i2; i2 = i3;
 			}
 		}
-		else if (pStream->m_PrimitiveType == D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST) {
+		else if (pStream->m_PrimitiveType == ewhm::Topology::TriangleList) {
 			for (unsigned int i = 0; i < pStream->GetFaceCount(); i++) {
 				i1 = *pI++; i2 = *pI++; i3 = *pI++;
 				if (m_FlipFlag) {

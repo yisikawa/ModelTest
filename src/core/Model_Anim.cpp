@@ -172,11 +172,11 @@ CMotionFrame::~CMotionFrame()
 {
 	CMotionElement *pMotionElement = (CMotionElement*)m_MotionEList.Top();
 	while( pMotionElement ) {
-		pMotionElement->~CMotionElement();
-		pMotionElement = (CMotionElement*)pMotionElement->Next;
+		CMotionElement *pNext = (CMotionElement*)pMotionElement->Next;
+		delete pMotionElement;
+		pMotionElement = pNext;
 	}
-	m_MotionEList.Release();
-
+	m_MotionEList.Init();
 }
 
 //======================================================================
@@ -187,10 +187,11 @@ void CMotionFrame::InitData( void )
 	memset( m_Name, 0x00, sizeof(m_Name) );
 	CMotionElement *pMotionElement = (CMotionElement*)m_MotionEList.Top();
 	while( pMotionElement ) {
-		pMotionElement->~CMotionElement();
-		pMotionElement = (CMotionElement*)pMotionElement->Next;
+		CMotionElement *pNext = (CMotionElement*)pMotionElement->Next;
+		delete pMotionElement;
+		pMotionElement = pNext;
 	}
-	m_MotionEList.Release();
+	m_MotionEList.Init();
 }
 
 //======================================================================
@@ -376,7 +377,7 @@ float CMotionElement::GetFinalTime( void )
 {
 	float Time = 0.f;
 
-	if( m_pRotationKeys ) Time = (float)m_pRotationKeys[m_RotationKeyNum-1].Time;
+	if( m_pRotationKeys && m_RotationKeyNum > 0 ) Time = (float)m_pRotationKeys[m_RotationKeyNum-1].Time;
 	return Time;
 }
 
@@ -760,6 +761,25 @@ void CMotionElement::GetMotionMatrix(float time, D3DXMATRIX *iMatrix, D3DXMATRIX
 	D3DXVec3TransformCoord(&vCT, &vCT, iMatrix);
 	D3DXMatrixTransformation(oMatrix, &vCT, &quat, &vScale, &vCT, &quat, &vPos);
 }
+//------------------------------------------------------------------------------------------//
+//								CModelPoseState												//
+//------------------------------------------------------------------------------------------//
+CModelPoseState::CModelPoseState()
+{
+	for ( int i = 0; i < 128; i++ ) {
+		D3DXMatrixIdentity( &m_boneWorld[i] );
+		m_motionArray[i].InitData();
+	}
+	m_timeInternal = 0.f;
+}
+
+CModelPoseState::~CModelPoseState()
+{
+	for ( int i = 0; i < 128; i++ ) {
+		m_motionArray[i].InitData();
+	}
+}
+
 //======================================================================
 //		Matrix 生成2
 //======================================================================

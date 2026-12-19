@@ -9,6 +9,8 @@
 #include <vector>
 #include "DxMath.h"
 
+struct InternalAccess;
+
 namespace ewhm {
 
 // ---- 共通 ----
@@ -116,7 +118,7 @@ private:
     friend class ModelInstance;
     friend class AnimationPlayer;
     friend class Scene;
-    friend struct InternalAccess;
+    friend struct ::InternalAccess;
 };
 
 // ---- インスタンス・アニメーション ----
@@ -143,6 +145,7 @@ private:
     explicit AnimationPlayer( std::unique_ptr<Impl> impl );
     std::unique_ptr<Impl> m_impl;
     friend class ModelInstance;
+    friend class Scene;
 };
 
 class ModelInstance {

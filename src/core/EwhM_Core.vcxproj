@@ -118,6 +118,7 @@
     </ClCompile>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClInclude Include="InternalAccess.h" />
     <ClInclude Include="Model.h" />
     <ClInclude Include="PathUtil.h" />
   </ItemGroup>
@@ -128,6 +129,7 @@
     <ClCompile Include="Model_Common.cpp" />
     <ClCompile Include="PathUtil.cpp" />
     <ClCompile Include="ApiCommon.cpp" />
+    <ClCompile Include="EwhMCoreApi.cpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

@@ -35,19 +35,13 @@ extern const D3DXMATRIX matrixMirrorY;
 extern const D3DXMATRIX matrixMirrorZ;
 extern int g_mBLCnvTbl[9][10];
 
-// 他のファイルで定義されているグローバル変数を参照
-extern bool      g_mPCFlag;
-extern D3DXMATRIX g_mProjLight;
+// 描画コード（Rendering/ShadowRendering、Task 6 で撤去）が参照するグローバル
+extern bool      g_mDispToon, g_mDispToon2;
+extern bool      g_mDispBackFace;
 
 // Model_Common.cpp で定義されているユーティリティ関数の宣言
 extern int Trim(char *s);
 extern void convert_texture_path(char *path);
-extern	CPC			*pPC;
-extern	CNPC		*pNPC;
-extern	bool		g_mPCFlag;
-extern	bool		g_mDispToon,g_mDispToon2,g_mDispBone;
-extern	bool		g_mDispBackFace;
-extern	int			g_mDispBoneNo,g_mShlBoneNoR,g_mShlBoneNoL;
 
 // Model_Common.cpp で定義されている変数・テーブルを extern で参照
 extern int			g_mBaseMotionFileNo[];
@@ -67,6 +61,13 @@ extern int			g_mMotionBAFileNo[];
 extern int			g_mmotionBAnum;
 extern int			g_mMotionTuruFileNo[];
 extern int			g_mmotionTurunum;
+
+// ewhm::Topology を D3D11 のプリミティブトポロジー値へ変換する
+// （TriangleList = 4, TriangleStrip = 5）
+static D3D11_PRIMITIVE_TOPOLOGY ToD3D11Topology( ewhm::Topology topology )
+{
+	return static_cast<D3D11_PRIMITIVE_TOPOLOGY>( topology == ewhm::Topology::TriangleStrip ? 5 : 4 );
+}
 
 //------------------------------------------------------------------------------------------//
 //																							//
@@ -90,6 +91,10 @@ CModel::CModel()
 	m_Meshs.Init();
 	m_Materials.Init();
 	m_motions.Init();
+	for( int i=0 ; i<4 ; i++ ) {
+		m_motionSets[i].Init();
+		m_motionSetLoaded[i] = false;
+	}
 
 	strcpy(m_MotionName,"idl");
 	D3DXMatrixIdentity(&m_mRootTransform);
@@ -105,23 +110,9 @@ CModel::~CModel()
 {
 	for( int i=0 ; i<128 ; i++ ) m_Bones[i].InitData();
 	for( int i=0 ; i<128 ; i++ ) m_MotionArray[i].InitData();
-	CMotionFrame *pAnimFrame = (CMotionFrame*)m_motions.Top();
-	while( pAnimFrame ) {
-		pAnimFrame->~CMotionFrame();
-		pAnimFrame = (CMotionFrame*)pAnimFrame->Next;
-	}
 	m_motions.Release();
-	CMesh *pMesh = (CMesh*)m_Meshs.Top();
-	while( pMesh ) {
-		pMesh->~CMesh();
-		pMesh = (CMesh*)pMesh->Next;
-	}
+	for( int i=0 ; i<4 ; i++ ) m_motionSets[i].Release();
 	m_Meshs.Release();
-	CMaterial *pMaterial = (CMaterial*)m_Materials.Top();
-	while( pMaterial ) {
-		pMaterial->~CMaterial();
-		pMaterial = (CMaterial*)pMaterial->Next;
-	}
 	m_Materials.Release();
 }
 
@@ -140,17 +131,8 @@ void	CModel::InitPartsData(void)
 {
 	for( int i=0 ; i<128 ; i++ )
 		m_Bones[i].InitData();
-	CMesh *pMesh = (CMesh*)m_Meshs.Top();
-	while( pMesh ) {
-		pMesh->~CMesh();
-		pMesh = (CMesh*)pMesh->Next;
-	}
+	m_nMesh = 0;
 	m_Meshs.Release();
-	CMaterial *pMaterial = (CMaterial*)m_Materials.Top();
-	while( pMaterial ) {
-		pMaterial->~CMaterial();
-		pMaterial = (CMaterial*)pMaterial->Next;
-	}
 	m_Materials.Release();
 }
 
@@ -162,11 +144,6 @@ void	CModel::InitPartsData(void)
 void	CModel::InitMotionData(void)
 {
 	for( int i=0 ; i<128 ; i++ ) m_MotionArray[i].InitData();
-	CMotionFrame *pAnimFrame = (CMotionFrame*)m_motions.Top();
-	while( pAnimFrame ) {
-		pAnimFrame->~CMotionFrame();
-		pAnimFrame = (CMotionFrame*)pAnimFrame->Next;
-	}
 	m_motions.Release();
 }
 
@@ -300,6 +277,7 @@ HRESULT CModel::LoadMeshFromFile( char *FileName, unsigned long FVF,int PartsNo 
 			CMesh		*pMesh;
 			pHeader = (DAT2AH*)(pdat+pos);
 			pMesh = new CMesh;
+			pMesh->SetIsPC( m_isPC );
 //			pMesh->m_pParent = (CBone*)m_Bones;
 			switch( pHeader->name[3] ) {
 			case 'h':
@@ -355,6 +333,7 @@ HRESULT CModel::LoadMeshFromFile( char *FileName, unsigned long FVF,int PartsNo 
 			pHeader = (DAT2AH*)(pdat+pos);
 			if( pHeader->Flip ) {
 				pMesh = new CMesh;
+				pMesh->SetIsPC( m_isPC );
 //				pMesh->m_pParent = (CBone*)m_Bones;
 				switch( pHeader->name[3] ) {
 				case 'h':
@@ -454,6 +433,14 @@ int CModel::LoadInfoFromFile( char *FileName, int Offset )
 //======================================================================
 HRESULT CModel::LoadMotionFromFile( char *FileName )
 {
+	return LoadMotionFromFileTo( FileName, m_motions );
+}
+
+//======================================================================
+//		モーションの読み込み（出力先リスト指定）
+//======================================================================
+HRESULT CModel::LoadMotionFromFileTo( char *FileName, CList& dest )
+{
 	HRESULT hr							= S_OK;
 
 	//====================================================
@@ -479,24 +466,26 @@ HRESULT CModel::LoadMotionFromFile( char *FileName )
 	int			type,pos=0,next;
 	while( pos<dwSize ) {
 		next = *((int*)(pdat+pos+4));next>>=3;next&=0x7ffff0;
-		if( next<16 ) break; 
+		if( next<16 ) break;
 		if( next+pos>dwSize ) break;
 		type = *((int*)(pdat+pos+4));type &=0x7f;
 		switch( type ) {
 			case 0x2b : // Motion
 				{
 					CMotionFrame *pMotionFrame;
-					pMotionFrame = (CMotionFrame*)m_motions.Top();
+					pMotionFrame = (CMotionFrame*)dest.Top();
 					while( pMotionFrame ) {
+						CMotionFrame *pNext = (CMotionFrame*)pMotionFrame->Next;
 						if( !strncmp(pdat+pos,pMotionFrame->GetMotionName(),4) ) {
 							pMotionFrame->InitData();
-							m_motions.Erase(pMotionFrame);
+							dest.Erase(pMotionFrame);
+							pMotionFrame->Release();
 						}
-						pMotionFrame = (CMotionFrame*)pMotionFrame->Next;
+						pMotionFrame = pNext;
 					}
 					pMotionFrame = new CMotionFrame;
 					pMotionFrame->LoadMotionSet( pdat+pos );
-					m_motions.InsertEnd(pMotionFrame);
+					dest.InsertEnd(pMotionFrame);
 				}
 				break;
 		}
@@ -568,6 +557,62 @@ bool CModel::SetMotion4FromList( int Type, char *MotionName )
 		pMotionFrame = (CMotionFrame*)pMotionFrame->Next;
 	}
 	return false;
+}
+
+//======================================================================
+//
+//		モーション種類別ライブラリ
+//
+//======================================================================
+bool CModel::EnsureMotionSetLoaded( ewhm::MotionSet set )
+{
+	(void)set;
+	return false;
+}
+
+bool CModel::ApplyMotionFromSet( ewhm::MotionSet set, const char* motionName, CMotionElement* motionArray )
+{
+	int idx = (int)set;
+	if ( idx < 0 || idx >= 4 || motionArray == NULL ) return false;
+	for ( int i = 0; i < 128; i++ ) motionArray[i].InitData();
+	if ( motionName == NULL ) return false;
+	bool rc = false;
+	CMotionFrame *pMotionFrame = (CMotionFrame*)m_motionSets[idx].Top();
+	while ( pMotionFrame ) {
+		if ( !strncmp(motionName, pMotionFrame->m_Name, 3) ) {
+			CMotionElement *pMotionElement = (CMotionElement*)pMotionFrame->m_MotionEList.Top();
+			while ( pMotionElement ) {
+				int boneNo = pMotionElement->GetBoneNo();
+				if ( boneNo >= 0 && boneNo < 128 )
+					motionArray[boneNo].CopyMotionElement( pMotionElement );
+				pMotionElement = (CMotionElement*)pMotionElement->Next;
+			}
+			rc = true;
+		}
+		pMotionFrame = (CMotionFrame*)pMotionFrame->Next;
+	}
+	return rc;
+}
+
+std::vector<std::string> CModel::GetMotionNamesFromSet( ewhm::MotionSet set ) const
+{
+	std::vector<std::string> names;
+	int idx = (int)set;
+	if ( idx < 0 || idx >= 4 ) return names;
+	const CMotionFrame *pMotionFrame = (const CMotionFrame*)const_cast<CList&>(m_motionSets[idx]).Top();
+	while ( pMotionFrame ) {
+		const char *n = pMotionFrame->m_Name;
+		size_t len = 0;
+		while ( len < 3 && n[len] != '\0' ) len++;
+		std::string name( n, len );
+		bool found = false;
+		for ( size_t i = 0; i < names.size(); i++ ) {
+			if ( names[i] == name ) { found = true; break; }
+		}
+		if ( !found ) names.push_back( name );
+		pMotionFrame = (const CMotionFrame*)pMotionFrame->Next;
+	}
+	return names;
 }
 
 //======================================================================
@@ -650,6 +695,50 @@ void CModel::DynamicTransform(void)
 	}
 	for (i = 0; i<m_nBone; i++) {
 		m_Bones[i].m_mWorld *= m_mRootTransform;
+	}
+}
+
+//======================================================================
+//		インスタンスポーズ評価
+//		DynamicTransform と同じ計算を、アセットのボーンを変更せずに
+//		CModelPoseState へ書き出す。
+//======================================================================
+void CModel::EvaluatePose( CModelPoseState& st ) const
+{
+	int i;
+
+	for ( i = 0; i < m_nBone; i++ ) {
+		D3DXMATRIX base = m_Bones[i].m_mTransform;
+		D3DXMATRIX motion;
+		st.m_motionArray[i].GetMotionMatrix( st.m_timeInternal, &base, &motion );
+		st.m_boneWorld[i] = base;
+		st.m_boneWorld[i] *= motion;
+	}
+	for ( i = 0; i < m_nBone; i++ ) {
+		if ( m_Bones[i].m_pParent ) {
+			int pi = m_Bones[i].m_mParent;
+			if ( pi >= 0 && pi < m_nBone )
+				st.m_boneWorld[i] *= st.m_boneWorld[pi];
+		}
+	}
+	for ( i = 0; i < m_nBone; i++ ) {
+		st.m_boneWorld[i] *= m_mRootTransform;
+	}
+}
+
+//======================================================================
+//		バインドポーズ評価
+//		InitialTransform() 直後の m_Bones[i].m_mWorld（バインドポーズ）に
+//		ルート変換 m_mRootTransform を掛けたものを書き出す。
+//======================================================================
+void CModel::ComputeBindPose( CModelPoseState& st ) const
+{
+	for ( int i = 0; i < 128; i++ ) st.m_motionArray[i].InitData();
+	for ( int i = 0; i < m_nBone; i++ ) {
+		st.m_boneWorld[i] = m_Bones[i].m_mWorld * m_mRootTransform;
+	}
+	for ( int i = m_nBone; i < 128; i++ ) {
+		D3DXMatrixIdentity( &st.m_boneWorld[i] );
 	}
 }
 
@@ -789,17 +878,17 @@ unsigned long CModel::Rendering( void )
 		CStream *pStream = (CStream*)pMesh->m_Streams.Top();
 		while ( pStream != NULL ) {
 			int DispLevel = pStream->GetDispLevel();
-			if ( g_mPCFlag && DispLevel != 0 && DispLevel < DispCheck ) {
+			if ( IsPC() && DispLevel != 0 && DispLevel < DispCheck ) {
 				pStream = (CStream*)pStream->Next;
 				continue;
 			}
-			pCtx->IASetPrimitiveTopology( pStream->m_PrimitiveType );
+			pCtx->IASetPrimitiveTopology( ToD3D11Topology( pStream->m_PrimitiveType ) );
 
 			CMaterial *pMat = pStream->m_pMaterial;
 			ID3D11ShaderResourceView *pSRV = pMat ? pMat->GetTexture() : nullptr;
 			pCtx->PSSetShaderResources( 0, 1, &pSRV );
 
-			UINT indexCount = ( pStream->m_PrimitiveType == D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP )
+			UINT indexCount = ( pStream->m_PrimitiveType == ewhm::Topology::TriangleStrip )
 				? pStream->GetFaceCount() + 2
 				: pStream->GetFaceCount() * 3;
 			pCtx->DrawIndexed( indexCount, (UINT)pStream->GetIndexStart(), 0 );
@@ -816,15 +905,15 @@ unsigned long CModel::Rendering( void )
 			pStream = (CStream*)pMesh->m_Streams.Top();
 			while ( pStream != NULL ) {
 				int DispLevel = pStream->GetDispLevel();
-				if ( g_mPCFlag && DispLevel != 0 && DispLevel < DispCheck ) {
+				if ( IsPC() && DispLevel != 0 && DispLevel < DispCheck ) {
 					pStream = (CStream*)pStream->Next;
 					continue;
 				}
-				pCtx->IASetPrimitiveTopology( pStream->m_PrimitiveType );
+				pCtx->IASetPrimitiveTopology( ToD3D11Topology( pStream->m_PrimitiveType ) );
 				CMaterial *pMat = pStream->m_pMaterial;
 				ID3D11ShaderResourceView *pSRV = pMat ? pMat->GetTexture() : nullptr;
 				pCtx->PSSetShaderResources( 0, 1, &pSRV );
-				UINT indexCount = ( pStream->m_PrimitiveType == D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP )
+				UINT indexCount = ( pStream->m_PrimitiveType == ewhm::Topology::TriangleStrip )
 					? pStream->GetFaceCount() + 2
 					: pStream->GetFaceCount() * 3;
 				pCtx->DrawIndexed( indexCount, (UINT)pStream->GetIndexStart(), 0 );
@@ -910,12 +999,12 @@ void CModel::ShadowRendering( void )
 		CStream *pStream = (CStream*)pMesh->m_Streams.Top();
 		while ( pStream != NULL ) {
 			int DispLevel = pStream->GetDispLevel();
-			if ( g_mPCFlag && DispLevel != 0 && DispLevel < pMesh->GetDispCheck() ) {
+			if ( IsPC() && DispLevel != 0 && DispLevel < pMesh->GetDispCheck() ) {
 				pStream = (CStream*)pStream->Next;
 				continue;
 			}
-			pCtx->IASetPrimitiveTopology( pStream->m_PrimitiveType );
-			UINT indexCount = ( pStream->m_PrimitiveType == D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP )
+			pCtx->IASetPrimitiveTopology( ToD3D11Topology( pStream->m_PrimitiveType ) );
+			UINT indexCount = ( pStream->m_PrimitiveType == ewhm::Topology::TriangleStrip )
 				? pStream->GetFaceCount() + 2
 				: pStream->GetFaceCount() * 3;
 			pCtx->DrawIndexed( indexCount, (UINT)pStream->GetIndexStart(), 0 );
@@ -1020,7 +1109,7 @@ CPC::CPC()
 	m_mInfoRWeapon2		= 0;
 	m_mInfoLWeapon		= 0;
 	m_mInfoLWeapon2		= 0;
-
+	m_isPC				= true;
 }
 
 //======================================================================
@@ -1219,22 +1308,27 @@ typedef struct {
 
 bool CPC::LoadDefaultMotion( void )
 {
+	return LoadDefaultMotionTo( m_motions );
+}
+
+bool CPC::LoadDefaultMotionTo( CList& dest )
+{
 	char	FileName[128];
 
 	ResolveDno( FileName, (DWORD)(0x10000+g_mBaseMotionFileNo[GetType()]) );
-	LoadMotionFromFile( FileName );
+	LoadMotionFromFileTo( FileName, dest );
 	// Body 1
-	if( GetInfoLWeapon()==1 ) 
+	if( GetInfoLWeapon()==1 )
 		ResolveDno( FileName, (DWORD)(0x10000+g_mBaseMotionFileNo[GetType()]+2) );
-	else 
+	else
 		ResolveDno( FileName, (DWORD)(0x10000+g_mBaseMotionFileNo[GetType()]+1) );
-	LoadMotionFromFile( FileName );
+	LoadMotionFromFileTo( FileName, dest );
 	// Legs 2
-	if( GetInfoBody()==2 ) 
+	if( GetInfoBody()==2 )
 		ResolveDno( FileName, (DWORD)(0x10000+g_mBaseMotionFileNo[GetType()]+4) );
-	else 
+	else
 		ResolveDno( FileName, (DWORD)(0x10000+g_mBaseMotionFileNo[GetType()]+3) );
-	LoadMotionFromFile( FileName );
+	LoadMotionFromFileTo( FileName, dest );
 	return true;
 }
 
@@ -1379,38 +1473,55 @@ bool CPC::LoadPCParts()
 //======================================================================
 bool CPC::LoadPCMotion( int motionType )
 {
+	InitMotionData();
+	LoadPCMotionTo( motionType, m_motions );
+	SetMotion3FromList( 0, GetMotionName() );
+	return true;
+}
+
+bool CPC::EnsureMotionSetLoaded( ewhm::MotionSet set )
+{
+	int idx = (int)set;
+	if ( idx < 0 || idx >= 4 ) return false;
+	if ( m_motionSetLoaded[idx] ) return true;
+	if ( !LoadPCMotionTo( idx, m_motionSets[idx] ) ) return false;
+	m_motionSetLoaded[idx] = true;
+	return true;
+}
+
+bool CPC::LoadPCMotionTo( int motionType, CList& dest )
+{
 	//unsigned long FVF = (D3DFVF_XYZ | D3DFVF_NORMAL | D3DFVF_TEX1);
 	//unsigned long FVF1 = (D3DFVF_XYZ|D3DFVF_NORMAL|D3DFVF_DIFFUSE|D3DFVF_TEX1);
 	char	FileName[128];
 	BYTE	idx;
-	InitMotionData();
-	LoadDefaultMotion();
+	LoadDefaultMotionTo( dest );
 	switch (motionType) {
 		case 1:
 			idx = GetInfoRWeapon() & 0x0f;
 			if (idx == g_mkatanaINFO[GetType()]) {
 				ResolveDno(FileName, (DWORD)(0x10000 +
 					g_mMotionB2FileNo[GetType()] + 1));
-				LoadMotionFromFile(FileName);
+				LoadMotionFromFileTo(FileName, dest);
 				if (GetInfoBody() == 2)
 					ResolveDno(FileName, (DWORD)(0x10000 +
 					g_mMotionB2FileNo[GetType()] + g_mmotionB2num[GetType()] * 2 + 1));
 				else
 					ResolveDno(FileName, (DWORD)(0x10000 +
 					g_mMotionB2FileNo[GetType()] + g_mmotionB2num[GetType()] + 1));
-				LoadMotionFromFile(FileName);
+				LoadMotionFromFileTo(FileName, dest);
 			}
 			else if (idx == g_msinobiINFO[GetType()]) {
 				ResolveDno(FileName, (DWORD)(0x10000 +
 					g_mMotionB2FileNo[GetType()]));
-				LoadMotionFromFile(FileName);
+				LoadMotionFromFileTo(FileName, dest);
 				if (GetInfoBody() == 2)
 					ResolveDno(FileName, (DWORD)(0x10000 +
 					g_mMotionB2FileNo[GetType()] + g_mmotionB2num[GetType()] * 2));
 				else
 					ResolveDno(FileName, (DWORD)(0x10000 +
 					g_mMotionB2FileNo[GetType()] + g_mmotionB2num[GetType()]));
-				LoadMotionFromFile(FileName);
+				LoadMotionFromFileTo(FileName, dest);
 			}
 			else {
 				if (idx == 0xa) {
@@ -1422,56 +1533,55 @@ bool CPC::LoadPCMotion( int motionType )
 				}
 				ResolveDno(FileName, (DWORD)(0x10000 +
 					g_mMotionBFileNo[GetType()] + idx));
-				LoadMotionFromFile(FileName);
+				LoadMotionFromFileTo(FileName, dest);
 				if (GetInfoBody() == 2)
 					ResolveDno(FileName, (DWORD)(0x10000 +
 					g_mMotionBFileNo[GetType()] + g_mmotionBnum[GetType()] * 2 + idx));
 				else
 					ResolveDno(FileName, (DWORD)(0x10000 +
 					g_mMotionBFileNo[GetType()] + g_mmotionBnum[GetType()] + idx));
-				LoadMotionFromFile(FileName);
+				LoadMotionFromFileTo(FileName, dest);
 			}
 			//			if( GetInfoLWeapon()==0 && (BYTE)GetInfoLWeapon2()<g_mmotionBLnum[GetType()] ) {
 			if (GetInfoLWeapon() == 0 && GetInfoLWeapon2() >= 0 && GetInfoRWeapon() >= 0) {
 				ResolveDno(FileName, (DWORD)(0x10000 +
 					g_mMotionBLFileNo[GetType()] + g_mBLCnvTbl[GetType()][GetInfoLWeapon2()]));
-				LoadMotionFromFile(FileName);
+				LoadMotionFromFileTo(FileName, dest);
 				ResolveDno(FileName, (DWORD)(0x10000 + g_mMotionBLFileNo[GetType()] +
 					g_mmotionBLnum[GetType()] * 3 + g_mBLCnvTbl[GetType()][GetInfoRWeapon()]));
-				LoadMotionFromFile(FileName);
+				LoadMotionFromFileTo(FileName, dest);
 				if (GetInfoBody() == 2) {
 					ResolveDno(FileName, (DWORD)(0x10000 + g_mMotionBLFileNo[GetType()] +
 						g_mmotionBLnum[GetType()] * 2 + g_mBLCnvTbl[GetType()][GetInfoLWeapon2()]));
-					LoadMotionFromFile(FileName);
+					LoadMotionFromFileTo(FileName, dest);
 					ResolveDno(FileName, (DWORD)(0x10000 + g_mMotionBLFileNo[GetType()] +
 						g_mmotionBLnum[GetType()] * 5 + g_mBLCnvTbl[GetType()][GetInfoLWeapon2()]));
-					LoadMotionFromFile(FileName);
+					LoadMotionFromFileTo(FileName, dest);
 				}
 				else {
 					ResolveDno(FileName, (DWORD)(0x10000 + g_mMotionBLFileNo[GetType()] +
 						g_mmotionBLnum[GetType()] * 1 + g_mBLCnvTbl[GetType()][GetInfoRWeapon()]));
-					LoadMotionFromFile(FileName);
+					LoadMotionFromFileTo(FileName, dest);
 					ResolveDno(FileName, (DWORD)(0x10000 + g_mMotionBLFileNo[GetType()] +
 						g_mmotionBLnum[GetType()] * 4 + g_mBLCnvTbl[GetType()][GetInfoRWeapon()]));
-					LoadMotionFromFile(FileName);
+					LoadMotionFromFileTo(FileName, dest);
 				}
 			}
 			break;
 		case 2:
 			ResolveDno(FileName, (DWORD)(0x10000 + g_mMotionEFileNo[GetType()] ));
-			LoadMotionFromFile(FileName);
+			LoadMotionFromFileTo(FileName, dest);
 			if (GetInfoBody() == 2)
 				ResolveDno(FileName, (DWORD)(0x10000 +
 				g_mMotionEFileNo[GetType()] + g_mmotionEnum * 2));
 			else
 				ResolveDno(FileName, (DWORD)(0x10000 +
 				g_mMotionAFileNo[GetType()] + g_mmotionEnum ));
-			LoadMotionFromFile(FileName);
+			LoadMotionFromFileTo(FileName, dest);
 			break;
 		default:
 			break;
 	}
-	SetMotion3FromList( 0, GetMotionName() );
 	return true;
 }
 
@@ -1573,6 +1683,23 @@ bool CNPC::LoadNPCMotion()
 	ResolveDno(FileName,GetBody());
 	LoadMotionFromFile( FileName);
 	SetMotion3FromList( 0, GetMotionName() );
+	return true;
+}
+
+bool CNPC::LoadNPCMotionTo( CList& dest )
+{
+	char FileName[512];
+	if( (GetBody()&0xffff) == 0 ) return false;
+	ResolveDno(FileName,GetBody());
+	return SUCCEEDED( LoadMotionFromFileTo( FileName, dest ) );
+}
+
+bool CNPC::EnsureMotionSetLoaded( ewhm::MotionSet set )
+{
+	if ( set != ewhm::MotionSet::Default ) return false;
+	if ( m_motionSetLoaded[0] ) return true;
+	if ( !LoadNPCMotionTo( m_motionSets[0] ) ) return false;
+	m_motionSetLoaded[0] = true;
 	return true;
 }
 //======================================================================

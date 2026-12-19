@@ -218,7 +218,7 @@ protected:
 	short				m_DispLevel;
 
 public:
-	D3D11_PRIMITIVE_TOPOLOGY m_PrimitiveType;
+	ewhm::Topology		m_PrimitiveType;
 	int					m_texNo,m_NumElement,m_Level;
 	int					m_MinIdx,m_MaxIdx;
 	CMaterial			*m_pMaterial;
@@ -227,8 +227,8 @@ public:
 
 	virtual	void SetDispLevel( short DispLevel ) { m_DispLevel = DispLevel; }
 	virtual	int	 GetDispLevel( void ) { return (int)m_DispLevel; }
-	virtual void SetData( D3D11_PRIMITIVE_TOPOLOGY PrimitiveType, unsigned long index_start, unsigned long face_count );
-	virtual D3D11_PRIMITIVE_TOPOLOGY GetPrimitiveType( void );
+	virtual void SetData( ewhm::Topology PrimitiveType, unsigned long index_start, unsigned long face_count );
+	virtual ewhm::Topology GetPrimitiveType( void );
 	virtual unsigned long GetIndexStart( void );
 	virtual unsigned long GetFaceCount( void );
 }
@@ -285,9 +285,11 @@ typedef class CMesh : public CListBase
 {
 	friend class CModel;
 	friend class ModelFbxExporter;
+	friend class ewhm::ModelAsset;
 
 protected:
 	bool					m_FlipFlag;
+	bool					m_isPC = false;	// 表示判定（DispLevel/DispCheck）を PC 扱いで行うか
 	short					m_PartsNo;
 	short					m_DispLevel;
 	short					m_DispCheck;
@@ -311,6 +313,8 @@ public:
 
 	virtual	void SetFlipFlag( bool FlipFlag ) { m_FlipFlag = FlipFlag; }
 	virtual bool GetFlipFlag( void ) { return m_FlipFlag; }
+	virtual void SetIsPC( bool isPC ) { m_isPC = isPC; }
+	virtual bool IsPC( void ) const { return m_isPC; }
 	virtual void SetPartsNo( short PartsNo ) { m_PartsNo = PartsNo; }
 	virtual	int	 GetPartsNo( void ) { return (int)m_PartsNo; }
 	virtual void SetDispLevel( short DispLevel ) { m_DispLevel = DispLevel; }
@@ -530,26 +534,41 @@ struct WELDED_VERTEX {
 	int originalIndex;
 };
 
+// インスタンスごとのポーズ状態（アセットの CModel を変更せずに評価する）
+struct CModelPoseState {
+	D3DXMATRIX		m_boneWorld[128];		// アセットルート変換込みのボーンワールド
+	CMotionElement	m_motionArray[128];		// アクティブモーション
+	float			m_timeInternal = 0.f;	// 内部単位（秒×3000）
+	CModelPoseState();
+	~CModelPoseState();
+};
+
 typedef class CModel : public CData
 {
 	friend class ModelFbxExporter;
+	friend class ewhm::ModelAsset;
 protected:
 	char					m_MotionName[64];
 	CList					m_Meshs;
 	std::vector<int>		m_vertexRemap;
 	std::vector<WELDED_VERTEX> m_weldedVertices;
+	bool					m_isPC = false;		// PC モデルか（DispLevel/DispCheck の扱い）
 
 	template <size_t N>
 	bool ResolveDno( char (&out)[N], DWORD dno ) const;
 
 public:
 	CList					m_motions;
+	CList					m_motionSets[4];	// 0 Default, 1 Battle, 2 Emote, 3 WeaponSkill
+	bool					m_motionSetLoaded[4] = { false, false, false, false };
 	int						m_nMesh, m_nBone;
 	CBone					m_Bones[128];
 	CMotionElement			m_MotionArray[128];
 	CModel();
 	virtual ~CModel();
 	virtual int		GetBoneParentNo( int bnum ) { if( bnum>=0 && bnum<m_nBone ) return m_Bones[bnum].m_mParent;return -1; }
+	virtual void	SetIsPC( bool isPC ) { m_isPC = isPC; }
+	virtual bool	IsPC( void ) const { return m_isPC; }
 	virtual void	ClearMotion( void );
 	virtual void	SetMotionName( char *MotionName ) { strcpy(m_MotionName,MotionName); }
 	virtual char*	GetMotionName( void ) { return m_MotionName; }
@@ -559,8 +578,16 @@ public:
 	virtual HRESULT LoadMeshFromFile( char *filename, unsigned long FVF, int PartsNo );
 	virtual	int		LoadInfoFromFile( char *FileName, int Offset );
 	virtual HRESULT LoadMotionFromFile( char *filename );
+	virtual HRESULT LoadMotionFromFileTo( char *filename, CList& dest );
 	virtual bool	SetMotion3FromList( int Type, char *MotionName );
 	virtual bool	SetMotion4FromList( int Type, char *MotionName );
+	// モーション種類別ライブラリ
+	virtual bool	EnsureMotionSetLoaded( ewhm::MotionSet set );
+	virtual bool	ApplyMotionFromSet( ewhm::MotionSet set, const char* motionName, CMotionElement* motionArray );
+	virtual std::vector<std::string> GetMotionNamesFromSet( ewhm::MotionSet set ) const;
+	// インスタンスポーズ評価（アセットのボーン/モーションを変更しない）
+	virtual void	EvaluatePose( CModelPoseState& st ) const;
+	virtual void	ComputeBindPose( CModelPoseState& st ) const;
 	virtual void	InitTransform( void );
 	virtual	float	MaxMotionTime( void );
 	virtual void	InitialTransform(void);
@@ -634,8 +661,11 @@ public:
 	virtual ~CPC();
 	virtual	bool	LoadPCParts( void );
 	virtual	bool	LoadPCMotion( int motionType );
+	virtual	bool	LoadPCMotionTo( int motionType, CList& dest );
+	virtual	bool	EnsureMotionSetLoaded( ewhm::MotionSet set ) override;
 	virtual	bool	Get8010Flag( void );
 	virtual	bool	LoadDefaultMotion( void );
+	virtual	bool	LoadDefaultMotionTo( CList& dest );
 	virtual	void	SetInventoryInit(void);
 	virtual	bool	SetInventory( int Tag, int Data );
 	virtual bool	LoadInventory( char *FileName );
@@ -693,4 +723,6 @@ public:
 	virtual	int		GetBody(void) { return m_mBody; }
 	virtual	void	SetBody( int mBody ) { m_mBody	=	mBody; }
 	virtual bool	LoadNPCMotion();
+	virtual bool	LoadNPCMotionTo( CList& dest );
+	virtual bool	EnsureMotionSetLoaded( ewhm::MotionSet set ) override;
 } CNPC,*LPCNPC;

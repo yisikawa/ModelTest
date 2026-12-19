@@ -23,21 +23,6 @@ DWORD	ConvertStr2Dno( char* DataName );
 extern const D3DXMATRIX matrixMirrorX(-1.0f,0,0,0,  0, 1.0f,0,0,  0,0, 1.0f,0,  0,0,0,1.0f);
 extern const D3DXMATRIX matrixMirrorY( 1.0f,0,0,0,  0,-1.0f,0,0,  0,0, 1.0f,0,  0,0,0,1.0f);
 extern const D3DXMATRIX matrixMirrorZ( 1.0f,0,0,0,  0, 1.0f,0,0,  0,0,-1.0f,0,  0,0,0,1.0f);
-// グローバル
-extern	CPC			*pPC;
-extern	CNPC		*pNPC;
-extern	bool		g_mPCFlag;
-extern	BOOL		g_mIsUseSoftware;
-extern	LIGHTDATA	g_mLight,g_mLightbase;
-extern	D3DXMATRIX	g_mProjection, g_mView;
-extern	D3DXVECTOR3	g_mAt,g_mEye,g_mUp;
-extern	float		g_mTime;
-extern	float		g_mLightDist;
-extern	D3DXVECTOR3	g_mLightPosition;
-extern	D3DXMATRIX	g_mViewLight;					// ライトから見た場合のビューマトリックス
-extern	bool		g_mDispToon,g_mDispToon2,g_mDispBone;
-extern	int			g_mDispBoneNo,g_mShlBoneNoR,g_mShlBoneNoL;
-
 // 二刀流コンバートテーブル
 int g_mBLCnvTbl[9][10] = {
 	0,1,2,2,0,0,0,3,0,0,		// HM

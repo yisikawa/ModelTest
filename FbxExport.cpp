@@ -174,7 +174,7 @@ void ModelFbxExporter::OptimizeVerticesForMesh(CMesh* pMesh, MeshContext& ctx, b
 		}
 		WORD* pI = pIndex + pStream->GetIndexStart();
 		int i1, i2, i3, t1, t2, t3;
-		if (pStream->m_PrimitiveType == D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP) {
+		if (pStream->m_PrimitiveType == ewhm::Topology::TriangleStrip) {
 			i1 = *pI++; i2 = *pI++;
 			for (unsigned int i = 0; i < pStream->GetFaceCount(); i++) {
 				i3 = *pI++;
@@ -199,7 +199,7 @@ void ModelFbxExporter::OptimizeVerticesForMesh(CMesh* pMesh, MeshContext& ctx, b
 				}
 				i1 = i2; i2 = i3;
 			}
-		} else if (pStream->m_PrimitiveType == D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST) {
+		} else if (pStream->m_PrimitiveType == ewhm::Topology::TriangleList) {
 			for (unsigned int i = 0; i < pStream->GetFaceCount(); i++) {
 				i1 = *pI++; i2 = *pI++; i3 = *pI++;
 				if (pMesh->m_FlipFlag) { t1 = i1; t2 = i2; t3 = i3; }
@@ -281,7 +281,7 @@ bool ModelFbxExporter::outputFBXFace(FbxMesh* pfbxMesh, FbxLayerElementMaterial*
 				continue;
 			}
 			pI = pIndex + pStream->GetIndexStart();
-			if (pStream->m_PrimitiveType == D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP) {
+			if (pStream->m_PrimitiveType == ewhm::Topology::TriangleStrip) {
 				i1 = *pI++; i2 = *pI++;
 				for (unsigned int i = 0; i < pStream->GetFaceCount(); i++) {
 					i3 = *pI++;
@@ -311,7 +311,7 @@ bool ModelFbxExporter::outputFBXFace(FbxMesh* pfbxMesh, FbxLayerElementMaterial*
 					i1 = i2; i2 = i3;
 				}
 			}
-			else if (pStream->m_PrimitiveType == D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST) {
+			else if (pStream->m_PrimitiveType == ewhm::Topology::TriangleList) {
 				for (unsigned int i = 0; i < pStream->GetFaceCount(); i++) {
 					i1 = *pI++; i2 = *pI++; i3 = *pI++;
 					if (pMesh->m_FlipFlag) {
@@ -383,7 +383,7 @@ bool ModelFbxExporter::outputFBXFaceForMesh(FbxMesh* pfbxMesh, CMesh* pMesh,
 		}
 		WORD* pI = pIndex + pStream->GetIndexStart();
 		int i1, i2, i3, t1, t2, t3;
-		if (pStream->m_PrimitiveType == D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP) {
+		if (pStream->m_PrimitiveType == ewhm::Topology::TriangleStrip) {
 			i1 = *pI++; i2 = *pI++;
 			for (unsigned int i = 0; i < pStream->GetFaceCount(); i++) {
 				i3 = *pI++;
@@ -402,7 +402,7 @@ bool ModelFbxExporter::outputFBXFaceForMesh(FbxMesh* pfbxMesh, CMesh* pMesh,
 				pMatElem->GetIndexArray().Add(pStream->m_texNo);
 				i1 = i2; i2 = i3;
 			}
-		} else if (pStream->m_PrimitiveType == D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST) {
+		} else if (pStream->m_PrimitiveType == ewhm::Topology::TriangleList) {
 			for (unsigned int i = 0; i < pStream->GetFaceCount(); i++) {
 				i1 = *pI++; i2 = *pI++; i3 = *pI++;
 				if (pMesh->m_FlipFlag) { t1 = i1; t2 = i2; t3 = i3; }
@@ -749,7 +749,7 @@ bool ModelFbxExporter::outputFBXFaceForPart(FbxMesh* pfbxMesh, FbxLayerElementMa
 			}
 			WORD* pI = pIndex + pStream->GetIndexStart();
 			int i1, i2, i3, t1, t2, t3;
-			if (pStream->m_PrimitiveType == D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP) {
+			if (pStream->m_PrimitiveType == ewhm::Topology::TriangleStrip) {
 				i1 = *pI++; i2 = *pI++;
 				for (unsigned int i = 0; i < pStream->GetFaceCount(); i++) {
 					i3 = *pI++;
@@ -768,7 +768,7 @@ bool ModelFbxExporter::outputFBXFaceForPart(FbxMesh* pfbxMesh, FbxLayerElementMa
 					pMatElem->GetIndexArray().Add(pStream->m_texNo);
 					i1 = i2; i2 = i3;
 				}
-			} else if (pStream->m_PrimitiveType == D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST) {
+			} else if (pStream->m_PrimitiveType == ewhm::Topology::TriangleList) {
 				for (unsigned int i = 0; i < pStream->GetFaceCount(); i++) {
 					i1 = *pI++; i2 = *pI++; i3 = *pI++;
 					if (pMesh->m_FlipFlag) { t1 = i1; t2 = i2; t3 = i3; }

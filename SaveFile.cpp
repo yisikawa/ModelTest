@@ -182,7 +182,7 @@ void CModel::OptimizeVertices(bool enable) {
 				continue;
 			}
 			pI = pIndex + pStream->GetIndexStart();
-			if (pStream->m_PrimitiveType == D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP) {
+			if (pStream->m_PrimitiveType == ewhm::Topology::TriangleStrip) {
 				i1 = *pI++; i2 = *pI++;
 				for (unsigned int i = 0; i < pStream->GetFaceCount(); i++) {
 					i3 = *pI++;
@@ -209,7 +209,7 @@ void CModel::OptimizeVertices(bool enable) {
 					}
 					i1 = i2; i2 = i3;
 				}
-			} else if (pStream->m_PrimitiveType == D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST) {
+			} else if (pStream->m_PrimitiveType == ewhm::Topology::TriangleList) {
 				for (unsigned int i = 0; i < pStream->GetFaceCount(); i++) {
 					i1 = *pI++; i2 = *pI++; i3 = *pI++;
 					if (pMesh->m_FlipFlag) { t1 = i1; t2 = i2; t3 = i3; }
@@ -700,7 +700,7 @@ bool CModel::outputFace(FILE* fd) {
 				continue;
 			}
 			pI = pIndex + pStream->GetIndexStart();
-			if (pStream->m_PrimitiveType == D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP) {
+			if (pStream->m_PrimitiveType == ewhm::Topology::TriangleStrip) {
 				i1 = *pI++; i2 = *pI++;
 				for (unsigned int i = 0; i < pStream->GetFaceCount(); i++) {
 					i3 = *pI++;
@@ -728,7 +728,7 @@ bool CModel::outputFace(FILE* fd) {
 					i1 = i2; i2 = i3;
 				}
 			}
-			else if (pStream->m_PrimitiveType == D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST) {
+			else if (pStream->m_PrimitiveType == ewhm::Topology::TriangleList) {
 				for (unsigned int i = 0; i < pStream->GetFaceCount(); i++) {
 					i1 = *pI++; i2 = *pI++; i3 = *pI++;
 					if (pMesh->m_FlipFlag) {
@@ -795,7 +795,7 @@ bool CModel::outputNormalFace(FILE* fd) {
 				continue;
 			}
 			pI = pIndex + pStream->GetIndexStart();
-			if (pStream->m_PrimitiveType == D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP) {
+			if (pStream->m_PrimitiveType == ewhm::Topology::TriangleStrip) {
 				i1 = *pI++; i2 = *pI++;
 				for (unsigned int i = 0; i < pStream->GetFaceCount(); i++) {
 					i3 = *pI++;
@@ -809,7 +809,7 @@ bool CModel::outputNormalFace(FILE* fd) {
 					i1 = i2; i2 = i3;
 				}
 			}
-			else if (pStream->m_PrimitiveType == D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST) {
+			else if (pStream->m_PrimitiveType == ewhm::Topology::TriangleList) {
 				for (unsigned int i = 0; i < pStream->GetFaceCount(); i++) {
 					i1 = *pI++; i2 = *pI++; i3 = *pI++;
 					if (pMesh->m_FlipFlag) { t1 = i1; t2 = i2; t3 = i3; } else { t1 = i3; t2 = i2; t3 = i1; }
@@ -897,7 +897,7 @@ bool CModel::outputMaterialList(char* FPath, char* FName, FILE* fd) {
 				continue;
 			}
 			pI = pIndex + pStream->GetIndexStart();
-			if (pStream->m_PrimitiveType == D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP) {
+			if (pStream->m_PrimitiveType == ewhm::Topology::TriangleStrip) {
 				i1 = *pI++; i2 = *pI++;
 				for (unsigned int i = 0; i < pStream->GetFaceCount(); i++) {
 					i3 = *pI++;
@@ -925,7 +925,7 @@ bool CModel::outputMaterialList(char* FPath, char* FName, FILE* fd) {
 					i1 = i2; i2 = i3;
 				}
 			}
-			else if (pStream->m_PrimitiveType == D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST) {
+			else if (pStream->m_PrimitiveType == ewhm::Topology::TriangleList) {
 				for (unsigned int i = 0; i < pStream->GetFaceCount(); i++) {
 					i1 = *pI++; i2 = *pI++; i3 = *pI++;
 					if (pMesh->m_FlipFlag) {
@@ -1271,7 +1271,7 @@ bool CModel::outputVerFace(FILE* fd, int partsNo, int type)
 		CStream* pStream = (CStream*)pMesh->m_Streams.Top();
 		while (pStream != NULL) {
 			pI = pIndex + pStream->GetIndexStart();
-			if (pStream->m_PrimitiveType == D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP) {
+			if (pStream->m_PrimitiveType == ewhm::Topology::TriangleStrip) {
 				i1 = *pI++; i2 = *pI++;
 				for (unsigned int i = 0; i < pStream->GetFaceCount(); i++) {
 					i3 = *pI++;
@@ -1298,7 +1298,7 @@ bool CModel::outputVerFace(FILE* fd, int partsNo, int type)
 					i1 = i2; i2 = i3;
 				}
 			}
-			else if (pStream->m_PrimitiveType == D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST) {
+			else if (pStream->m_PrimitiveType == ewhm::Topology::TriangleList) {
 				for (unsigned int i = 0; i < pStream->GetFaceCount(); i++) {
 					i1 = *pI++; i2 = *pI++; i3 = *pI++;
 					if (pMesh->m_FlipFlag) {
