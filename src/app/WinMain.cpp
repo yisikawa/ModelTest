@@ -19,59 +19,63 @@
 #pragma comment(lib,"shell32.lib")
 
 
+namespace {
+
+const float kPi           = 3.1415926535897932384626433832795f;
+const float kTwoPi        = kPi * 2.0f;
+const float kAspectRatio  = 16.f / 9.f;
+const char* const kAppName   = "EwhM ver0.1";
+const char* const kClassName = "Model Test";
+
+// 旧 WinMain.cpp のファイルスコープ変数をすべて保持するアプリ状態
+struct AppState {
+    ewhm::EngineConfig engineConfig;
+    ewhm::Scene scene;
+    std::shared_ptr<ewhm::ModelAsset> pcAsset;
+    std::shared_ptr<ewhm::ModelAsset> npcAsset;
+    ewhm::ModelInstance* pcInst = nullptr;
+    ewhm::ModelInstance* npcInst = nullptr;
+    ewhm::PcLoadout pcLoadout;
+    ewhm::NpcDef npcDef;
+    ewhm::MotionSet pcMotionSet = ewhm::MotionSet::Default;
+    app::AppRenderer renderer;
+    bool rendererReady = false;
+    bool animPaused = false;
+
+    bool dispToon = true;
+    bool dispToon2 = true;
+    bool dispBackFace = false;
+    bool dispBoth = false;
+    bool pcActive = true;       // true: PC をアクティブ表示 / false: NPC
+
+    int screenWidth = 1280;
+    int screenHeight = 720;
+    bool isFullscreen = false;
+    RECT windowedRect = {};
+    DWORD windowedStyle = 0;
+
+    std::string execDir;
+    HWND dialog = nullptr;
+
+    // カメラ・ライト操作の状態
+    float eyeScale = 1.f, eyeAlph = 0.f, eyeBeta = 0.f;
+    float lightAlph = 0.f, lightBeta = 0.f;
+    D3DXVECTOR3 eyeBase{ 0.f, 0.f, 3.f };
+    D3DXVECTOR3 lightBaseDir{ -0.3f, -1.f, -0.3f };
+
+    // マウスドラッグの前回位置
+    short mousePrevX = -1;
+    short mousePrevY = -1;
+};
+
+} // namespace
+
 //======================================================================
 // PROTOTYPE
 //======================================================================
 LRESULT CALLBACK WinProc( HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam );
 LRESULT CALLBACK Dlg2Proc( HWND,UINT,WPARAM,LPARAM);
-static void UpdateAnimControlState(HWND hWnd);
-//======================================================================
-// GLOBAL
-//======================================================================
-#define PAI					(3.1415926535897932384626433832795f)
-#define PAI2				(PAI*2.0f)
-char	ffxidir[512];
-char	g_meshPath[512] = "";
-char	g_texPath[512] = "";
-bool	g_mDispToon = true,g_mDispToon2 = true;
-bool	g_mDispBackFace = false;	// ポリゴン両面表示（true: CULL_NONE＋裏面法線反転）
-bool	g_mDispBoth = false;		// PC と NPC を同時に表示する
-bool		g_mPCFlag = true;
-		ewhm::EngineConfig	g_engineConfig;	// モデルデータ層のパス設定
-		long			g_mScreenWidth	= 1280;
-		long			g_mScreenHeight	= 720;
-static	bool			g_isFullscreen	= false;
-static	RECT			g_windowedRect	= {};
-static	DWORD			g_windowedStyle	= 0;
-static const float		ASPECT_RATIO	= 16.f / 9.f;
-static	char			*AppName = "EwhM ver0.1";
-static	char			*ClassName = "Model Test";
-static	DWORD			FPS;
-
-//======================================================================
-// アプリ状態（公開 API のシーン / アセット / インスタンス）
-//======================================================================
-ewhm::Scene						g_scene;
-std::shared_ptr<ewhm::ModelAsset>	g_pcAsset, g_npcAsset;
-ewhm::ModelInstance*				g_pcInst = nullptr;
-ewhm::ModelInstance*				g_npcInst = nullptr;
-ewhm::PcLoadout						g_pcLoadout;
-ewhm::NpcDef						g_npcDef;
-ewhm::MotionSet						g_pcMotionSet = ewhm::MotionSet::Default;
-app::AppRenderer*					g_appRenderer = nullptr;
-
-static	bool				g_animPaused = false;
-
-// カメラ・ライトのアプリ側状態（AppRenderer の camera / light へ反映する）
-static	float				g_mEyeScale = 1.f, g_mEyeAlph = 0.f, g_mEyeBeta = 0.f;
-static	float				g_mLightAlph = 0.f, g_mLightBeta = 0.f;
-static	D3DXVECTOR3			g_mEyebase( 0.f, 0.f, 3.f );
-static	D3DXVECTOR3			g_mLightBaseDir( -0.3f, -1.f, -0.3f );
-
-HWND hWindow;				// ウィンドウハンドル
-HWND hDlg2;					// ダイアログ２
-
-		unsigned long	Polygons;
+static void UpdateAnimControlState( AppState& app, HWND hWnd );
 
 static const	LPCTSTR		ListRace[] = {
 	"1-27-82,ヒューム♂","1-32-58,ヒューム♀",
@@ -79,37 +83,27 @@ static const	LPCTSTR		ListRace[] = {
 	"1-46-93,タルタル♂","1-46-93,タルタル♀",
 	"1-51-89,ミスラ","1-56-59,ガルカ","1-0-0,なし" };
 
-
-char	execDir[512];
-
 //======================================================================
 //
 //		各種関数
 //
 //======================================================================
-void LoadInitFile() {
-	std::ifstream ifs(".ini");
-	if (!ifs.is_open()) return;
+static void LoadInitFile( std::string& meshPath, std::string& texPath )
+{
+	std::ifstream ifs( ".ini" );
+	if ( !ifs.is_open() ) return;
 	std::string line;
-	while (std::getline(ifs, line)) {
-		size_t pos = line.find('=');
-		if (pos != std::string::npos) {
-			std::string key = line.substr(0, pos);
-			std::string val = line.substr(pos + 1);
-			// Trim whitespace and newlines
-			key.erase(key.find_last_not_of(" \t\r\n") + 1);
-			key.erase(0, key.find_first_not_of(" \t\r\n"));
-			val.erase(val.find_last_not_of(" \t\r\n") + 1);
-			val.erase(0, val.find_first_not_of(" \t\r\n"));
-
-			if (key == "MESH_PATH") {
-				strncpy(g_meshPath, val.c_str(), sizeof(g_meshPath) - 1);
-				strncpy(ffxidir, val.c_str(), sizeof(ffxidir) - 1);
-			}
-			else if (key == "TEX_PATH") {
-				strncpy(g_texPath, val.c_str(), sizeof(g_texPath) - 1);
-			}
-		}
+	while ( std::getline( ifs, line ) ) {
+		const size_t pos = line.find( '=' );
+		if ( pos == std::string::npos ) continue;
+		std::string key = line.substr( 0, pos );
+		std::string val = line.substr( pos + 1 );
+		key.erase( key.find_last_not_of( " \t\r\n" ) + 1 );
+		key.erase( 0, key.find_first_not_of( " \t\r\n" ) );
+		val.erase( val.find_last_not_of( " \t\r\n" ) + 1 );
+		val.erase( 0, val.find_first_not_of( " \t\r\n" ) );
+		if ( key == "MESH_PATH" ) meshPath = val;
+		else if ( key == "TEX_PATH" ) texPath = val;
 	}
 }
 
@@ -207,116 +201,116 @@ static std::string RebuildMotionCombo( HWND dlg, int comboId, const std::vector<
 	return std::string(buf);
 }
 
-static ewhm::ModelInstance* GetActiveInstance()
+static ewhm::ModelInstance* GetActiveInstance( AppState& app )
 {
-	return g_mPCFlag ? g_pcInst : g_npcInst;
+	return app.pcActive ? app.pcInst : app.npcInst;
 }
 
-static ewhm::AnimationPlayer* GetActivePlayer()
+static ewhm::AnimationPlayer* GetActivePlayer( AppState& app )
 {
-	ewhm::ModelInstance* inst = GetActiveInstance();
+	ewhm::ModelInstance* inst = GetActiveInstance( app );
 	return inst ? &inst->animation() : nullptr;
 }
 
 // eyeMat = matS * matX * matY; eye = TransformNormal(eyebase, eyeMat) + at（旧 WinMain と同じ式）
-static void UpdateAppCameraEye()
+static void UpdateAppCameraEye( AppState& app )
 {
-	if ( !g_appRenderer ) return;
+	if ( !app.rendererReady ) return;
 	D3DXMATRIX matY, matX, matS;
-	D3DXMatrixRotationY( &matY, g_mEyeAlph );
-	D3DXMatrixRotationX( &matX, g_mEyeBeta );
-	D3DXMatrixScaling( &matS, g_mEyeScale, g_mEyeScale, g_mEyeScale );
+	D3DXMatrixRotationY( &matY, app.eyeAlph );
+	D3DXMatrixRotationX( &matX, app.eyeBeta );
+	D3DXMatrixScaling( &matS, app.eyeScale, app.eyeScale, app.eyeScale );
 	D3DXMATRIX eyeMat = matS * matX * matY;
 	D3DXVECTOR3 eye;
-	D3DXVec3TransformNormal( &eye, &g_mEyebase, &eyeMat );
-	eye += g_appRenderer->camera.at;
-	g_appRenderer->camera.eye = eye;
+	D3DXVec3TransformNormal( &eye, &app.eyeBase, &eyeMat );
+	eye += app.renderer.camera.at;
+	app.renderer.camera.eye = eye;
 }
 
-static void UpdateAppLightDirection()
+static void UpdateAppLightDirection( AppState& app )
 {
-	if ( !g_appRenderer ) return;
+	if ( !app.rendererReady ) return;
 	D3DXMATRIX matY, matX;
-	D3DXMatrixRotationY( &matY, g_mLightAlph );
-	D3DXMatrixRotationX( &matX, g_mLightBeta );
+	D3DXMatrixRotationY( &matY, app.lightAlph );
+	D3DXMatrixRotationX( &matX, app.lightBeta );
 	D3DXMATRIX mat = matX * matY;
 	D3DXVECTOR3 dir;
-	D3DXVec3TransformNormal( &dir, &g_mLightBaseDir, &mat );
+	D3DXVec3TransformNormal( &dir, &app.lightBaseDir, &mat );
 	D3DXVec3Normalize( &dir, &dir );
-	g_appRenderer->light.direction = dir;
+	app.renderer.light.direction = dir;
 }
 
 // 旧 Create3DSpace / InitRender の初期値（カメラ・ライト・描画オプション）
-static void InitAppRendererState()
+static void InitAppRendererState( AppState& app )
 {
-	if ( !g_appRenderer ) return;
+	if ( !app.rendererReady ) return;
 
-	g_appRenderer->camera.at    = D3DXVECTOR3( 0.f, 1.1f, 0.f );
-	g_appRenderer->camera.up    = D3DXVECTOR3( 0.f, 1.f, 0.f );
-	g_appRenderer->camera.fovY  = PAI / 4.f;
-	g_appRenderer->camera.nearZ = 0.1f;
-	g_appRenderer->camera.farZ  = 400.f;
-	UpdateAppCameraEye();
+	app.renderer.camera.at    = D3DXVECTOR3( 0.f, 1.1f, 0.f );
+	app.renderer.camera.up    = D3DXVECTOR3( 0.f, 1.f, 0.f );
+	app.renderer.camera.fovY  = kPi / 4.f;
+	app.renderer.camera.nearZ = 0.1f;
+	app.renderer.camera.farZ  = 400.f;
+	UpdateAppCameraEye( app );
 
 	D3DXVECTOR3 dir( -0.3f, -1.0f, -0.3f );
-	D3DXVec3Normalize( &g_mLightBaseDir, &dir );
-	g_appRenderer->light.direction = g_mLightBaseDir;
+	D3DXVec3Normalize( &app.lightBaseDir, &dir );
+	app.renderer.light.direction = app.lightBaseDir;
 	const float diffuse[4]  = { 0.8f, 0.8f, 0.8f, 1.0f };
 	const float ambient[4]  = { 0.5f, 0.5f, 0.5f, 1.0f };
 	const float specular[4] = { 0.5f, 0.5f, 0.5f, 1.0f };
 	for ( int i = 0; i < 4; ++i ) {
-		g_appRenderer->light.diffuse[i]  = diffuse[i];
-		g_appRenderer->light.ambient[i]  = ambient[i];
-		g_appRenderer->light.specular[i] = specular[i];
+		app.renderer.light.diffuse[i]  = diffuse[i];
+		app.renderer.light.ambient[i]  = ambient[i];
+		app.renderer.light.specular[i] = specular[i];
 	}
 
 	// WM_INITDIALOG で false にしている既存挙動を維持
-	g_appRenderer->options.outline     = g_mDispToon2;
-	g_appRenderer->options.toon        = g_mDispToon;
-	g_appRenderer->options.doubleSided = g_mDispBackFace;
+	app.renderer.options.outline     = app.dispToon2;
+	app.renderer.options.toon        = app.dispToon;
+	app.renderer.options.doubleSided = app.dispBackFace;
 }
 
-static void PlayPcMotion( const std::string& name )
+static void PlayPcMotion( AppState& app, const std::string& name )
 {
-	if ( !g_pcInst || name.empty() ) return;
-	if ( g_pcInst->animation().Play( name, ewhm::PlayOptions{ g_pcMotionSet, true, 1.0f } ) ) {
-		if ( g_animPaused ) g_pcInst->animation().SetSpeed( 0.0f );
+	if ( !app.pcInst || name.empty() ) return;
+	if ( app.pcInst->animation().Play( name, ewhm::PlayOptions{ app.pcMotionSet, true, 1.0f } ) ) {
+		if ( app.animPaused ) app.pcInst->animation().SetSpeed( 0.0f );
 	}
 }
 
-static void PlayNpcMotion( const std::string& name )
+static void PlayNpcMotion( AppState& app, const std::string& name )
 {
-	if ( !g_npcInst || name.empty() ) return;
-	if ( g_npcInst->animation().Play( name, ewhm::PlayOptions{ ewhm::MotionSet::Default, true, 1.0f } ) ) {
-		if ( g_animPaused ) g_npcInst->animation().SetSpeed( 0.0f );
+	if ( !app.npcInst || name.empty() ) return;
+	if ( app.npcInst->animation().Play( name, ewhm::PlayOptions{ ewhm::MotionSet::Default, true, 1.0f } ) ) {
+		if ( app.animPaused ) app.npcInst->animation().SetSpeed( 0.0f );
 	}
 }
 
-// 表示状態を g_mDispBoth / g_mPCFlag から反映する。
+// 表示状態を dispBoth / pcActive から反映する。
 // 同時表示時は 2 体が並んで見えるように X 方向へ配置する。
-static void ApplyInstanceVisibility()
+static void ApplyInstanceVisibility( AppState& app )
 {
-	const bool both = g_mDispBoth && g_pcInst && g_npcInst;
-	if ( g_pcInst ) {
-		g_pcInst->SetVisible( both || g_mPCFlag );
-		g_pcInst->transform.pos.x = both ? 0.75f : 0.0f;
-		g_pcInst->transform.pos.z = 0.0f;
+	const bool both = app.dispBoth && app.pcInst && app.npcInst;
+	if ( app.pcInst ) {
+		app.pcInst->SetVisible( both || app.pcActive );
+		app.pcInst->transform.pos.x = both ? 0.75f : 0.0f;
+		app.pcInst->transform.pos.z = 0.0f;
 	}
-	if ( g_npcInst ) {
-		g_npcInst->SetVisible( both || !g_mPCFlag );
-		g_npcInst->transform.pos.x = both ? -0.75f : 0.0f;
-		g_npcInst->transform.pos.z = both ? -0.6f : 0.0f;
+	if ( app.npcInst ) {
+		app.npcInst->SetVisible( both || !app.pcActive );
+		app.npcInst->transform.pos.x = both ? -0.75f : 0.0f;
+		app.npcInst->transform.pos.z = both ? -0.6f : 0.0f;
 	}
 }
 
 // 一時停止状態を再生プレイヤーへ反映する。同時表示時は双方を対象にする。
-static void ApplyPauseSpeedToPlayers()
+static void ApplyPauseSpeedToPlayers( AppState& app )
 {
-	const float spd = g_animPaused ? 0.0f : 1.0f;
-	if ( g_mDispBoth ) {
-		if ( g_pcInst ) g_pcInst->animation().SetSpeed( spd );
-		if ( g_npcInst ) g_npcInst->animation().SetSpeed( spd );
-	} else if ( ewhm::AnimationPlayer* anim = GetActivePlayer() ) {
+	const float spd = app.animPaused ? 0.0f : 1.0f;
+	if ( app.dispBoth ) {
+		if ( app.pcInst ) app.pcInst->animation().SetSpeed( spd );
+		if ( app.npcInst ) app.npcInst->animation().SetSpeed( spd );
+	} else if ( ewhm::AnimationPlayer* anim = GetActivePlayer( app ) ) {
 		anim->SetSpeed( spd );
 	}
 }
@@ -341,21 +335,18 @@ static bool ConfirmExportOverwrite( const std::string& targetPath )
 	return MessageBox( NULL, msg, "セーブファイル上書き", MB_YESNO | MB_ICONQUESTION ) != IDNO;
 }
 
-static void ShutdownApp()
+static void ShutdownApp( AppState& app )
 {
-	std::vector<ewhm::ModelInstance*> instances = g_scene.GetInstances();
+	std::vector<ewhm::ModelInstance*> instances = app.scene.GetInstances();
 	for ( size_t i = 0; i < instances.size(); ++i ) {
-		if ( instances[i] ) g_scene.RemoveInstance( *instances[i] );
+		if ( instances[i] ) app.scene.RemoveInstance( *instances[i] );
 	}
-	g_pcInst = nullptr;
-	g_npcInst = nullptr;
-	g_pcAsset.reset();
-	g_npcAsset.reset();
-	if ( g_appRenderer ) {
-		g_appRenderer->Shutdown();
-		delete g_appRenderer;
-		g_appRenderer = nullptr;
-	}
+	app.pcInst = nullptr;
+	app.npcInst = nullptr;
+	app.pcAsset.reset();
+	app.npcAsset.reset();
+	app.renderer.Shutdown();
+	app.rendererReady = false;
 }
 
 //======================================================================
@@ -365,35 +356,37 @@ static void ShutdownApp()
 //======================================================================
 int __stdcall WinMain( HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show )
 {
+	AppState app;
+
 	HKEY hKey;
-	GetCurrentDirectory(sizeof(execDir),execDir);
-	LoadInitFile();
-#if 0
-	strcpy(ffxidir,"C:\\cross1");
-#else
-	ffxidir[0]=0;
-	if( ERROR_SUCCESS==RegOpenKeyEx(HKEY_LOCAL_MACHINE,
-		"SOFTWARE\\PlayOnline\\InstallFolder",0,KEY_READ | KEY_WOW64_32KEY,&hKey) ){
-		DWORD dwData = sizeof(ffxidir);
-		DWORD dwType = REG_SZ;
-		RegQueryValueEx(hKey,"0001",NULL,&dwType,(LPBYTE)ffxidir,&dwData);
-		RegCloseKey( hKey );
-	}
-	if( !*ffxidir ){
-		MessageBox(NULL,"FinalFantasyXIをインストールしているPCで起動してください。！","FF XI がインストールされてません",MB_OK);
-		GetCurrentDirectory(sizeof(ffxidir),ffxidir);
-		return -1;
-	}
-#endif
-	if( lstrlen(ffxidir)>0 ){
-		if( ffxidir[lstrlen(ffxidir)-1]!='\\' ){
-			lstrcat(ffxidir,"\\");
+	char dirBuf[512] = {};
+	GetCurrentDirectory( sizeof(dirBuf), dirBuf );
+	app.execDir = dirBuf;
+	std::string meshPath, texPath;
+	LoadInitFile( meshPath, texPath );
+
+	std::string ffxiDir;
+	{
+		char regBuf[512] = {};
+		if ( ERROR_SUCCESS == RegOpenKeyEx( HKEY_LOCAL_MACHINE,
+			"SOFTWARE\\PlayOnline\\InstallFolder", 0, KEY_READ | KEY_WOW64_32KEY, &hKey ) ) {
+			DWORD dwData = sizeof( regBuf );
+			DWORD dwType = REG_SZ;
+			RegQueryValueEx( hKey, "0001", NULL, &dwType, (LPBYTE)regBuf, &dwData );
+			RegCloseKey( hKey );
+			regBuf[sizeof(regBuf) - 1] = '\0';
+			ffxiDir = regBuf;
+		}
+		if ( ffxiDir.empty() ) {
+			MessageBox( NULL, "FinalFantasyXIをインストールしているPCで起動してください。！", "FF XI がインストールされてません", MB_OK );
+			return -1;
 		}
 	}
-	g_engineConfig.ffxiDir          = ffxidir;
-	g_engineConfig.listDir          = std::string(execDir) + "\\List";
-	g_engineConfig.meshRedirectPath = g_meshPath;
-	g_engineConfig.texRedirectPath  = g_texPath;
+	if ( ffxiDir.back() != '\\' ) ffxiDir.push_back( '\\' );
+	app.engineConfig.ffxiDir          = ffxiDir;
+	app.engineConfig.listDir          = app.execDir + "\\List";
+	app.engineConfig.meshRedirectPath = meshPath;
+	app.engineConfig.texRedirectPath  = texPath;
 	timeBeginPeriod( 1 );
 
 	//============================================================
@@ -401,7 +394,7 @@ int __stdcall WinMain( HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show )
 	//============================================================
 	WNDCLASS wc;
 	wc.style			= CS_HREDRAW | CS_VREDRAW | CS_DBLCLKS;
-	wc.lpfnWndProc		= WinProc; 
+	wc.lpfnWndProc		= WinProc;
 	wc.cbClsExtra		= 0;
 	wc.cbWndExtra		= 0;
 	wc.hInstance		= inst;
@@ -409,22 +402,22 @@ int __stdcall WinMain( HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show )
 	wc.hCursor			= LoadCursor(NULL, IDC_ARROW);
 	wc.hbrBackground	= ( HBRUSH )GetStockObject( BLACK_BRUSH );
 	wc.lpszMenuName		= MAKEINTRESOURCE(IDR_MENU1);
-	wc.lpszClassName	= ClassName;
+	wc.lpszClassName	= kClassName;
 	if ( RegisterClass( &wc ) == NULL ) return false;
-	
+
 	//============================================================
 	// ウィンドウサイズ取得
 	//============================================================
-	long window_w = g_mScreenWidth + GetSystemMetrics(SM_CXEDGE) + GetSystemMetrics(SM_CXBORDER) + GetSystemMetrics(SM_CXDLGFRAME);
-	long window_h = g_mScreenHeight + GetSystemMetrics(SM_CYEDGE) + GetSystemMetrics(SM_CYBORDER) + GetSystemMetrics(SM_CYDLGFRAME) + GetSystemMetrics(SM_CYCAPTION);
+	long window_w = app.screenWidth + GetSystemMetrics(SM_CXEDGE) + GetSystemMetrics(SM_CXBORDER) + GetSystemMetrics(SM_CXDLGFRAME);
+	long window_h = app.screenHeight + GetSystemMetrics(SM_CYEDGE) + GetSystemMetrics(SM_CYBORDER) + GetSystemMetrics(SM_CYDLGFRAME) + GetSystemMetrics(SM_CYCAPTION);
 
 	//============================================================
 	// ウィンドウ生成
 	//============================================================
-	hWindow = CreateWindowEx(
+	HWND hWindow = CreateWindowEx(
 				WS_EX_APPWINDOW,
-				ClassName,
-				AppName,
+				kClassName,
+				kAppName,
 				WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_SIZEBOX | WS_VISIBLE ,
 				GetSystemMetrics(SM_CXSCREEN)/2 - window_w/2,
 				GetSystemMetrics(SM_CYSCREEN)/2 - window_h/2,
@@ -433,9 +426,10 @@ int __stdcall WinMain( HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show )
 				NULL,
 				NULL,
 				inst,
-				NULL );
+				&app );
 	// ダイアログ２作成
-	hDlg2 = CreateDialog((HINSTANCE)GetWindowLongPtr(hWindow,GWLP_HINSTANCE),MAKEINTRESOURCE(IDD_DIALOG2),NULL,(DLGPROC)Dlg2Proc);
+	HWND hDlg2 = CreateDialogParam( (HINSTANCE)GetWindowLongPtr(hWindow,GWLP_HINSTANCE), MAKEINTRESOURCE(IDD_DIALOG2), NULL, (DLGPROC)Dlg2Proc, (LPARAM)&app );
+	app.dialog = hDlg2;
 	InvalidateRect(hDlg2, NULL, TRUE);
 	SetWindowPos( hDlg2,HWND_TOPMOST,0,0,0,0,SWP_NOMOVE | SWP_NOSIZE );
 	ShowWindow( hDlg2,SW_HIDE );
@@ -443,65 +437,69 @@ int __stdcall WinMain( HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show )
 	//============================================================
 	// AppRenderer 初期化
 	//============================================================
-	g_appRenderer = new app::AppRenderer();
-	if ( !g_appRenderer->Initialize( hWindow, (int)g_mScreenWidth, (int)g_mScreenHeight ) ) {
+	if ( !app.renderer.Initialize( hWindow, app.screenWidth, app.screenHeight ) ) {
 		MessageBox( NULL, "Direct3D の初期化に失敗しました。", "Error", MB_OK | MB_ICONERROR );
-		ShutdownApp();
+		ShutdownApp( app );
 		timeEndPeriod( 1 );
 		return false;
 	}
-	InitAppRendererState();
+	app.rendererReady = true;
+	InitAppRendererState( app );
 
 	//============================================================
 	// モデルデータ初期化（公開 API）
 	//============================================================
 	ewhm::Result res;
-	LoadPcLoadoutFromUI( hDlg2, g_pcLoadout );
-	g_pcAsset = ewhm::ModelAsset::LoadPC( g_engineConfig, g_pcLoadout, &res );
-	if ( !g_pcAsset ) {
+	LoadPcLoadoutFromUI( hDlg2, app.pcLoadout );
+	app.pcAsset = ewhm::ModelAsset::LoadPC( app.engineConfig, app.pcLoadout, &res );
+	if ( !app.pcAsset ) {
 		std::string msg = res.message.empty() ? std::string( "PCモデルの読み込みに失敗しました。" ) : res.message;
 		MessageBox( NULL, msg.c_str(), "モデル読み込みエラー", MB_OK | MB_ICONERROR );
-		ShutdownApp();
+		ShutdownApp( app );
 		timeEndPeriod( 1 );
 		return false;
 	}
 
-	g_npcDef.body = ReadComboDno( hDlg2, IDC_COMBO31 );
+	app.npcDef.body = ReadComboDno( hDlg2, IDC_COMBO31 );
 	res = ewhm::Result{};
-	g_npcAsset = ewhm::ModelAsset::LoadNPC( g_engineConfig, g_npcDef, &res );
-	if ( !g_npcAsset ) {
+	app.npcAsset = ewhm::ModelAsset::LoadNPC( app.engineConfig, app.npcDef, &res );
+	if ( !app.npcAsset ) {
 		// NPC の読み込み失敗は致命的にしない（PC のみで起動継続）
 		std::string msg = res.message.empty() ? std::string( "NPCモデルの読み込みに失敗しました。" ) : res.message;
 		MessageBox( NULL, msg.c_str(), "モデル読み込み警告", MB_OK | MB_ICONWARNING );
-		g_npcAsset.reset();
+		app.npcAsset.reset();
 	}
 
-	g_pcInst  = &g_scene.AddInstance( g_pcAsset, {} );
-	g_npcInst = g_npcAsset ? &g_scene.AddInstance( g_npcAsset, {} ) : nullptr;
-	// 初期状態は PC 表示（g_mPCFlag は WM_INITDIALOG で true）
-	ApplyInstanceVisibility();
+	app.pcInst  = &app.scene.AddInstance( app.pcAsset, {} );
+	app.npcInst = app.npcAsset ? &app.scene.AddInstance( app.npcAsset, {} ) : nullptr;
+	// 初期状態は PC 表示（pcActive は WM_INITDIALOG で true）
+	ApplyInstanceVisibility( app );
 
 	// モーションコンボ構築と初期モーション再生（"idl" が無ければ先頭）
-	g_pcMotionSet = ewhm::MotionSet::Default;
-	g_pcAsset->EnsureMotionSet( g_pcMotionSet );
+	app.pcMotionSet = ewhm::MotionSet::Default;
+	app.pcAsset->EnsureMotionSet( app.pcMotionSet );
 	{
-		std::vector<std::string> names = g_pcAsset->GetMotionNames( g_pcMotionSet );
+		std::vector<std::string> names = app.pcAsset->GetMotionNames( app.pcMotionSet );
 		std::string sel = RebuildMotionCombo( hDlg2, IDC_COMBO8, names, "idl" );
-		if ( !sel.empty() ) PlayPcMotion( sel );
+		if ( !sel.empty() ) PlayPcMotion( app, sel );
 	}
-	if ( g_npcAsset ) {
-		g_npcAsset->EnsureMotionSet( ewhm::MotionSet::Default );
-		std::vector<std::string> names = g_npcAsset->GetMotionNames( ewhm::MotionSet::Default );
+	if ( app.npcAsset ) {
+		app.npcAsset->EnsureMotionSet( ewhm::MotionSet::Default );
+		std::vector<std::string> names = app.npcAsset->GetMotionNames( ewhm::MotionSet::Default );
 		std::string sel = RebuildMotionCombo( hDlg2, IDC_COMBO9, names, "idl" );
-		if ( !sel.empty() ) PlayNpcMotion( sel );
+		if ( !sel.empty() ) PlayNpcMotion( app, sel );
 	} else {
 		RebuildMotionCombo( hDlg2, IDC_COMBO9, std::vector<std::string>(), std::string() );
 	}
-	UpdateAnimControlState( hDlg2 );
+	UpdateAnimControlState( app, hDlg2 );
 
 	//============================================================
 	// メッセージループ
 	//============================================================
+	DWORD cnt = 0, BeforeTime = timeGetTime();
+	DWORD LastFrameTime = BeforeTime;
+	unsigned long polygons = 0;
+	unsigned long fps = 0;
 	MSG msg;
 	while ( true )
 	{
@@ -522,49 +520,47 @@ int __stdcall WinMain( HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show )
 			//======================================
 			// FPSの計測
 			//======================================
-			static DWORD cnt=0,BeforeTime = timeGetTime();
-			static DWORD LastFrameTime = BeforeTime;
 			DWORD NowTime = timeGetTime();
 			int		x,y,z;
 
 			// シーン更新（dt = 前フレームからの経過秒）
 			double dt = (double)(NowTime - LastFrameTime) / 1000.0;
 			LastFrameTime = NowTime;
-			g_scene.Update( dt );
+			app.scene.Update( dt );
 
 			if ( (NowTime - BeforeTime-25*cnt) >= 25 ) {
 				cnt++;
 			}
 			if ( NowTime - BeforeTime >= 500 ) {
 				char FpsStr[128];
-				D3DXVECTOR3 PosPC = g_pcInst ? g_pcInst->transform.pos : D3DXVECTOR3( 0.f, 0.f, 0.f );
+				D3DXVECTOR3 PosPC = app.pcInst ? app.pcInst->transform.pos : D3DXVECTOR3( 0.f, 0.f, 0.f );
 				x = (int)PosPC.x; y = (int)PosPC.y; z = (int)PosPC.z;
-				sprintf( FpsStr, "%s  [ POS : %4d %4d %4d ] [ FPS : %03d/s ] [ %upolygon/sec ]", AppName,
-				x,y,z,FPS*2, Polygons*2 );
-				SetWindowText( hWindow, FpsStr );
+				sprintf( FpsStr, "%s  [ POS : %4d %4d %4d ] [ FPS : %03d/s ] [ %upolygon/sec ]", kAppName,
+				x,y,z,fps*2, polygons*2 );
+				SetWindowText( hWindow, FpsStr);
 				BeforeTime = NowTime;
-				Polygons = 0;
-				FPS = 0;
+				polygons = 0;
+				fps = 0;
 				cnt = 0;
 			}
 
-			FPS++;
+			fps++;
 
 			//======================================
 			// Direct3Dの描画（AppRenderer 経由）
 			//======================================
 			float clearColor[4] = { 200/255.f, 200/255.f, 255/255.f, 1.f };
-			g_appRenderer->Clear( clearColor );
+			app.renderer.Clear( clearColor );
 
-			Polygons += g_appRenderer->Render( g_scene );
-			g_appRenderer->Present();
+			polygons += app.renderer.Render( app.scene );
+			app.renderer.Present();
 		}
 	}
 
 	//============================================================
 	// 解放（ModelAsset / インスタンス / AppRenderer）
 	//============================================================
-	ShutdownApp();
+	ShutdownApp( app );
 
 	//============================================================
 	// おしまい
@@ -574,7 +570,7 @@ int __stdcall WinMain( HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show )
 	return msg.wParam;
 }
 
-bool ChangeInventory( HWND in_hWnd, char* RaceName ) 
+bool ChangeInventory( HWND in_hWnd, const char* execDir, char* RaceName ) 
 {
 	FILE	*fd;
 	char	ListName[4096];
@@ -712,8 +708,8 @@ bool ChangeInventory( HWND in_hWnd, char* RaceName )
 
 
  //　種族、装備等　イベント処理
-static void UpdateAnimControlState(HWND hWnd) {
-	ewhm::AnimationPlayer* anim = GetActivePlayer();
+static void UpdateAnimControlState( AppState& app, HWND hWnd ) {
+	ewhm::AnimationPlayer* anim = GetActivePlayer( app );
 	if (!anim) return;
 	// 内部単位（秒×3000）相当で旧表示を維持
 	double maxT = anim->GetDuration() * 3000.0;
@@ -725,7 +721,7 @@ static void UpdateAnimControlState(HWND hWnd) {
 		if (viewT < 0.0) viewT = 0.0;
 		if (viewT > (double)sliderMax) viewT = (double)sliderMax;
 	}
-	SetWindowText(GetDlgItem(hWnd, IDC_BTN_ANIM_PLAY), g_animPaused ? "Play" : "Pause");
+	SetWindowText(GetDlgItem(hWnd, IDC_BTN_ANIM_PLAY), app.animPaused ? "Play" : "Pause");
 	SendDlgItemMessage(hWnd, IDC_SLIDER_ANIM, TBM_SETRANGE, TRUE, MAKELPARAM(0, sliderMax));
 	SendDlgItemMessage(hWnd, IDC_SLIDER_ANIM, TBM_SETPOS,   TRUE, (LPARAM)(int)viewT);
 	char buf[64];
@@ -734,64 +730,70 @@ static void UpdateAnimControlState(HWND hWnd) {
 }
 
 // PC アセット再生成（装備・種族変更）
-static void ReloadPcAsset(HWND dlg)
+static void ReloadPcAsset( AppState& app, HWND dlg )
 {
-	if (!g_pcInst) return;
-	LoadPcLoadoutFromUI(dlg, g_pcLoadout);
-	std::string desired = GetComboText(dlg, IDC_COMBO8);
+	if ( !app.pcInst ) return;
+	LoadPcLoadoutFromUI( dlg, app.pcLoadout );
+	std::string desired = GetComboText( dlg, IDC_COMBO8 );
 
 	ewhm::Result res;
-	std::shared_ptr<ewhm::ModelAsset> newAsset = ewhm::ModelAsset::LoadPC(g_engineConfig, g_pcLoadout, &res);
-	if (!newAsset) {
-		std::string msg = res.message.empty() ? std::string("PCモデルの読み込みに失敗しました。") : res.message;
-		MessageBox(dlg, msg.c_str(), "モデル読み込みエラー", MB_OK | MB_ICONWARNING);
+	std::shared_ptr<ewhm::ModelAsset> newAsset = ewhm::ModelAsset::LoadPC( app.engineConfig, app.pcLoadout, &res );
+	if ( !newAsset ) {
+		std::string msg = res.message.empty() ? std::string( "PCモデルの読み込みに失敗しました。" ) : res.message;
+		MessageBox( dlg, msg.c_str(), "モデル読み込みエラー", MB_OK | MB_ICONWARNING );
 		return;	// 旧アセットを維持
 	}
-	newAsset->EnsureMotionSet(g_pcMotionSet);	// 失敗は無視
-	g_scene.ReplaceAsset(*g_pcInst, newAsset);
-	g_pcAsset = newAsset;
+	newAsset->EnsureMotionSet( app.pcMotionSet );	// 失敗は無視
+	app.scene.ReplaceAsset( *app.pcInst, newAsset );
+	app.pcAsset = newAsset;
 
-	std::vector<std::string> names = g_pcAsset->GetMotionNames(g_pcMotionSet);
-	std::string sel = RebuildMotionCombo(dlg, IDC_COMBO8, names, desired);
-	if (!sel.empty()) {
-		if (sel != desired || !g_pcInst->animation().IsPlaying()) {
+	std::vector<std::string> names = app.pcAsset->GetMotionNames( app.pcMotionSet );
+	std::string sel = RebuildMotionCombo( dlg, IDC_COMBO8, names, desired );
+	if ( !sel.empty() ) {
+		if ( sel != desired || !app.pcInst->animation().IsPlaying() ) {
 			// ReplaceAsset が現在のモーションを維持できなかった場合は先頭を再生
-			PlayPcMotion(sel);
+			PlayPcMotion( app, sel );
 		}
 	}
-	UpdateAnimControlState(dlg);
+	UpdateAnimControlState( app, dlg );
 }
 
 // NPC アセット再生成（本体変更）
-static void ReloadNpcAsset(HWND dlg)
+static void ReloadNpcAsset( AppState& app, HWND dlg )
 {
-	if (!g_npcInst) return;
-	g_npcDef.body = ReadComboDno(dlg, IDC_COMBO31);
-	std::string desired = GetComboText(dlg, IDC_COMBO9);
+	if ( !app.npcInst ) return;
+	app.npcDef.body = ReadComboDno( dlg, IDC_COMBO31 );
+	std::string desired = GetComboText( dlg, IDC_COMBO9 );
 
 	ewhm::Result res;
-	std::shared_ptr<ewhm::ModelAsset> newAsset = ewhm::ModelAsset::LoadNPC(g_engineConfig, g_npcDef, &res);
-	if (!newAsset) {
-		std::string msg = res.message.empty() ? std::string("NPCモデルの読み込みに失敗しました。") : res.message;
-		MessageBox(dlg, msg.c_str(), "モデル読み込みエラー", MB_OK | MB_ICONWARNING);
+	std::shared_ptr<ewhm::ModelAsset> newAsset = ewhm::ModelAsset::LoadNPC( app.engineConfig, app.npcDef, &res );
+	if ( !newAsset ) {
+		std::string msg = res.message.empty() ? std::string( "NPCモデルの読み込みに失敗しました。" ) : res.message;
+		MessageBox( dlg, msg.c_str(), "モデル読み込みエラー", MB_OK | MB_ICONWARNING );
 		return;	// 旧アセットを維持
 	}
-	newAsset->EnsureMotionSet(ewhm::MotionSet::Default);	// 失敗は無視
-	g_scene.ReplaceAsset(*g_npcInst, newAsset);
-	g_npcAsset = newAsset;
+	newAsset->EnsureMotionSet( ewhm::MotionSet::Default );	// 失敗は無視
+	app.scene.ReplaceAsset( *app.npcInst, newAsset );
+	app.npcAsset = newAsset;
 
-	std::vector<std::string> names = g_npcAsset->GetMotionNames(ewhm::MotionSet::Default);
-	std::string sel = RebuildMotionCombo(dlg, IDC_COMBO9, names, desired);
-	if (!sel.empty()) {
-		if (sel != desired || !g_npcInst->animation().IsPlaying()) {
-			PlayNpcMotion(sel);
+	std::vector<std::string> names = app.npcAsset->GetMotionNames( ewhm::MotionSet::Default );
+	std::string sel = RebuildMotionCombo( dlg, IDC_COMBO9, names, desired );
+	if ( !sel.empty() ) {
+		if ( sel != desired || !app.npcInst->animation().IsPlaying() ) {
+			PlayNpcMotion( app, sel );
 		}
 	}
-	UpdateAnimControlState(dlg);
+	UpdateAnimControlState( app, dlg );
 }
 
-LRESULT CALLBACK Dlg2Proc(HWND in_hWnd, UINT in_Message,WPARAM in_wParam, LPARAM in_lParam )
+LRESULT CALLBACK Dlg2Proc( HWND in_hWnd, UINT in_Message, WPARAM in_wParam, LPARAM in_lParam )
 {
+	if ( in_Message == WM_INITDIALOG ) {
+		SetWindowLongPtr( in_hWnd, DWLP_USER, (LONG_PTR)in_lParam );
+	}
+	AppState* app = reinterpret_cast<AppState*>( GetWindowLongPtr( in_hWnd, DWLP_USER ) );
+	if ( !app ) return FALSE;
+
 	char	ComboString[128],RaceName[32];
 	int		i,dum1,dum2,dum3;
 	FILE			*fd;
@@ -800,13 +802,13 @@ LRESULT CALLBACK Dlg2Proc(HWND in_hWnd, UINT in_Message,WPARAM in_wParam, LPARAM
 	switch( in_Message ) {
         case WM_INITDIALOG:
             SendMessage(GetDlgItem(in_hWnd, IDC_CHECK1), BM_SETCHECK, (WPARAM)0, 0L);
-			g_mDispToon2 = false;
+			app->dispToon2 = false;
             SendMessage(GetDlgItem(in_hWnd, IDC_CHECK2), BM_SETCHECK, (WPARAM)0, 0L);
-			g_mDispToon = false;
+			app->dispToon = false;
             SendMessage(GetDlgItem(in_hWnd, IDC_CHECK3), BM_SETCHECK, (WPARAM)0, 0L);
-			g_mDispBackFace = false;
+			app->dispBackFace = false;
 			SendMessage(GetDlgItem(in_hWnd, IDC_CHECK4), BM_SETCHECK, (WPARAM)0, 0L);
-			g_mDispBoth = false;
+			app->dispBoth = false;
 			//SendMessage(GetDlgItem(in_hWnd, IDC_SPIN1), UDM_SETBUDDY, (WPARAM)GetDlgItem(in_hWnd, IDC_EDIT1), 0);     // 対応するEditBox指定
 			//SendMessage(GetDlgItem(in_hWnd, IDC_SPIN1), UDM_SETRANGE, (WPARAM)1, (LPARAM)128);              // 範囲指定
 			//SendMessage(GetDlgItem(in_hWnd, IDC_SPIN1), UDM_SETPOS, 0, (LPARAM)1);       // 初期値の指定
@@ -822,10 +824,10 @@ LRESULT CALLBACK Dlg2Proc(HWND in_hWnd, UINT in_Message,WPARAM in_wParam, LPARAM
             SetFocus(GetDlgItem(in_hWnd, IDC_COMBO1));
 			GetWindowText(GetDlgItem(in_hWnd, IDC_COMBO1), ComboString, sizeof(ComboString));
 			sscanf(ComboString,"%d-%d-%d,%s",&dum1,&dum2,&dum3,RaceName);
-			ChangeInventory( in_hWnd, RaceName );
+			ChangeInventory( in_hWnd, app->execDir.c_str(), RaceName );
  			SendMessage(GetDlgItem(in_hWnd, IDC_RADIO8), BM_SETCHECK, (WPARAM)1, 0L);
-			g_mPCFlag = true;
-			sprintf(ListName,"%s\\List\\NPC_ROM1.lst",execDir);
+			app->pcActive = true;
+			sprintf(ListName,"%s\\List\\NPC_ROM1.lst", app->execDir.c_str() );
 			if ((fd = fopen(ListName, "r")) == NULL) return false;
 			strcpy(ComboString,"1-");
 			i=0;
@@ -835,7 +837,7 @@ LRESULT CALLBACK Dlg2Proc(HWND in_hWnd, UINT in_Message,WPARAM in_wParam, LPARAM
 				i++;
 			}
 			fclose(fd);
-			sprintf(ListName,"%s\\List\\NPC_ROM2.lst",execDir);
+			sprintf(ListName,"%s\\List\\NPC_ROM2.lst", app->execDir.c_str() );
 			if ((fd = fopen(ListName, "r")) != NULL) {
 				strcpy(ComboString,"2-");
 				while ( fgets(&ComboString[2],sizeof(ComboString),fd) ) {
@@ -845,7 +847,7 @@ LRESULT CALLBACK Dlg2Proc(HWND in_hWnd, UINT in_Message,WPARAM in_wParam, LPARAM
 				}
 				fclose(fd);
 			}
-			sprintf(ListName,"%s\\List\\NPC_ROM3.lst",execDir);
+			sprintf(ListName,"%s\\List\\NPC_ROM3.lst", app->execDir.c_str() );
 			if ((fd = fopen(ListName, "r")) != NULL ) {
 				strcpy(ComboString,"3-");
 				while( fgets(&ComboString[2],sizeof(ComboString),fd) ) {
@@ -855,7 +857,7 @@ LRESULT CALLBACK Dlg2Proc(HWND in_hWnd, UINT in_Message,WPARAM in_wParam, LPARAM
 				}
 				fclose(fd);
 			}
-			sprintf(ListName,"%s\\List\\NPC_ROM4.lst",execDir);
+			sprintf(ListName,"%s\\List\\NPC_ROM4.lst", app->execDir.c_str() );
 			if ((fd = fopen(ListName, "r")) != NULL ) {
 				strcpy(ComboString,"4-");
 				while( fgets(&ComboString[2],sizeof(ComboString),fd) ) {
@@ -865,7 +867,7 @@ LRESULT CALLBACK Dlg2Proc(HWND in_hWnd, UINT in_Message,WPARAM in_wParam, LPARAM
 				}
 				fclose(fd);
 			}
-			sprintf(ListName,"%s\\List\\NPC_ROM5.lst",execDir);
+			sprintf(ListName,"%s\\List\\NPC_ROM5.lst", app->execDir.c_str() );
 			if ((fd = fopen(ListName, "r")) != NULL ) {
 				strcpy(ComboString,"5-");
 				while( fgets(&ComboString[2],sizeof(ComboString),fd) ) {
@@ -875,7 +877,7 @@ LRESULT CALLBACK Dlg2Proc(HWND in_hWnd, UINT in_Message,WPARAM in_wParam, LPARAM
 				}
 				fclose(fd);
 			}
-			sprintf(ListName,"%s\\List\\NPC_ROM6.lst",execDir);
+			sprintf(ListName,"%s\\List\\NPC_ROM6.lst", app->execDir.c_str() );
 			if ((fd = fopen(ListName, "r")) != NULL ) {
 				strcpy(ComboString,"6-");
 				while ( fgets(&ComboString[2],sizeof(ComboString),fd) ) {
@@ -885,7 +887,7 @@ LRESULT CALLBACK Dlg2Proc(HWND in_hWnd, UINT in_Message,WPARAM in_wParam, LPARAM
 				}
 				fclose(fd);
 			}
-			sprintf(ListName,"%s\\List\\NPC_ROM7.lst",execDir);
+			sprintf(ListName,"%s\\List\\NPC_ROM7.lst", app->execDir.c_str() );
 			if ((fd = fopen(ListName, "r")) != NULL ) {
 				strcpy(ComboString,"7-");
 				while( fgets(&ComboString[2],sizeof(ComboString),fd) ) {
@@ -895,7 +897,7 @@ LRESULT CALLBACK Dlg2Proc(HWND in_hWnd, UINT in_Message,WPARAM in_wParam, LPARAM
 				}
 				fclose(fd);
 			}
-			sprintf(ListName, "%s\\List\\NPC_ROM8.lst", execDir);
+			sprintf(ListName, "%s\\List\\NPC_ROM8.lst", app->execDir.c_str() );
 			if ((fd = fopen(ListName, "r")) != NULL) {
 				strcpy(ComboString, "8-");
 				while (fgets(&ComboString[2], sizeof(ComboString), fd)) {
@@ -905,7 +907,7 @@ LRESULT CALLBACK Dlg2Proc(HWND in_hWnd, UINT in_Message,WPARAM in_wParam, LPARAM
 				}
 				fclose(fd);
 			}
-			sprintf(ListName, "%s\\List\\NPC_ROM9.lst", execDir);
+			sprintf(ListName, "%s\\List\\NPC_ROM9.lst", app->execDir.c_str() );
 			if ((fd = fopen(ListName, "r")) != NULL) {
 				strcpy(ComboString, "9-");
 				while (fgets(&ComboString[2], sizeof(ComboString), fd)) {
@@ -920,7 +922,7 @@ LRESULT CALLBACK Dlg2Proc(HWND in_hWnd, UINT in_Message,WPARAM in_wParam, LPARAM
 			break;
 		case WM_TIMER:
 			if (in_wParam == IDC_TIMER_ANIM)
-				UpdateAnimControlState(in_hWnd);
+				UpdateAnimControlState( *app, in_hWnd );
 			return 0;
  		case WM_COMMAND:
 			switch( LOWORD(in_wParam ) ) {
@@ -929,8 +931,8 @@ LRESULT CALLBACK Dlg2Proc(HWND in_hWnd, UINT in_Message,WPARAM in_wParam, LPARAM
 						//	種族の設定
 						GetWindowText(GetDlgItem(in_hWnd, IDC_COMBO1), ComboString, sizeof(ComboString));
 						sscanf(ComboString,"%d-%d-%d,%s",&dum1,&dum2,&dum3,RaceName);
-						ChangeInventory( in_hWnd, RaceName );
-						ReloadPcAsset( in_hWnd );
+						ChangeInventory( in_hWnd, app->execDir.c_str(), RaceName );
+						ReloadPcAsset( *app, in_hWnd );
 					}
 					break;
 				case IDC_COMBO2:
@@ -944,29 +946,29 @@ LRESULT CALLBACK Dlg2Proc(HWND in_hWnd, UINT in_Message,WPARAM in_wParam, LPARAM
 				case IDC_COMBO12:
 					if( HIWORD(in_wParam) == CBN_SELCHANGE ) {
 						//	顔・頭・胴・手・脚・足・武器・遠隔の設定
-						ReloadPcAsset( in_hWnd );
+						ReloadPcAsset( *app, in_hWnd );
 					}
 					break;
 				case IDC_COMBO8:
 					if (HIWORD(in_wParam) == CBN_SELCHANGE) {
 						//	PCのモーション設定
 						GetWindowText(GetDlgItem(in_hWnd, IDC_COMBO8), ComboString, sizeof(ComboString));
-						PlayPcMotion( ComboString );
-						UpdateAnimControlState(in_hWnd);
+						PlayPcMotion( *app, ComboString );
+						UpdateAnimControlState( *app, in_hWnd );
 					}
 					break;
 				case IDC_COMBO9:
 					if (HIWORD(in_wParam) == CBN_SELCHANGE) {
 						//	NPCのモーション設定
 						GetWindowText(GetDlgItem(in_hWnd, IDC_COMBO9), ComboString, sizeof(ComboString));
-						PlayNpcMotion( ComboString );
-						UpdateAnimControlState(in_hWnd);
+						PlayNpcMotion( *app, ComboString );
+						UpdateAnimControlState( *app, in_hWnd );
 					}
 					break;
 				case IDC_COMBO31:
 					if( HIWORD(in_wParam) == CBN_SELCHANGE ) {
 						//	NPCデータ設定
-						ReloadNpcAsset( in_hWnd );
+						ReloadNpcAsset( *app, in_hWnd );
 						SetFocus(GetDlgItem(in_hWnd, IDC_COMBO31));
 					}
 					break;
@@ -974,7 +976,7 @@ LRESULT CALLBACK Dlg2Proc(HWND in_hWnd, UINT in_Message,WPARAM in_wParam, LPARAM
 				case IDC_RADIO2:
 				case IDC_RADIO3:
 				case IDC_RADIO4: {
-					ewhm::MotionSet newSet = g_pcMotionSet;
+					ewhm::MotionSet newSet = app->pcMotionSet;
 					if (IsDlgButtonChecked(in_hWnd, IDC_RADIO1) == BST_CHECKED) {
 						newSet = ewhm::MotionSet::Default;
 					} else if (IsDlgButtonChecked(in_hWnd, IDC_RADIO2) == BST_CHECKED) {
@@ -984,76 +986,76 @@ LRESULT CALLBACK Dlg2Proc(HWND in_hWnd, UINT in_Message,WPARAM in_wParam, LPARAM
 					} else if (IsDlgButtonChecked(in_hWnd, IDC_RADIO4) == BST_CHECKED) {
 						newSet = ewhm::MotionSet::WeaponSkill;
 					}
-					g_pcMotionSet = newSet;
-					if (g_pcAsset) {
-						g_pcAsset->EnsureMotionSet(g_pcMotionSet);
-						std::vector<std::string> names = g_pcAsset->GetMotionNames(g_pcMotionSet);
+					app->pcMotionSet = newSet;
+					if (app->pcAsset) {
+						app->pcAsset->EnsureMotionSet(app->pcMotionSet);
+						std::vector<std::string> names = app->pcAsset->GetMotionNames(app->pcMotionSet);
 						std::string sel = RebuildMotionCombo(in_hWnd, IDC_COMBO8, names, std::string());
-						if (!sel.empty()) PlayPcMotion(sel);
+						if (!sel.empty()) PlayPcMotion( *app, sel );
 					}
-					UpdateAnimControlState(in_hWnd);
+					UpdateAnimControlState( *app, in_hWnd );
 					break;
 				}
 				case IDC_RADIO8:
 					if( IsDlgButtonChecked(in_hWnd, IDC_RADIO8) == BST_CHECKED) {
-						if (g_pcInst) {
-							g_mPCFlag = true;
-							g_pcInst->animation().SetSpeed(g_animPaused ? 0.0f : 1.0f);
-						} else if (g_npcInst) {
+						if (app->pcInst) {
+							app->pcActive = true;
+							app->pcInst->animation().SetSpeed(app->animPaused ? 0.0f : 1.0f);
+						} else if (app->npcInst) {
 							// PC が無い場合は NPC 表示を維持する
-							g_mPCFlag = false;
+							app->pcActive = false;
 							SendMessage(GetDlgItem(in_hWnd, IDC_RADIO8), BM_SETCHECK, BST_UNCHECKED, 0L);
 							SendMessage(GetDlgItem(in_hWnd, IDC_RADIO9), BM_SETCHECK, BST_CHECKED, 0L);
 						}
-						ApplyInstanceVisibility();
-						UpdateAnimControlState(in_hWnd);
+						ApplyInstanceVisibility( *app );
+						UpdateAnimControlState( *app, in_hWnd );
 					}
 					break;
 				case IDC_RADIO9:
 					if( IsDlgButtonChecked(in_hWnd, IDC_RADIO9) == BST_CHECKED) {
-						if (g_npcInst) {
-							g_mPCFlag = false;
-							g_npcInst->animation().SetSpeed(g_animPaused ? 0.0f : 1.0f);
-						} else if (g_pcInst) {
+						if (app->npcInst) {
+							app->pcActive = false;
+							app->npcInst->animation().SetSpeed(app->animPaused ? 0.0f : 1.0f);
+						} else if (app->pcInst) {
 							// NPC 未読込の場合は PC 表示を維持し、ラジオを PC に戻す
-							g_mPCFlag = true;
+							app->pcActive = true;
 							SendMessage(GetDlgItem(in_hWnd, IDC_RADIO9), BM_SETCHECK, BST_UNCHECKED, 0L);
 							SendMessage(GetDlgItem(in_hWnd, IDC_RADIO8), BM_SETCHECK, BST_CHECKED, 0L);
 						}
-						ApplyInstanceVisibility();
-						UpdateAnimControlState(in_hWnd);
+						ApplyInstanceVisibility( *app );
+						UpdateAnimControlState( *app, in_hWnd );
 					}
 					break;
 				case IDC_CHECK4:
 					// PC と NPC を同時表示する（PC/NPC ラジオは再生コントロールの対象選択として維持）
 					if( HIWORD(in_wParam) == BN_CLICKED ) {
-						g_mDispBoth = (IsDlgButtonChecked(in_hWnd, IDC_CHECK4) == BST_CHECKED);
-						ApplyInstanceVisibility();
-						ApplyPauseSpeedToPlayers();
-						UpdateAnimControlState(in_hWnd);
+						app->dispBoth = (IsDlgButtonChecked(in_hWnd, IDC_CHECK4) == BST_CHECKED);
+						ApplyInstanceVisibility( *app );
+						ApplyPauseSpeedToPlayers( *app );
+						UpdateAnimControlState( *app, in_hWnd );
 					}
 					break;
 				case IDC_CHECK1:
-					g_mDispToon2 = g_mDispToon2?false:true;
-					if (g_appRenderer) g_appRenderer->options.outline = g_mDispToon2;
+					app->dispToon2 = app->dispToon2?false:true;
+					if ( app->rendererReady ) app->renderer.options.outline = app->dispToon2;
 					break;
 				case IDC_CHECK2:
-					g_mDispToon = g_mDispToon?false:true;
-					if (g_appRenderer) g_appRenderer->options.toon = g_mDispToon;
+					app->dispToon = app->dispToon?false:true;
+					if ( app->rendererReady ) app->renderer.options.toon = app->dispToon;
 					break;
 				case IDC_CHECK3:
 					// BN_SETFOCUS/BN_KILLFOCUS でも通知が来るためクリック時のみ反応
 					if( HIWORD(in_wParam) == BN_CLICKED ) {
-						g_mDispBackFace = g_mDispBackFace?false:true;
-						if (g_appRenderer) g_appRenderer->options.doubleSided = g_mDispBackFace;
+						app->dispBackFace = app->dispBackFace?false:true;
+						if ( app->rendererReady ) app->renderer.options.doubleSided = app->dispBackFace;
 					}
 					break;
 				case IDC_EDIT1:
 					GetWindowText(GetDlgItem(in_hWnd, IDC_EDIT1), ComboString, sizeof(ComboString));
 					sscanf(ComboString,"%d",&dum1);
 					if( dum1>0 && dum1<128 ) {
-						if( g_pcAsset ) {
-							dum2 = g_pcAsset->GetBoneParent( dum1 );
+						if( app->pcAsset ) {
+							dum2 = app->pcAsset->GetBoneParent( dum1 );
 							sprintf(ComboString,"%d",dum2);
 							SetDlgItemText(in_hWnd,IDC_EDIT2,(LPCTSTR)ComboString);
 						}
@@ -1062,51 +1064,51 @@ LRESULT CALLBACK Dlg2Proc(HWND in_hWnd, UINT in_Message,WPARAM in_wParam, LPARAM
 				case IDC_SPIN1:
 					GetWindowText(GetDlgItem(in_hWnd, IDC_EDIT1), ComboString, sizeof(ComboString));
 					sscanf(ComboString,"%d",&dum1);
-					if( g_pcAsset ) {
-						dum2 = g_pcAsset->GetBoneParent( dum1 );
+					if( app->pcAsset ) {
+						dum2 = app->pcAsset->GetBoneParent( dum1 );
 						sprintf(ComboString,"%d",dum2);
 						SetDlgItemText(in_hWnd,IDC_EDIT2,(LPCTSTR)ComboString);
 					}
 					break;
 				case IDC_BTN_ANIM_PLAY:
-					g_animPaused = !g_animPaused;
-					ApplyPauseSpeedToPlayers();
-					UpdateAnimControlState(in_hWnd);
+					app->animPaused = !app->animPaused;
+					ApplyPauseSpeedToPlayers( *app );
+					UpdateAnimControlState( *app, in_hWnd );
 					break;
 				case IDC_BTN_ANIM_PREV:
-					g_animPaused = true;
-					ApplyPauseSpeedToPlayers();
-					if (ewhm::AnimationPlayer* anim = GetActivePlayer()) {
+					app->animPaused = true;
+					ApplyPauseSpeedToPlayers( *app );
+					if (ewhm::AnimationPlayer* anim = GetActivePlayer( *app )) {
 						anim->Seek(anim->GetTime() - 1.0 / 30.0);
 					}
-					UpdateAnimControlState(in_hWnd);
+					UpdateAnimControlState( *app, in_hWnd );
 					break;
 				case IDC_BTN_ANIM_NEXT:
-					g_animPaused = true;
-					ApplyPauseSpeedToPlayers();
-					if (ewhm::AnimationPlayer* anim = GetActivePlayer()) {
+					app->animPaused = true;
+					ApplyPauseSpeedToPlayers( *app );
+					if (ewhm::AnimationPlayer* anim = GetActivePlayer( *app )) {
 						anim->Seek(anim->GetTime() + 1.0 / 30.0);
 					}
-					UpdateAnimControlState(in_hWnd);
+					UpdateAnimControlState( *app, in_hWnd );
 					break;
 				case IDC_BTN_ANIM_FIRST:
-					g_animPaused = true;
-					ApplyPauseSpeedToPlayers();
-					if (ewhm::AnimationPlayer* anim = GetActivePlayer()) {
+					app->animPaused = true;
+					ApplyPauseSpeedToPlayers( *app );
+					if (ewhm::AnimationPlayer* anim = GetActivePlayer( *app )) {
 						anim->Seek(0.0);
 					}
-					UpdateAnimControlState(in_hWnd);
+					UpdateAnimControlState( *app, in_hWnd );
 					break;
 				case IDC_BTN_ANIM_LAST:
-					g_animPaused = true;
-					ApplyPauseSpeedToPlayers();
-					if (ewhm::AnimationPlayer* anim = GetActivePlayer()) {
+					app->animPaused = true;
+					ApplyPauseSpeedToPlayers( *app );
+					if (ewhm::AnimationPlayer* anim = GetActivePlayer( *app )) {
 						double dur = anim->GetDuration();
 						// 旧 maxT - 1 内部単位相当（loop 時は末尾手前で留まる）
 						double t = dur > 1.0 / 3000.0 ? dur - 1.0 / 3000.0 : 0.0;
 						anim->Seek(t);
 					}
-					UpdateAnimControlState(in_hWnd);
+					UpdateAnimControlState( *app, in_hWnd );
 					break;
 				case IDOK:
 					ShowWindow(in_hWnd,SW_HIDE);
@@ -1116,10 +1118,10 @@ LRESULT CALLBACK Dlg2Proc(HWND in_hWnd, UINT in_Message,WPARAM in_wParam, LPARAM
 		case WM_HSCROLL:
 			if ((HWND)in_lParam == GetDlgItem(in_hWnd, IDC_SLIDER_ANIM)) {
 				int pos = (int)SendMessage((HWND)in_lParam, TBM_GETPOS, 0, 0);
-				if (ewhm::AnimationPlayer* anim = GetActivePlayer()) {
+				if (ewhm::AnimationPlayer* anim = GetActivePlayer( *app )) {
 					anim->Seek(pos / 3000.0);
 				}
-				UpdateAnimControlState(in_hWnd);
+				UpdateAnimControlState( *app, in_hWnd );
 			}
 			return 0;
 		case WM_CLOSE:
@@ -1138,29 +1140,29 @@ LRESULT CALLBACK Dlg2Proc(HWND in_hWnd, UINT in_Message,WPARAM in_wParam, LPARAM
 //		全画面切り替え（F11：ボーダーレスウィンドウ）
 //
 //========================================================================
-static void ToggleFullscreen( HWND hWnd )
+static void ToggleFullscreen( AppState& app, HWND hWnd )
 {
-	if ( !g_isFullscreen ) {
+	if ( !app.isFullscreen ) {
 		// ウィンドウモード → ボーダーレス全画面
-		GetWindowRect( hWnd, &g_windowedRect );
-		g_windowedStyle = GetWindowLong( hWnd, GWL_STYLE );
+		GetWindowRect( hWnd, &app.windowedRect );
+		app.windowedStyle = GetWindowLong( hWnd, GWL_STYLE );
 
 		int sw = GetSystemMetrics( SM_CXSCREEN );
 		int sh = GetSystemMetrics( SM_CYSCREEN );
 
 		SetWindowLong( hWnd, GWL_STYLE, WS_POPUP | WS_VISIBLE );
 		SetWindowPos( hWnd, HWND_TOP, 0, 0, sw, sh, SWP_FRAMECHANGED );
-		g_isFullscreen = true;
+		app.isFullscreen = true;
 	} else {
 		// ボーダーレス全画面 → ウィンドウモード復元
-		SetWindowLong( hWnd, GWL_STYLE, g_windowedStyle );
+		SetWindowLong( hWnd, GWL_STYLE, app.windowedStyle );
 		SetWindowPos( hWnd, nullptr,
-			g_windowedRect.left,
-			g_windowedRect.top,
-			g_windowedRect.right  - g_windowedRect.left,
-			g_windowedRect.bottom - g_windowedRect.top,
+			app.windowedRect.left,
+			app.windowedRect.top,
+			app.windowedRect.right  - app.windowedRect.left,
+			app.windowedRect.bottom - app.windowedRect.top,
 			SWP_FRAMECHANGED );
-		g_isFullscreen = false;
+		app.isFullscreen = false;
 	}
 }
 
@@ -1172,12 +1174,17 @@ static void ToggleFullscreen( HWND hWnd )
 //========================================================================
 LRESULT CALLBACK WinProc( HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam )
 {
-static float	alpha = 0.,beta = 0.;
-static float	Delta=0.,Step=0.2f;
+	AppState* app = nullptr;
+	if ( msg == WM_NCCREATE ) {
+		CREATESTRUCT* cs = reinterpret_cast<CREATESTRUCT*>( lParam );
+		app = static_cast<AppState*>( cs->lpCreateParams );
+		SetWindowLongPtr( hWnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>( app ) );
+	} else {
+		app = reinterpret_cast<AppState*>( GetWindowLongPtr( hWnd, GWLP_USERDATA ) );
+	}
+	if ( !app ) return DefWindowProc( hWnd, msg, wParam, lParam );
 	D3DXVECTOR3 Pos,Post;
 	D3DXMATRIX	mm,m1,m2;
-static bool		lDrag = false,rDrag = false;
-static short	x1=-1,y1=-1,x2,y2;
    // ファイルオープンダイアログボックスのテスト
     OPENFILENAME sfn,sfx,sfbx;
     char szFPath[256],szFName[256],strmsg[256];
@@ -1239,11 +1246,11 @@ static short	x1=-1,y1=-1,x2,y2;
 			int ch = (r->bottom - r->top)  - fh;
 
 			if ( wParam == WMSZ_TOP || wParam == WMSZ_BOTTOM ) {
-				cw = (int)(ch * ASPECT_RATIO);
+				cw = (int)(ch * kAspectRatio);
 			} else {
-				ch = (int)(cw / ASPECT_RATIO);
+				ch = (int)(cw / kAspectRatio);
 			}
-			if ( cw < 320 ) { cw = 320; ch = (int)(cw / ASPECT_RATIO); }
+			if ( cw < 320 ) { cw = 320; ch = (int)(cw / kAspectRatio); }
 
 			// 固定辺を決めてRectを更新
 			if ( wParam == WMSZ_LEFT || wParam == WMSZ_TOPLEFT || wParam == WMSZ_BOTTOMLEFT ) {
@@ -1262,13 +1269,13 @@ static short	x1=-1,y1=-1,x2,y2;
 		//	ウィンドウリサイズ確定（DirectXバッファ更新）
 		//==============================================
 		case WM_SIZE:
-			if ( wParam != SIZE_MINIMIZED && g_appRenderer != nullptr ) {
+			if ( wParam != SIZE_MINIMIZED && app->rendererReady ) {
 				int nw = LOWORD(lParam);
 				int nh = HIWORD(lParam);
 				if ( nw > 0 && nh > 0 ) {
-					g_mScreenWidth  = nw;
-					g_mScreenHeight = nh;
-					g_appRenderer->Resize( nw, nh );
+					app->screenWidth  = nw;
+					app->screenHeight = nh;
+					app->renderer.Resize( nw, nh );
 				}
 			}
 			break;
@@ -1276,7 +1283,7 @@ static short	x1=-1,y1=-1,x2,y2;
 		//	F11：全画面（ボーダーレス）切り替え
 		//==============================================
 		case WM_KEYDOWN:
-			if ( wParam == VK_F11 ) ToggleFullscreen( hWnd );
+			if ( wParam == VK_F11 ) ToggleFullscreen( *app, hWnd );
 			break;
 		//==============================================
 		//	終了時
@@ -1285,68 +1292,68 @@ static short	x1=-1,y1=-1,x2,y2;
 			PostQuitMessage( 0 );
 			break;
 		case WM_MOUSEWHEEL:
-			if (!g_appRenderer) break;
+			if ( !app->rendererReady ) break;
 			if( wParam==0x00780000 ) {
-				if (g_mEyeScale <= 0.1f) break;
+				if (app->eyeScale <= 0.1f) break;
 				if (GetKeyState(VK_CONTROL) & 0x8000){
-					g_mEyeScale -= 0.125f * 10.f;
+					app->eyeScale -= 0.125f * 10.f;
 				} else {
-					g_mEyeScale -= 0.125f;
+					app->eyeScale -= 0.125f;
 				}
-				UpdateAppCameraEye();
+				UpdateAppCameraEye( *app );
 			} else if( wParam == 0xff880000 ) {
 				if( GetKeyState(VK_CONTROL)&0x8000 ){
-					g_mEyeScale += 0.125f * 10.f;
+					app->eyeScale += 0.125f * 10.f;
 				} else {
-					g_mEyeScale += 0.125f;
+					app->eyeScale += 0.125f;
 				}
-				UpdateAppCameraEye();
+				UpdateAppCameraEye( *app );
 			}
 			break;
 
- 		case WM_MOUSEMOVE:
-			x2 = LOWORD(lParam);
-			y2 = HIWORD(lParam);
-			if (g_appRenderer) {
+ 		case WM_MOUSEMOVE: {
+			short x2 = LOWORD(lParam), y2 = HIWORD(lParam);
+			if ( app->rendererReady ) {
 				if( wParam & MK_LBUTTON ) {
-					if( abs(x2-x1)<20 && abs(y2-y1) <20 ) {
-						g_mEyeAlph += (float)(x2-x1)/(float)g_mScreenWidth*2.f*PAI;
-						g_mEyeBeta += (float)(y1-y2)/(float)g_mScreenWidth*2.f*PAI;
-						g_mEyeAlph = (g_mEyeAlph>PAI2)?(g_mEyeAlph-PAI2):g_mEyeAlph;
-						g_mEyeAlph = (g_mEyeAlph<-PAI2)?(g_mEyeAlph+PAI2):g_mEyeAlph;
-						g_mEyeBeta = (g_mEyeBeta>(PAI/2.f))?(PAI/2.f-0.02f):g_mEyeBeta;
-						g_mEyeBeta = (g_mEyeBeta<(-PAI/2.f))?(-PAI/2.f+0.02f):g_mEyeBeta;
-						UpdateAppCameraEye();
+					if( abs(x2-app->mousePrevX)<20 && abs(y2-app->mousePrevY) <20 ) {
+						app->eyeAlph += (float)(x2-app->mousePrevX)/(float)app->screenWidth*2.f*kPi;
+						app->eyeBeta += (float)(app->mousePrevY-y2)/(float)app->screenWidth*2.f*kPi;
+						app->eyeAlph = (app->eyeAlph>kTwoPi)?(app->eyeAlph-kTwoPi):app->eyeAlph;
+						app->eyeAlph = (app->eyeAlph<-kTwoPi)?(app->eyeAlph+kTwoPi):app->eyeAlph;
+						app->eyeBeta = (app->eyeBeta>(kPi/2.f))?(kPi/2.f-0.02f):app->eyeBeta;
+						app->eyeBeta = (app->eyeBeta<(-kPi/2.f))?(-kPi/2.f+0.02f):app->eyeBeta;
+						UpdateAppCameraEye( *app );
 					}
 				} else if( wParam & MK_MBUTTON ) {
-					if( abs( y2-y1) <20 ) {
-						g_appRenderer->camera.at.y += (y2-y1)/100.f;
-						UpdateAppCameraEye();
+					if( abs( y2-app->mousePrevY) <20 ) {
+						app->renderer.camera.at.y += (y2-app->mousePrevY)/100.f;
+						UpdateAppCameraEye( *app );
 					}
 				} else if( wParam & MK_RBUTTON ) {
-					if( abs(x2-x1)<20 && abs(y2-y1) <20 ) {
-						g_mLightAlph += (float)(x2-x1)/(float)g_mScreenWidth*2.f*PAI;
-						g_mLightBeta += (float)(y1-y2)/(float)g_mScreenWidth*2.f*PAI;
-						g_mLightAlph = (g_mLightAlph>PAI2)?(g_mLightAlph-PAI2):g_mLightAlph;
-						g_mLightAlph = (g_mLightAlph<-PAI2)?(g_mLightAlph+PAI2):g_mLightAlph;
-						g_mLightBeta = (g_mLightBeta>(PAI/2.f))?(PAI/2.f-0.02f):g_mLightBeta;
-						g_mLightBeta = (g_mLightBeta<(-PAI/2.f))?(-PAI/2.f+0.02f):g_mLightBeta;
-						UpdateAppLightDirection();
+					if( abs(x2-app->mousePrevX)<20 && abs(y2-app->mousePrevY) <20 ) {
+						app->lightAlph += (float)(x2-app->mousePrevX)/(float)app->screenWidth*2.f*kPi;
+						app->lightBeta += (float)(app->mousePrevY-y2)/(float)app->screenWidth*2.f*kPi;
+						app->lightAlph = (app->lightAlph>kTwoPi)?(app->lightAlph-kTwoPi):app->lightAlph;
+						app->lightAlph = (app->lightAlph<-kTwoPi)?(app->lightAlph+kTwoPi):app->lightAlph;
+						app->lightBeta = (app->lightBeta>(kPi/2.f))?(kPi/2.f-0.02f):app->lightBeta;
+						app->lightBeta = (app->lightBeta<(-kPi/2.f))?(-kPi/2.f+0.02f):app->lightBeta;
+						UpdateAppLightDirection( *app );
 					}
 				}
 			}
-			x1 = x2; y1 = y2;
+			app->mousePrevX = x2; app->mousePrevY = y2;
 			break;
+		}
 		case WM_COMMAND:
 			if (LOWORD(wParam) == ID_MNU_SAVE) {
-				if (g_mPCFlag) {
+				if (app->pcActive) {
 					if (GetSaveFileName(&sfn)) {
 						const std::string outPath = EnsureExportPath(szFPath, ".mqo");
-						if (!g_pcAsset) {
+						if (!app->pcAsset) {
 							wsprintf(strmsg, "ファイル %s　は正しく処理できませんでした", szFPath);
 							MessageBox(NULL, strmsg, "セーブファイルオープン", MB_OK | MB_ICONINFORMATION);
 						} else if (ConfirmExportOverwrite(outPath)) {
-							ewhm::Result r = ewhm::ExportMqo(*g_pcAsset, szFPath);
+							ewhm::Result r = ewhm::ExportMqo(*app->pcAsset, szFPath);
 							if (!r.ok) {
 								wsprintf(strmsg, "ファイル %s　は正しく処理できませんでした", szFPath);
 								MessageBox(NULL, strmsg, "セーブファイルオープン", MB_OK | MB_ICONINFORMATION);
@@ -1362,7 +1369,7 @@ static short	x1=-1,y1=-1,x2,y2;
 			else if (LOWORD(wParam) == ID_MNU_SAVEFBX) {
 				bool withAnim = !(GetKeyState(VK_SHIFT) & 0x8000);
 				if (GetSaveFileName(&sfbx)) {
-					std::shared_ptr<ewhm::ModelAsset> asset = g_mPCFlag ? g_pcAsset : g_npcAsset;
+					std::shared_ptr<ewhm::ModelAsset> asset = app->pcActive ? app->pcAsset : app->npcAsset;
 					if (!asset) {
 						wsprintf(strmsg, "ファイル %s　は正しく処理できませんでした", szFPathfbx);
 						MessageBox(NULL, strmsg, "セーブファイルオープン", MB_OK | MB_ICONINFORMATION);
@@ -1372,7 +1379,7 @@ static short	x1=-1,y1=-1,x2,y2;
 							opt.ascii = true;
 						}
 						opt.withAnimation = withAnim;
-						opt.motionSet = g_mPCFlag ? g_pcMotionSet : ewhm::MotionSet::Default;
+						opt.motionSet = app->pcActive ? app->pcMotionSet : ewhm::MotionSet::Default;
 						bool motionReady = true;
 						if (opt.withAnimation) {
 							ewhm::Result mr = asset->EnsureMotionSet(opt.motionSet);
@@ -1394,8 +1401,8 @@ static short	x1=-1,y1=-1,x2,y2;
 			}
 			else if (LOWORD(wParam) == ID_MNU_SAVEX) {
 				if (GetSaveFileName(&sfx)) {
-					std::shared_ptr<ewhm::ModelAsset> asset = g_mPCFlag ? g_pcAsset : g_npcAsset;
-					ewhm::MotionSet set = g_mPCFlag ? g_pcMotionSet : ewhm::MotionSet::Default;
+					std::shared_ptr<ewhm::ModelAsset> asset = app->pcActive ? app->pcAsset : app->npcAsset;
+					ewhm::MotionSet set = app->pcActive ? app->pcMotionSet : ewhm::MotionSet::Default;
 					const std::string outPath = EnsureExportPath(szFPathx, ".x");
 					bool showFailure = false;
 					if (!asset) {
@@ -1424,7 +1431,7 @@ static short	x1=-1,y1=-1,x2,y2;
 				if ( pidl ) {
 					SHGetPathFromIDListA( pidl, outDir );
 					CoTaskMemFree( pidl );
-					if ( g_appRenderer && g_appRenderer->SaveOrthographicViews( g_scene, outDir ) ) {
+					if ( app->rendererReady && app->renderer.SaveOrthographicViews( app->scene, outDir ) ) {
 						MessageBox( hWnd,
 							"4面図を保存しました。\r\n"
 							"  front.png / back.png\r\n"
@@ -1436,7 +1443,7 @@ static short	x1=-1,y1=-1,x2,y2;
 					}
 				}
 			} else if( LOWORD(wParam) == ID_MNU_INVENT ) {
-				ShowWindow( hDlg2,SW_SHOW );
+				ShowWindow( app->dialog,SW_SHOW );
 			} else if(LOWORD(wParam) == ID_MNU_EXIT) {
 				if( MessageBox(NULL, "本当に終了しますか？", "プログラム終了", MB_YESNO | MB_ICONQUESTION ) == IDYES ) {
 					SendMessage(hWnd, WM_CLOSE, 0L, 0L);
