@@ -4,7 +4,8 @@
 //======================================================================
 // INCLUDE
 //======================================================================
-#include "DxMath.h"
+#include <windows.h>
+#include "ewhm/DxMath.h"
 #include <vector>
 #include <unordered_map>
 

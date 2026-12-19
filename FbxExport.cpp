@@ -9,7 +9,7 @@
 #include <unordered_map>
 #include <algorithm>
 #include "Dx.h"
-#include "DxMath.h"
+#include "ewhm/DxMath.h"
 #include "Model.h"
 #include "FbxExport.h"
 
