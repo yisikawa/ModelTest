@@ -2,6 +2,7 @@
 #include "PathUtil.h"
 #include <cstdio>
 #include <cstring>
+#include <string>
 #include <vector>
 #include <algorithm>
 
@@ -101,6 +102,56 @@ bool GetFileNameFromDno( char* filename, size_t filenameSize, DWORD dno, const e
         return n >= 0 && (size_t)n < filenameSize;
     }
     return false;
+}
+
+// 旧 WinMain.cpp の _GetFileNameFromIDsub をそのまま移植（ファイル名・レガシー分岐を含む）
+DWORD GetFileNameFromIDsub( const char* ffxiDir, DWORD dwV, DWORD dwID )
+{
+    const std::string dir = ffxiDir ? ffxiDir : "";
+    std::string fname;
+    HANDLE hFile;
+    DWORD dwRead;
+    BYTE v;
+    WORD f;
+
+    if ( dwV != 1 && dwV != 2 ) return 0;
+    // ROM2を調べる
+    if ( dwV == 1 ) fname = dir + "VTABLE.DAT";
+    else if ( dwV == 2 ) fname = dir + "ROM2\\VTABLE2.DAT";
+    else if ( dwV == 3 ) fname = dir + "ROM3\\VTABLE2.DAT";
+    else if ( dwV == 4 ) fname = dir + "ROM4\\VTABLE2.DAT";
+    else if ( dwV == 5 ) fname = dir + "ROM5\\VTABLE2.DAT";
+    else if ( dwV == 6 ) fname = dir + "ROM6\\VTABLE2.DAT";
+    else if ( dwV == 7 ) fname = dir + "ROM7\\VTABLE2.DAT";
+    else if ( dwV == 8 ) fname = dir + "ROM8\\VTABLE2.DAT";
+    else fname = dir + "ROM9\\VTABLE2.DAT";
+    hFile = CreateFileA( fname.c_str(), GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_ARCHIVE, NULL );
+    if ( hFile == INVALID_HANDLE_VALUE ) return 0;
+    SetFilePointer( hFile, dwID, NULL, FILE_BEGIN );
+    v = 0;
+    dwRead = 0;
+    ReadFile( hFile, &v, 1, &dwRead, NULL );
+    CloseHandle( hFile );
+    if ( dwRead != 1 ) return 0;
+    if ( v == 0 ) return 0;
+    if ( dwV == 1 ) fname = dir + "FTABLE.DAT";
+    else if ( dwV == 2 ) fname = dir + "ROM2\\FTABLE2.DAT";
+    else if ( dwV == 3 ) fname = dir + "ROM3\\FTABLE2.DAT";
+    else if ( dwV == 4 ) fname = dir + "ROM4\\FTABLE2.DAT";
+    else if ( dwV == 5 ) fname = dir + "ROM5\\VTABLE2.DAT";
+    else if ( dwV == 6 ) fname = dir + "ROM6\\VTABLE2.DAT";
+    else if ( dwV == 7 ) fname = dir + "ROM7\\VTABLE2.DAT";
+    else if ( dwV == 8 ) fname = dir + "ROM8\\VTABLE2.DAT";
+    else fname = dir + "ROM9\\VTABLE2.DAT";
+    hFile = CreateFileA( fname.c_str(), GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_ARCHIVE, NULL );
+    if ( hFile == INVALID_HANDLE_VALUE ) return 0;
+    SetFilePointer( hFile, dwID * 2, NULL, FILE_BEGIN );
+    f = 0;
+    dwRead = 0;
+    ReadFile( hFile, &f, 2, &dwRead, NULL );
+    CloseHandle( hFile );
+    if ( dwRead != 2 ) return 0;
+    return (DWORD)MAKELONG( f, v );
 }
 
 bool convert_path( char* path, size_t pathSize, const char* newBase )

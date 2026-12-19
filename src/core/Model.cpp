@@ -15,11 +15,6 @@ bool CModel::ResolveDno( char (&out)[N], DWORD dno ) const
 	return GetFileNameFromDno( out, N, dno, *m_pConfig );
 }
 
-//Function
-DWORD _GetFileNameFromIDsub(DWORD dwV,DWORD dwID);
-BOOL GetFileNameFromDir(LPSTR filename,char *DataName );
-DWORD	ConvertStr2Dno( char* DataName );
-
 // DEFINE
 #define SAFE_RELEASE(p)		if ( (p) != NULL ) { (p)->Release(); (p) = NULL; }
 #define SAFE_DELETES(p)		if ( (p) != NULL ) { delete [] (p); (p) = NULL; }
@@ -1039,8 +1034,8 @@ bool CPC::LoadInventory( char *FileName )
 		int Offset		=	*ptr++;
 		int DataNum		=	*ptr++;
 		int ItemData	=	*((int*)(pFile+Offset));
-		if( (ver&0x00ffffff) == 0x002000 && Tag!=0x10 ) 
-			ItemData = _GetFileNameFromIDsub(1,ItemData);
+		if( (ver&0x00ffffff) == 0x002000 && Tag!=0x10 )
+			ItemData = (int)GetFileNameFromIDsub( m_pConfig ? m_pConfig->ffxiDir.c_str() : "", 1, (DWORD)ItemData );
 		SetInventory( Tag, ItemData );
 	}
 	SAFE_DELETES( pFile );

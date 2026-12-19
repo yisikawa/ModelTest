@@ -125,54 +125,6 @@ DWORD	ConvertStr2Dno( char* DataName )
 	return Dno ;
 }
 
-DWORD _GetFileNameFromIDsub(DWORD dwV,DWORD dwID)
-{
-  HANDLE hFile;
-  char fname[512];
-  DWORD dwRead;
-  BYTE v;
-  WORD f;
- 
- // if( dwID>=51439 ) return 0;
-  if( dwV!=1 && dwV!=2 ) return 0;
-  // ROM2を調べる
-  lstrcpy(fname,ffxidir);
-  if( dwV==1 ) lstrcat(fname,"VTABLE.DAT");
-  else if( dwV==2 ) lstrcat(fname,"ROM2\\VTABLE2.DAT");
-  else if( dwV==3 ) lstrcat(fname,"ROM3\\VTABLE2.DAT");
-  else if( dwV==4 ) lstrcat(fname,"ROM4\\VTABLE2.DAT");
-  else if( dwV==5 ) lstrcat(fname,"ROM5\\VTABLE2.DAT");
-  else if( dwV==6 ) lstrcat(fname,"ROM6\\VTABLE2.DAT");
-  else if (dwV == 7) lstrcat(fname, "ROM7\\VTABLE2.DAT");
-  else if (dwV == 8) lstrcat(fname, "ROM8\\VTABLE2.DAT");
-  else  lstrcat(fname, "ROM9\\VTABLE2.DAT");
-  hFile = CreateFile(fname,GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,FILE_ATTRIBUTE_ARCHIVE,NULL);
-  if( hFile==INVALID_HANDLE_VALUE ) return 0;
-  SetFilePointer(hFile,dwID,NULL,FILE_BEGIN);
-  ReadFile(hFile,&v,1,&dwRead,NULL);
-  CloseHandle(hFile);
-  if(dwRead!=1) return 0;
-  if( v==0 ) return 0;
-  lstrcpy(fname,ffxidir);
-  if( dwV==1 ) lstrcat(fname,"FTABLE.DAT");
-  else if( dwV==2 ) lstrcat(fname,"ROM2\\FTABLE2.DAT");
-  else if( dwV==3 ) lstrcat(fname,"ROM3\\FTABLE2.DAT");
-  else if( dwV==4 ) lstrcat(fname,"ROM4\\FTABLE2.DAT");
-  else if( dwV==5 ) lstrcat(fname,"ROM5\\VTABLE2.DAT");
-  else if( dwV==6 ) lstrcat(fname,"ROM6\\VTABLE2.DAT");
-  else if (dwV == 7) lstrcat(fname, "ROM7\\VTABLE2.DAT");
-  else if (dwV == 8) lstrcat(fname, "ROM8\\VTABLE2.DAT");
-  else  lstrcat(fname, "ROM9\\VTABLE2.DAT");
-  hFile = CreateFile(fname,GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,FILE_ATTRIBUTE_ARCHIVE,NULL);
-  if( hFile==INVALID_HANDLE_VALUE ) return 0;
-  SetFilePointer(hFile,dwID*2,NULL,FILE_BEGIN);
-  ReadFile(hFile,&f,2,&dwRead,NULL);
-  CloseHandle(hFile);
-  if(dwRead!=2) return 0;
-  return (DWORD)MAKELONG(f,v);
-}
-
-
 BOOL GetFileNameFromDir(LPSTR filename,char *DataName )
 {
 	int		Type,Hi,Lo;

@@ -7,10 +7,6 @@
 #include <stdio.h>
 #include "Model.h"
 #include "PathUtil.h"
-//Function
-DWORD _GetFileNameFromIDsub(DWORD dwV,DWORD dwID);
-BOOL GetFileNameFromDir(LPSTR filename,char *DataName );
-DWORD	ConvertStr2Dno( char* DataName );
 // DEFINE
 #define SAFE_RELEASE(p)		if ( (p) != NULL ) { (p)->Release(); (p) = NULL; }
 #define SAFE_DELETES(p)		if ( (p) != NULL ) { delete [] (p); (p) = NULL; }
