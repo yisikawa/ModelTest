@@ -11,3 +11,4 @@ libfdxsdk.dll
 .claude/
 packages/
 resource.aps
+src/core/obj/

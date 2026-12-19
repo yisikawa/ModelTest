@@ -64,6 +64,7 @@ D3DXMATRIX			g_mProjLight;
 extern	long		g_mScreenWidth;
 extern	long		g_mScreenHeight;
 extern	int			g_mPCMotion;
+extern	ewhm::EngineConfig	g_engineConfig;
 //-------------------------------------------------------------
 // デバッグ用に表示するテクスチャ用の構造体
 //-------------------------------------------------------------
@@ -251,9 +252,11 @@ bool InitRender( void )
 	// unsigned long ModelFVF = (D3DFVF_XYZ | D3DFVF_NORMAL | D3DFVF_TEX1);
 	// PC 設定
 	pPC = new CPC;
+	pPC->SetEngineConfig( &g_engineConfig );
 	Inventory_init();
 	// NPC　味方設定
 	pNPC = new CNPC;
+	pNPC->SetEngineConfig( &g_engineConfig );
 	pPC->GetWorldPosition( Pos );
 	// NPC　味方の初期設定
  	GetWindowText(GetDlgItem(hDlg2, IDC_COMBO31), ComboString, sizeof(ComboString));

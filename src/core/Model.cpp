@@ -9,12 +9,12 @@
 #include "Dx.h"
 #include "Render.h"
 #include "Model.h"
-#include "ModelConfig.h"
+#include "PathUtil.h"
 
 template <size_t N>
-static bool ResolveDno( char (&out)[N], DWORD dno )
+bool CModel::ResolveDno( char (&out)[N], DWORD dno ) const
 {
-	return GetFileNameFromDno( out, N, dno, g_modelConfig );
+	return GetFileNameFromDno( out, N, dno, *m_pConfig );
 }
 
 //Function
@@ -272,8 +272,8 @@ HRESULT CModel::LoadMeshFromFile( char *FileName, unsigned long FVF,int PartsNo 
 	int dwSize;
 	unsigned long	cnt;
 	strcpy(path, FileName);
-	if ( !g_modelConfig.meshRedirectPath.empty() ) {
-		convert_path( path, sizeof(path), g_modelConfig.meshRedirectPath.c_str() );
+	if ( !m_pConfig->meshRedirectPath.empty() ) {
+		convert_path( path, sizeof(path), m_pConfig->meshRedirectPath.c_str() );
 	}
 	HANDLE hFile = CreateFile(path,GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,FILE_ATTRIBUTE_ARCHIVE,NULL);
 	if( hFile!=INVALID_HANDLE_VALUE ){

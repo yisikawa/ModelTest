@@ -8,9 +8,9 @@
 #include "WinMain.h"
 #include "Dx.h"
 #include "Render.h"
-#include "model.h"
+#include "Model.h"
 #include "resource.h"
-#include "ModelConfig.h"
+#include "ewhm/ewhm.h"
 #include "FbxExport.h"
 #include <commdlg.h>
 #include <string>
@@ -56,7 +56,8 @@ extern	float			g_mAspect;			// 画面のアスペクト比
 extern	float			g_mNear_z;			// 最近接距離
 extern	float			g_mFar_z;			// 最遠方距離
 extern  bool			g_mPCFlag;
-extern  int				g_mPCMotion;		// PCのモーション種類
+		int				g_mPCMotion = 0;	// 0:default 1:attack 2:emotion 3:WS
+		ewhm::EngineConfig	g_engineConfig;	// モデルデータ層のパス設定（Render.cpp も参照）
 		long			g_mScreenWidth	= 1280;
 		long			g_mScreenHeight	= 720;
 static	bool			g_isFullscreen	= false;
@@ -252,10 +253,10 @@ int __stdcall WinMain( HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show )
 			lstrcat(ffxidir,"\\");
 		}
 	}
-	g_modelConfig.ffxiDir          = ffxidir;
-	g_modelConfig.listDir          = std::string(execDir) + "\\List";
-	g_modelConfig.meshRedirectPath = g_meshPath;
-	g_modelConfig.texRedirectPath  = g_texPath;
+	g_engineConfig.ffxiDir          = ffxidir;
+	g_engineConfig.listDir          = std::string(execDir) + "\\List";
+	g_engineConfig.meshRedirectPath = g_meshPath;
+	g_engineConfig.texRedirectPath  = g_texPath;
 	timeBeginPeriod( 1 );
 
 	//============================================================

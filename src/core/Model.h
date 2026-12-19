@@ -5,7 +5,7 @@
 // INCLUDE
 //======================================================================
 #include <windows.h>
-#include "ewhm/DxMath.h"
+#include "ewhm/ewhm.h"
 #include <vector>
 #include <unordered_map>
 
@@ -464,7 +464,11 @@ protected:
 
 	D3DXMATRIX					m_mRootTransform;
 
+	// フェーズ2: パス解決設定（ModelAsset が所有する EngineConfig を指す）
+	const ewhm::EngineConfig*	m_pConfig = nullptr;
+
 public:
+	virtual void SetEngineConfig( const ewhm::EngineConfig* cfg ) { m_pConfig = cfg; }
 	CList						m_Materials;
 	CData();
 	virtual ~CData();
@@ -534,6 +538,9 @@ protected:
 	CList					m_Meshs;
 	std::vector<int>		m_vertexRemap;
 	std::vector<WELDED_VERTEX> m_weldedVertices;
+
+	template <size_t N>
+	bool ResolveDno( char (&out)[N], DWORD dno ) const;
 
 public:
 	CList					m_motions;

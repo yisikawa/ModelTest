@@ -8,7 +8,7 @@
 #include "Dx.h"
 #include "Render.h"
 #include "Model.h"
-#include "ModelConfig.h"
+#include "PathUtil.h"
 //Function
 DWORD _GetFileNameFromIDsub(DWORD dwV,DWORD dwID);
 BOOL GetFileNameFromDir(LPSTR filename,char *DataName );
@@ -27,7 +27,6 @@ extern const D3DXMATRIX matrixMirrorZ( 1.0f,0,0,0,  0, 1.0f,0,0,  0,0,-1.0f,0,  
 extern	CPC			*pPC;
 extern	CNPC		*pNPC;
 extern	bool		g_mPCFlag;
-		int			g_mPCMotion = 0; // 0:default 1:attack 2:emotion 3:WS
 extern	BOOL		g_mIsUseSoftware;
 extern	LIGHTDATA	g_mLight,g_mLightbase;
 extern	D3DXMATRIX	g_mProjection, g_mView;
@@ -481,8 +480,8 @@ HRESULT CData::LoadTextureFromFile( char *FileName  )
 	unsigned long	cnt;
 
 	strcpy(path, FileName);
-	if ( !g_modelConfig.texRedirectPath.empty() ) {
-		convert_path( path, sizeof(path), g_modelConfig.texRedirectPath.c_str() );
+	if ( !m_pConfig->texRedirectPath.empty() ) {
+		convert_path( path, sizeof(path), m_pConfig->texRedirectPath.c_str() );
 	}
 	HANDLE	hFile = CreateFile(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_ARCHIVE, NULL);
 	if( hFile!=INVALID_HANDLE_VALUE ){

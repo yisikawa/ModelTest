@@ -1,8 +1,10 @@
-Microsoft Visual Studio Solution File, Format Version 11.00
+﻿Microsoft Visual Studio Solution File, Format Version 11.00
 # Visual Studio 2010
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Solution Items", "Solution Items", "{268D0BB5-878A-4D96-B61A-C66D691A8B7E}"
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "ModelTest", "ModelTest.vcxproj", "{803C3115-F142-4654-A0A7-CCE1816B635C}"
+EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "EwhM_Core", "src\core\EwhM_Core.vcxproj", "{C49963AE-9DF8-4516-A75C-96CE89115B4C}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -20,6 +22,14 @@ Global
 		{803C3115-F142-4654-A0A7-CCE1816B635C}.Release|Win32.Build.0 = Release|Win32
 		{803C3115-F142-4654-A0A7-CCE1816B635C}.Release|x64.ActiveCfg = Release|x64
 		{803C3115-F142-4654-A0A7-CCE1816B635C}.Release|x64.Build.0 = Release|x64
+		{C49963AE-9DF8-4516-A75C-96CE89115B4C}.Debug|Win32.ActiveCfg = Debug|Win32
+		{C49963AE-9DF8-4516-A75C-96CE89115B4C}.Debug|Win32.Build.0 = Debug|Win32
+		{C49963AE-9DF8-4516-A75C-96CE89115B4C}.Debug|x64.ActiveCfg = Debug|x64
+		{C49963AE-9DF8-4516-A75C-96CE89115B4C}.Debug|x64.Build.0 = Debug|x64
+		{C49963AE-9DF8-4516-A75C-96CE89115B4C}.Release|Win32.ActiveCfg = Release|Win32
+		{C49963AE-9DF8-4516-A75C-96CE89115B4C}.Release|Win32.Build.0 = Release|Win32
+		{C49963AE-9DF8-4516-A75C-96CE89115B4C}.Release|x64.ActiveCfg = Release|x64
+		{C49963AE-9DF8-4516-A75C-96CE89115B4C}.Release|x64.Build.0 = Release|x64
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

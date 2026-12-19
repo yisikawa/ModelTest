@@ -1,10 +1,9 @@
-#include "ModelConfig.h"
+#define _CRT_SECURE_NO_WARNINGS
+#include "PathUtil.h"
 #include <cstdio>
 #include <cstring>
 #include <vector>
 #include <algorithm>
-
-ModelConfig g_modelConfig;
 
 namespace {
 
@@ -62,7 +61,7 @@ bool ScanDirForPartsName( const std::string& dir, const char* keyPrefix, std::st
 
 } // namespace
 
-bool GetFileNameFromDno( char* filename, size_t filenameSize, DWORD dno, const ModelConfig& cfg )
+bool GetFileNameFromDno( char* filename, size_t filenameSize, DWORD dno, const ewhm::EngineConfig& cfg )
 {
     if ( !filename || filenameSize == 0 ) return false;
     filename[0] = '\0';
@@ -74,30 +73,32 @@ bool GetFileNameFromDno( char* filename, size_t filenameSize, DWORD dno, const M
         char rom[16];
         if ( hi == 1 ) strcpy( rom, "ROM" );
         else snprintf( rom, sizeof(rom), "ROM%u", (unsigned)hi );
-        snprintf( filename, filenameSize, "%s%s\\%u\\%u.dat",
-                  cfg.ffxiDir.c_str(), rom, (unsigned)(no / 0x80), (unsigned)(no % 0x80) );
-        return true;
+        const int n = snprintf( filename, filenameSize, "%s%s\\%u\\%u.dat",
+                                cfg.ffxiDir.c_str(), rom, (unsigned)(no / 0x80), (unsigned)(no % 0x80) );
+        return n >= 0 && (size_t)n < filenameSize;
     }
 
     // オリジナルパーツ（上位ワード 254 以上）: listDir 配下の .lst から行を引く
     char key[64];
     std::string partsName;
     if ( hi == 254 ) {
-        snprintf( key, sizeof(key), "254-%u-%u,", (unsigned)(no / 0x80), (unsigned)(no % 0x80) );
+        const int kn = snprintf( key, sizeof(key), "254-%u-%u,", (unsigned)(no / 0x80), (unsigned)(no % 0x80) );
+        if ( kn < 0 || (size_t)kn >= sizeof(key) ) return false;
         if ( !ScanDirForPartsName( cfg.listDir, key, &partsName ) ) return false;
-        snprintf( filename, filenameSize, "%s\\Original\\NPC\\%s", cfg.listDir.c_str(), partsName.c_str() );
-        return true;
+        const int n = snprintf( filename, filenameSize, "%s\\Original\\NPC\\%s", cfg.listDir.c_str(), partsName.c_str() );
+        return n >= 0 && (size_t)n < filenameSize;
     }
     if ( hi >= 255 ) {
         const int raceIdx  = (int)hi - 255;
         const int partsIdx = (int)(no / 0x80);
         if ( raceIdx < 0 || raceIdx > 7 || partsIdx < 1 || partsIdx > 9 ) return false;
-        snprintf( key, sizeof(key), "%u-%u-%u,", (unsigned)hi, (unsigned)partsIdx, (unsigned)(no % 0x80) );
+        const int kn = snprintf( key, sizeof(key), "%u-%u-%u,", (unsigned)hi, (unsigned)partsIdx, (unsigned)(no % 0x80) );
+        if ( kn < 0 || (size_t)kn >= sizeof(key) ) return false;
         const std::string lst = cfg.listDir + "\\" + kOriginRace[raceIdx] + kOriginParts[partsIdx] + ".lst";
         if ( !FindPartsNameInList( lst, key, &partsName ) ) return false;
-        snprintf( filename, filenameSize, "%s\\Original\\%s\\%s\\%s",
-                  cfg.listDir.c_str(), kOriginRace[raceIdx], kOriginParts[partsIdx], partsName.c_str() );
-        return true;
+        const int n = snprintf( filename, filenameSize, "%s\\Original\\%s\\%s\\%s",
+                                cfg.listDir.c_str(), kOriginRace[raceIdx], kOriginParts[partsIdx], partsName.c_str() );
+        return n >= 0 && (size_t)n < filenameSize;
     }
     return false;
 }
