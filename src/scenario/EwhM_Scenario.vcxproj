@@ -124,6 +124,7 @@
   <ItemGroup>
     <ClCompile Include="Json.cpp" />
     <ClCompile Include="ScenarioIO.cpp" />
+    <ClCompile Include="ScenarioRunner.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\core\EwhM_Core.vcxproj">
