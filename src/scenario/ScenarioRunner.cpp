@@ -319,7 +319,7 @@ struct ScenarioRunner::Impl {
                 PlayOptions opt;
                 opt.set = cue.motionSet;
                 opt.loop = cue.loop;
-                opt.speed = cue.speed * static_cast<float>( m_speed );
+                opt.speed = static_cast<float>( cue.speed );
                 if ( !a.instance->animation().Play( cue.motion, opt ) ) {
                     LogWarning( "ScenarioRunner: failed to play motion '" + cue.motion +
                                 "' for actor '" + a.def.id + "'" );
@@ -342,7 +342,7 @@ struct ScenarioRunner::Impl {
             PlayOptions opt;
             opt.set = a.motion.set;
             opt.loop = a.motion.loop;
-            opt.speed = a.motion.baseSpeed * static_cast<float>( m_speed );
+            opt.speed = a.motion.baseSpeed;
             const bool stopped = a.motion.stopped;
             const double refTime = stopped ? a.motion.stopTime : t;
             const double evalTime = ( refTime - a.motion.startTime ) * static_cast<double>( a.motion.baseSpeed );
@@ -518,7 +518,7 @@ struct ScenarioRunner::Impl {
         m_speed = speed;
         for ( ActorRuntime& a : m_actors ) {
             if ( !a.instance || !a.motion.active || a.motion.stopped ) continue;
-            a.instance->animation().SetSpeed( a.motion.baseSpeed * static_cast<float>( m_speed ) );
+            a.instance->animation().SetSpeed( a.motion.baseSpeed );
         }
     }
 };
