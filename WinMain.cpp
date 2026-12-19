@@ -5,9 +5,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
-#include "WinMain.h"
-#include "Model.h"
-#include "InternalAccess.h"
 #include "resource.h"
 #include "ewhm/ewhm.h"
 #include "src/app/render/AppRenderer.h"
@@ -27,10 +24,6 @@
 //======================================================================
 LRESULT CALLBACK WinProc( HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam );
 LRESULT CALLBACK Dlg2Proc( HWND,UINT,WPARAM,LPARAM);
-DWORD	ConvertStr2Dno( char* DataName );
-DWORD	ConvertStr2Dno2( char* DataName );
-BOOL GetFileNameFromDir(LPSTR filename,char *DataName );
-BOOL GetFileNameFromDir2(LPSTR filename,char *DataName );
 static void UpdateAnimControlState(HWND hWnd);
 //======================================================================
 // GLOBAL
@@ -40,16 +33,10 @@ static void UpdateAnimControlState(HWND hWnd);
 char	ffxidir[512];
 char	g_meshPath[512] = "";
 char	g_texPath[512] = "";
-bool	g_mDispToon = true,g_mDispToon2 = true,g_mDispBone = false;
+bool	g_mDispToon = true,g_mDispToon2 = true;
 bool	g_mDispBackFace = false;	// ポリゴン両面表示（true: CULL_NONE＋裏面法線反転）
 bool	g_mDispBoth = false;		// PC と NPC を同時に表示する
-//								hum m   hum f   el m    el f    tar m   tar f   M       G
-int		g_mShlBoneTbl[8][2]={ {64,78},{60,45},{ 0, 0},{ 0, 0},{ 0, 0},{ 0, 0},{ 0, 0},{ 0, 0}};
-int		g_mDispBoneNo=1,g_mShlBoneNoR=g_mShlBoneTbl[0][0],g_mShlBoneNoL=g_mShlBoneTbl[0][1];
-CPC		*pPC = nullptr;
-CNPC	*pNPC = nullptr;
 bool		g_mPCFlag = true;
-		int				g_mPCMotion = 0;	// 0:default 1:attack 2:emotion 3:WS
 		ewhm::EngineConfig	g_engineConfig;	// モデルデータ層のパス設定
 		long			g_mScreenWidth	= 1280;
 		long			g_mScreenHeight	= 720;
@@ -74,8 +61,6 @@ ewhm::MotionSet						g_pcMotionSet = ewhm::MotionSet::Default;
 app::AppRenderer*					g_appRenderer = nullptr;
 
 static	bool				g_animPaused = false;
-static	std::string			g_pcMotionName;
-static	std::string			g_npcMotionName;
 
 // カメラ・ライトのアプリ側状態（AppRenderer の camera / light へ反映する）
 static	float				g_mEyeScale = 1.f, g_mEyeAlph = 0.f, g_mEyeBeta = 0.f;
@@ -86,7 +71,6 @@ static	D3DXVECTOR3			g_mLightBaseDir( -0.3f, -1.f, -0.3f );
 HWND hWindow;				// ウィンドウハンドル
 HWND hDlg2;					// ダイアログ２
 
-extern	int				g_mMotionSpeed;
 		unsigned long	Polygons;
 
 static const	LPCTSTR		ListRace[] = {
@@ -103,65 +87,6 @@ char	execDir[512];
 //		各種関数
 //
 //======================================================================
-long GetScreenWidth( void ) { return g_mScreenWidth; }
-long GetScreenHeight( void ) { return g_mScreenHeight; }
-HWND GetWindow( void ) { return hWindow; }
-void AdDrawPolygons( unsigned long polys ) { Polygons += polys; }
-
-DWORD	ConvertStr2Dno2( char* DataName )
-{
-	int		Dno,Type,Hi,Lo;
-	Type = 1;
-	sscanf(DataName,"%d-%d-%d,",&Type,&Hi,&Lo);
-	Dno = Type*0x10000 + Hi*0x80 + Lo%0x80;
-	return Dno ;
-}
-
-DWORD	ConvertStr2Dno( char* DataName )
-{
-	int		Dno,Type,Hi,Lo;
-	Type = 1;
-	sscanf(DataName,"%d-%d,",&Hi,&Lo);
-	Dno = Type*0x10000 + Hi*0x80 + Lo%0x80;
-	return Dno ;
-}
-
-BOOL GetFileNameFromDir(LPSTR filename,char *DataName )
-{
-	int		Type,Hi,Lo;
-
-	Type = 1;
-	sscanf(DataName,"%d-%d,",&Hi,&Lo);
-	if(  Type==1 ) wsprintf(filename,"%sROM\\%d\\%d.dat",ffxidir,Hi,Lo);
-	else if( Type==2 ) wsprintf(filename,"%sROM2\\%d\\%d.dat",ffxidir,Hi,Lo);
-	else if( Type==3 ) wsprintf(filename,"%sROM3\\%d\\%d.dat",ffxidir,Hi,Lo);
-	else if( Type==4 ) wsprintf(filename,"%sROM4\\%d\\%d.dat",ffxidir,Hi,Lo);
-	else if( Type==5 ) wsprintf(filename,"%sROM5\\%d\\%d.dat",ffxidir,Hi,Lo);
-	else if( Type==6 ) wsprintf(filename,"%sROM6\\%d\\%d.dat",ffxidir,Hi,Lo);
-	else if (Type == 7) wsprintf(filename, "%sROM7\\%d\\%d.dat", ffxidir, Hi, Lo);
-	else if (Type == 8) wsprintf(filename, "%sROM8\\%d\\%d.dat", ffxidir, Hi, Lo);
-	else wsprintf(filename, "%sROM9\\%d\\%d.dat", ffxidir, Hi, Lo);
-	return TRUE;
-}
-
-BOOL  GetFileNameFromDir2(LPSTR filename,char *DataName )
-{
-	int		Type,Hi,Lo;
-
-	Type = 1;
-	sscanf(DataName,"%d-%d-%d,",&Type,&Hi,&Lo);
-	if(  Type==1 ) wsprintf(filename,"%sROM\\%d\\%d.dat",ffxidir,Hi,Lo);
-	else if( Type==2 )  wsprintf(filename,"%sROM2\\%d\\%d.dat",ffxidir,Hi,Lo);
-	else if( Type==3 )  wsprintf(filename,"%sROM3\\%d\\%d.dat",ffxidir,Hi,Lo);
-	else if( Type==4 )  wsprintf(filename,"%sROM4\\%d\\%d.dat",ffxidir,Hi,Lo);
-	else if( Type==5 ) wsprintf(filename,"%sROM5\\%d\\%d.dat",ffxidir,Hi,Lo);
-	else if( Type==6 ) wsprintf(filename,"%sROM6\\%d\\%d.dat",ffxidir,Hi,Lo);
-	else if (Type == 7) wsprintf(filename, "%sROM7\\%d\\%d.dat", ffxidir, Hi, Lo);
-	else if (Type == 8) wsprintf(filename, "%sROM8\\%d\\%d.dat", ffxidir, Hi, Lo);
-	else wsprintf(filename, "%sROM9\\%d\\%d.dat", ffxidir, Hi, Lo);
-	return TRUE;
-}
-
 void LoadInitFile() {
 	std::ifstream ifs(".ini");
 	if (!ifs.is_open()) return;
@@ -197,7 +122,9 @@ static ewhm::Dno ReadComboDno( HWND dlg, int id )
 {
 	char buf[128] = {};
 	GetWindowText( GetDlgItem(dlg, id), buf, sizeof(buf) );
-	return (ewhm::Dno)ConvertStr2Dno2( buf );
+	ewhm::Dno dno = 0;
+	if ( !ewhm::ParseDno( buf, &dno ) ) return 0;
+	return dno;
 }
 
 static std::string GetComboText( HWND dlg, int id )
@@ -240,14 +167,14 @@ static void ApplyPcLoadoutToUI( HWND dlg, ewhm::PcLoadout& lo )
 	};
 	for ( size_t i = 0; i < sizeof(entries) / sizeof(entries[0]); ++i ) {
 		ewhm::Dno dno = *entries[i].field;
-		char comboString[128];
-		sprintf( comboString, "%d-%d-%d,",
-			(int)HIWORD(dno), (int)(LOWORD(dno) / 0x80), (int)(LOWORD(dno) % 0x80) );
-		LRESULT n = SendMessage( GetDlgItem(dlg, entries[i].id), CB_FINDSTRING, 0, (LPARAM)comboString );
+		std::string comboString = ewhm::FormatDno( dno ) + ",";
+		LRESULT n = SendMessage( GetDlgItem(dlg, entries[i].id), CB_FINDSTRING, 0, (LPARAM)comboString.c_str() );
 		if ( n < 0 ) {
 			SendMessage( GetDlgItem(dlg, entries[i].id), CB_SETCURSEL, 0, 0 );
-			GetWindowText( GetDlgItem(dlg, entries[i].id), comboString, sizeof(comboString) );
-			*entries[i].field = (ewhm::Dno)ConvertStr2Dno2( comboString );
+			char buf[128] = {};
+			GetWindowText( GetDlgItem(dlg, entries[i].id), buf, sizeof(buf) );
+			ewhm::Dno parsed = 0;
+			if ( ewhm::ParseDno( buf, &parsed ) ) *entries[i].field = parsed;
 		} else {
 			SendMessage( GetDlgItem(dlg, entries[i].id), CB_SETCURSEL, n, 0 );
 		}
@@ -353,7 +280,6 @@ static void PlayPcMotion( const std::string& name )
 {
 	if ( !g_pcInst || name.empty() ) return;
 	if ( g_pcInst->animation().Play( name, ewhm::PlayOptions{ g_pcMotionSet, true, 1.0f } ) ) {
-		g_pcMotionName = name;
 		if ( g_animPaused ) g_pcInst->animation().SetSpeed( 0.0f );
 	}
 }
@@ -362,7 +288,6 @@ static void PlayNpcMotion( const std::string& name )
 {
 	if ( !g_npcInst || name.empty() ) return;
 	if ( g_npcInst->animation().Play( name, ewhm::PlayOptions{ ewhm::MotionSet::Default, true, 1.0f } ) ) {
-		g_npcMotionName = name;
 		if ( g_animPaused ) g_npcInst->animation().SetSpeed( 0.0f );
 	}
 }
@@ -426,8 +351,6 @@ static void ShutdownApp()
 	g_npcInst = nullptr;
 	g_pcAsset.reset();
 	g_npcAsset.reset();
-	pPC = nullptr;
-	pNPC = nullptr;
 	if ( g_appRenderer ) {
 		g_appRenderer->Shutdown();
 		delete g_appRenderer;
@@ -553,9 +476,6 @@ int __stdcall WinMain( HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show )
 		g_npcAsset.reset();
 	}
 
-	pPC = (CPC*)InternalAccess::GetModel( *g_pcAsset );
-	pNPC = g_npcAsset ? (CNPC*)InternalAccess::GetModel( *g_npcAsset ) : nullptr;
-
 	g_pcInst  = &g_scene.AddInstance( g_pcAsset, {} );
 	g_npcInst = g_npcAsset ? &g_scene.AddInstance( g_npcAsset, {} ) : nullptr;
 	// 初期状態は PC 表示（g_mPCFlag は WM_INITDIALOG で true）
@@ -563,7 +483,6 @@ int __stdcall WinMain( HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show )
 
 	// モーションコンボ構築と初期モーション再生（"idl" が無ければ先頭）
 	g_pcMotionSet = ewhm::MotionSet::Default;
-	g_mPCMotion = 0;
 	g_pcAsset->EnsureMotionSet( g_pcMotionSet );
 	{
 		std::vector<std::string> names = g_pcAsset->GetMotionNames( g_pcMotionSet );
@@ -637,9 +556,8 @@ int __stdcall WinMain( HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show )
 			float clearColor[4] = { 200/255.f, 200/255.f, 255/255.f, 1.f };
 			g_appRenderer->Clear( clearColor );
 
-			unsigned long poly = g_appRenderer->Render( g_scene );
+			Polygons += g_appRenderer->Render( g_scene );
 			g_appRenderer->Present();
-			AdDrawPolygons( poly );
 		}
 	}
 
@@ -832,7 +750,6 @@ static void ReloadPcAsset(HWND dlg)
 	newAsset->EnsureMotionSet(g_pcMotionSet);	// 失敗は無視
 	g_scene.ReplaceAsset(*g_pcInst, newAsset);
 	g_pcAsset = newAsset;
-	pPC = (CPC*)InternalAccess::GetModel(*g_pcAsset);
 
 	std::vector<std::string> names = g_pcAsset->GetMotionNames(g_pcMotionSet);
 	std::string sel = RebuildMotionCombo(dlg, IDC_COMBO8, names, desired);
@@ -840,8 +757,6 @@ static void ReloadPcAsset(HWND dlg)
 		if (sel != desired || !g_pcInst->animation().IsPlaying()) {
 			// ReplaceAsset が現在のモーションを維持できなかった場合は先頭を再生
 			PlayPcMotion(sel);
-		} else {
-			g_pcMotionName = sel;
 		}
 	}
 	UpdateAnimControlState(dlg);
@@ -864,15 +779,12 @@ static void ReloadNpcAsset(HWND dlg)
 	newAsset->EnsureMotionSet(ewhm::MotionSet::Default);	// 失敗は無視
 	g_scene.ReplaceAsset(*g_npcInst, newAsset);
 	g_npcAsset = newAsset;
-	pNPC = (CNPC*)InternalAccess::GetModel(*g_npcAsset);
 
 	std::vector<std::string> names = g_npcAsset->GetMotionNames(ewhm::MotionSet::Default);
 	std::string sel = RebuildMotionCombo(dlg, IDC_COMBO9, names, desired);
 	if (!sel.empty()) {
 		if (sel != desired || !g_npcInst->animation().IsPlaying()) {
 			PlayNpcMotion(sel);
-		} else {
-			g_npcMotionName = sel;
 		}
 	}
 	UpdateAnimControlState(dlg);
@@ -1015,11 +927,6 @@ LRESULT CALLBACK Dlg2Proc(HWND in_hWnd, UINT in_Message,WPARAM in_wParam, LPARAM
 				case IDC_COMBO1:
 					if( HIWORD(in_wParam) == CBN_SELCHANGE ) {
 						//	種族の設定
-						dum1 =SendMessage(GetDlgItem(in_hWnd, IDC_COMBO1), CB_GETCURSEL,(WPARAM)0,(LPARAM)0L);
-						if( dum1 >= 0 && dum1 < 8 ) {
-							g_mShlBoneNoR = g_mShlBoneTbl[dum1][0];
-							g_mShlBoneNoL = g_mShlBoneTbl[dum1][1];
-						}
 						GetWindowText(GetDlgItem(in_hWnd, IDC_COMBO1), ComboString, sizeof(ComboString));
 						sscanf(ComboString,"%d-%d-%d,%s",&dum1,&dum2,&dum3,RaceName);
 						ChangeInventory( in_hWnd, RaceName );
@@ -1068,18 +975,16 @@ LRESULT CALLBACK Dlg2Proc(HWND in_hWnd, UINT in_Message,WPARAM in_wParam, LPARAM
 				case IDC_RADIO3:
 				case IDC_RADIO4: {
 					ewhm::MotionSet newSet = g_pcMotionSet;
-					int newPcMotion = g_mPCMotion;
 					if (IsDlgButtonChecked(in_hWnd, IDC_RADIO1) == BST_CHECKED) {
-						newSet = ewhm::MotionSet::Default;     newPcMotion = 0;
+						newSet = ewhm::MotionSet::Default;
 					} else if (IsDlgButtonChecked(in_hWnd, IDC_RADIO2) == BST_CHECKED) {
-						newSet = ewhm::MotionSet::Battle;      newPcMotion = 1;
+						newSet = ewhm::MotionSet::Battle;
 					} else if (IsDlgButtonChecked(in_hWnd, IDC_RADIO3) == BST_CHECKED) {
-						newSet = ewhm::MotionSet::Emote;       newPcMotion = 2;
+						newSet = ewhm::MotionSet::Emote;
 					} else if (IsDlgButtonChecked(in_hWnd, IDC_RADIO4) == BST_CHECKED) {
-						newSet = ewhm::MotionSet::WeaponSkill; newPcMotion = 3;
+						newSet = ewhm::MotionSet::WeaponSkill;
 					}
 					g_pcMotionSet = newSet;
-					g_mPCMotion  = newPcMotion;
 					if (g_pcAsset) {
 						g_pcAsset->EnsureMotionSet(g_pcMotionSet);
 						std::vector<std::string> names = g_pcAsset->GetMotionNames(g_pcMotionSet);
@@ -1147,9 +1052,8 @@ LRESULT CALLBACK Dlg2Proc(HWND in_hWnd, UINT in_Message,WPARAM in_wParam, LPARAM
 					GetWindowText(GetDlgItem(in_hWnd, IDC_EDIT1), ComboString, sizeof(ComboString));
 					sscanf(ComboString,"%d",&dum1);
 					if( dum1>0 && dum1<128 ) {
-						g_mDispBoneNo = dum1;
-						if( pPC ) {
-							dum2 = pPC->GetBoneParentNo( dum1 );
+						if( g_pcAsset ) {
+							dum2 = g_pcAsset->GetBoneParent( dum1 );
 							sprintf(ComboString,"%d",dum2);
 							SetDlgItemText(in_hWnd,IDC_EDIT2,(LPCTSTR)ComboString);
 						}
@@ -1157,9 +1061,9 @@ LRESULT CALLBACK Dlg2Proc(HWND in_hWnd, UINT in_Message,WPARAM in_wParam, LPARAM
 					break;
 				case IDC_SPIN1:
 					GetWindowText(GetDlgItem(in_hWnd, IDC_EDIT1), ComboString, sizeof(ComboString));
-					sscanf(ComboString,"%d",&g_mDispBoneNo);
-					if( pPC ) {
-						dum2 = pPC->GetBoneParentNo( g_mDispBoneNo );
+					sscanf(ComboString,"%d",&dum1);
+					if( g_pcAsset ) {
+						dum2 = g_pcAsset->GetBoneParent( dum1 );
 						sprintf(ComboString,"%d",dum2);
 						SetDlgItemText(in_hWnd,IDC_EDIT2,(LPCTSTR)ComboString);
 					}

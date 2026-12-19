@@ -254,6 +254,11 @@ int ModelAsset::GetBoneCount() const
 	return ( m_impl && m_impl->model ) ? m_impl->model->m_nBone : 0;
 }
 
+int ModelAsset::GetBoneParent( int boneIndex ) const
+{
+	return ( m_impl && m_impl->model ) ? m_impl->model->GetBoneParentNo( boneIndex ) : -1;
+}
+
 int ModelAsset::GetMeshCount() const
 {
 	return ( m_impl && m_impl->model ) ? m_impl->model->m_nMesh : 0;

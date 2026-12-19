@@ -307,7 +307,6 @@
     <ClInclude Include="include\ewhm\ewhm.h" />
     <ClInclude Include="src\app\render\AppRenderer.h" />
     <ClInclude Include="resource.h" />
-    <ClInclude Include="WinMain.h" />
   </ItemGroup>
   <ItemGroup>
     <None Include="icon1.ico" />

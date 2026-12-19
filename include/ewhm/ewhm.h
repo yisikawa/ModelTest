@@ -105,6 +105,8 @@ public:
     // 指定種類のモーション名一覧（先頭 3 文字、重複なし）。未読込の種類は空を返す（自動では読み込まない）
     std::vector<std::string> GetMotionNames( MotionSet = MotionSet::Default ) const;
     int GetBoneCount() const;
+    // ボーン番号の親ボーン番号を返す。範囲外は -1
+    int GetBoneParent( int boneIndex ) const;
 
     int         GetMeshCount() const;
     MeshView    GetMesh( int index ) const;
