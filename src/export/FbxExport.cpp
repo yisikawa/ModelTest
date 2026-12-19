@@ -10,7 +10,6 @@
 #include <algorithm>
 #include "ewhm/DxMath.h"
 #include "Model.h"
-#include "FbxExport.h"
 #include "ExportInternal.h"
 
 // FBX SDK のリンク依存をこのモジュールに閉じ込める（静的ライブラリの Link 設定はホストへ伝播しないため）
@@ -19,18 +18,7 @@
 using namespace fbxsdk;
 using namespace std;
 
-// グローバル（フェーズ1では既存のものを参照）
-extern bool    g_mPCFlag;
-extern class CPC*  pPC;
-extern class CNPC* pNPC;
-extern int     g_mPCMotion;
-
 // SaveTextureToPNG は ExportTexture.cpp（ExportInternal.h で宣言）のものを使用する。
-
-// Model_Common.cpp の共通ヘルパー
-int Trim(char *s);
-char* strrstr(const char* string, const char* pattern);
-char* strcpynosp(char* string1, char* string2);
 
 static const float PAI = (3.1415926535897932384626433832795f);
 
@@ -60,7 +48,7 @@ class ModelFbxExporter
 {
 public:
 	explicit ModelFbxExporter( CModel& model ) : m_model( model ) {}
-	bool Save( char* FPath, char* FName, bool withAnimation );
+	bool Save( const char* path, bool withAnimation, bool ascii, ewhm::MotionSet motionSet, std::string* error );
 private:
 	void OptimizeVerticesForMesh( CMesh* pMesh, MeshContext& ctx, bool enable );
 	bool outputFBXVertex( FbxMesh* pfbxMesh );
@@ -82,7 +70,8 @@ private:
 	bool SetFBXBone2VerNoForPart( FbxCluster* pCluster, int boneNo, const PartMeshContext& ctx );
 	bool attachFBXSkinToPart( FbxScene* pScene, FbxMesh* pfbxMesh, int partsNo,
 	                          FbxNode* rootBoneNode, const std::vector<FbxNode*>& boneNodes, const PartMeshContext& ctx );
-	bool outputFBXAnimation( FbxScene* pScene, const std::unordered_map<std::string, FbxNode*>& nodeMap );
+	bool outputFBXAnimation( FbxScene* pScene, const std::unordered_map<std::string, FbxNode*>& nodeMap,
+	                         const char* motionName, const CMotionElement* motionArray );
 
 	CModel& m_model;
 };
@@ -170,7 +159,7 @@ void ModelFbxExporter::OptimizeVerticesForMesh(CMesh* pMesh, MeshContext& ctx, b
 	CStream* pStream = (CStream*)pMesh->m_Streams.Top();
 	while (pStream != NULL) {
 		int dispLevel = pStream->GetDispLevel();
-		if (g_mPCFlag && dispLevel != 0 && dispLevel < dispCheck) {
+		if (m_model.IsPC() && dispLevel != 0 && dispLevel < dispCheck) {
 			pStream = (CStream*)pStream->Next;
 			continue;
 		}
@@ -280,7 +269,7 @@ bool ModelFbxExporter::outputFBXFace(FbxMesh* pfbxMesh, FbxLayerElementMaterial*
 		CStream* pStream = (CStream*)pMesh->m_Streams.Top();
 		while (pStream != NULL) {
 			int	dispLevel = pStream->GetDispLevel();
-			if (g_mPCFlag && dispLevel != 0 && dispLevel < dispCheck) {
+			if (m_model.IsPC() && dispLevel != 0 && dispLevel < dispCheck) {
 				pStream = (CStream*)pStream->Next;
 				continue;
 			}
@@ -381,7 +370,7 @@ bool ModelFbxExporter::outputFBXFaceForMesh(FbxMesh* pfbxMesh, CMesh* pMesh,
 	CStream* pStream = (CStream*)pMesh->m_Streams.Top();
 	while (pStream != NULL) {
 		int dispLevel = pStream->GetDispLevel();
-		if (g_mPCFlag && dispLevel != 0 && dispLevel < dispCheck) {
+		if (m_model.IsPC() && dispLevel != 0 && dispLevel < dispCheck) {
 			pStream = (CStream*)pStream->Next;
 			continue;
 		}
@@ -748,7 +737,7 @@ bool ModelFbxExporter::outputFBXFaceForPart(FbxMesh* pfbxMesh, FbxLayerElementMa
 		CStream* pStream = (CStream*)pMesh->m_Streams.Top();
 		while (pStream != NULL) {
 			int dispLevel = pStream->GetDispLevel();
-			if (g_mPCFlag && dispLevel != 0 && dispLevel < dispCheck) {
+			if (m_model.IsPC() && dispLevel != 0 && dispLevel < dispCheck) {
 				pStream = (CStream*)pStream->Next;
 				continue;
 			}
@@ -867,7 +856,7 @@ bool ModelFbxExporter::attachFBXSkinToPart(FbxScene* pScene, FbxMesh* pfbxMesh, 
 	return true;
 }
 
-bool ModelFbxExporter::outputFBXAnimation(FbxScene* pScene, const std::unordered_map<std::string, FbxNode*>& nodeMap)
+bool ModelFbxExporter::outputFBXAnimation(FbxScene* pScene, const std::unordered_map<std::string, FbxNode*>& nodeMap, const char* motionName, const CMotionElement* motionArray)
 {
 	D3DXQUATERNION q(0., 0., 0., 1.);
 	FbxQuaternion qq(0., 0., 0., 1.);
@@ -875,16 +864,8 @@ bool ModelFbxExporter::outputFBXAnimation(FbxScene* pScene, const std::unordered
 	D3DXVECTOR3 t, s, r;
 
 	// アニメーションセット出力
-	string motionName;
-
-	if (g_mPCFlag) {
-		motionName = string(pPC->GetMotionName());
-	}
-	else {
-		motionName = string(pNPC->GetMotionName());
-	}
-	FbxAnimStack* pAnimStack = FbxAnimStack::Create(pScene, motionName.c_str());
-	FbxAnimLayer* pAnimLayer = FbxAnimLayer::Create(pScene, motionName.c_str());
+	FbxAnimStack* pAnimStack = FbxAnimStack::Create(pScene, motionName);
+	FbxAnimLayer* pAnimLayer = FbxAnimLayer::Create(pScene, motionName);
 	pAnimStack->AddMember(pAnimLayer);
     FbxTime fbxStart, fbxEnd;
     fbxStart.SetSecondDouble(0.0);
@@ -911,15 +892,15 @@ bool ModelFbxExporter::outputFBXAnimation(FbxScene* pScene, const std::unordered
 		FbxAnimCurve* curveSZ = pNode->LclScaling.GetCurve(pAnimLayer, FBXSDK_CURVENODE_COMPONENT_Z, true);
 
 		int tboneNo = i;
-		int keyNum = m_model.m_MotionArray[tboneNo].m_RotationKeyNum;
+		int keyNum = motionArray[tboneNo].m_RotationKeyNum;
 		int tkeyNum = keyNum;
 		pNode->RotationOrder.Set(fbxsdk::FbxEuler::eEulerXYZ);
 		// キーフレーム数0のフォールバックに安全チェックを追加
 		if (keyNum <= 0) {
 			tboneNo = 0;
-			tkeyNum = m_model.m_MotionArray[tboneNo].m_RotationKeyNum;
+			tkeyNum = motionArray[tboneNo].m_RotationKeyNum;
 			// ボーン0にもキーがない、またはキーデータがNULLの場合はスキップ
-			if (tkeyNum <= 0 || m_model.m_MotionArray[tboneNo].m_pTranslateKeys == NULL) {
+			if (tkeyNum <= 0 || motionArray[tboneNo].m_pTranslateKeys == NULL) {
 				continue;
 			}
 		}
@@ -935,12 +916,13 @@ bool ModelFbxExporter::outputFBXAnimation(FbxScene* pScene, const std::unordered
 
 		for (int k = 0; k < tkeyNum; k++) {
 			FbxTime fbxTime;
-			fbxTime.SetSecondDouble(m_model.m_MotionArray[tboneNo].m_pTranslateKeys[k].Time / 3000.); // 時間を秒単位で設定
+			fbxTime.SetSecondDouble(motionArray[tboneNo].m_pTranslateKeys[k].Time / 3000.); // 時間を秒単位で設定
                     if (fbxTime > fbxEnd) fbxEnd = fbxTime;
 			D3DXMATRIX iMatrix;
 			if (keyNum > 0) {
 				D3DXMATRIX animMat;
-				m_model.m_MotionArray[tboneNo].GetAnimationMatrix(k, &m_model.m_Bones[tboneNo].m_mTransform, &animMat);
+				// GetAnimationMatrix は非 const メンバだがキーデータを変更しない
+				const_cast<CMotionElement&>(motionArray[tboneNo]).GetAnimationMatrix(k, &m_model.m_Bones[tboneNo].m_mTransform, &animMat);
 				iMatrix = m_model.m_Bones[tboneNo].m_mTransform;
 				iMatrix *= animMat;
 			} else {
@@ -1036,18 +1018,21 @@ bool ModelFbxExporter::outputFBXAnimation(FbxScene* pScene, const std::unordered
 	return true;
 }
 
-bool ModelFbxExporter::Save(char* FPath, char* FName, bool withAnimation)
+bool ModelFbxExporter::Save(const char* path, bool withAnimation, bool ascii, ewhm::MotionSet motionSet, std::string* error)
 {
-	D3DXVECTOR3 pIn, pOut;
-	char* ptr, fpath[256], texpath[256], texName[256];
-
-	if ((ptr = strstr(FPath, ".fbx"))) *ptr = '\0';
-	if ((ptr = strstr(FName, ".fbx"))) *ptr = '\0';
+	if (path == NULL || *path == '\0') {
+		if (error) *error = "Invalid export path";
+		return false;
+	}
+	const std::string outPath = ExportUtil::EnsureExtension(std::string(path), ".fbx");
+	const std::string fpath = ExportUtil::DirectoryPart(outPath);
+	char texName[256];
 
 	// FBXマネージャーの作成
 	FbxManager* fbxManager = FbxManager::Create();
 	if (!fbxManager) {
 		FBXSDK_printf("Error: FbxManager creation failed.\n");
+		if (error) *error = "Failed to create FBX manager";
 		return false;
 	}
 
@@ -1059,6 +1044,7 @@ bool ModelFbxExporter::Save(char* FPath, char* FName, bool withAnimation)
 	FbxScene* fbxScene = FbxScene::Create(fbxManager, "");
 	if (!fbxScene) {
 		FBXSDK_printf("Error: FbxScene creation failed.\n");
+		if (error) *error = "Failed to create FBX scene";
 		fbxManager->Destroy();
 		return false;
 	}
@@ -1080,16 +1066,14 @@ bool ModelFbxExporter::Save(char* FPath, char* FName, bool withAnimation)
 	sceneInfo->mComment.Append("Thanks", strlen("Thanks"));
 
 	FbxNode* rootNode = fbxScene->GetRootNode();
-	strcpy(fpath, FPath);
-	if ((ptr = strrstr(fpath, FName))) *ptr = '\0';
 
 	// マテリアル作成（全体で1回、fbxMaterials に収集）
 	std::vector<FbxSurfacePhong*> fbxMaterials;
 	CMaterial* pMaterial = (CMaterial*)m_model.m_Materials.Top();
 	while (pMaterial != NULL) {
-		strcpynosp(texName, pMaterial->m_Name);
-		Trim(texName);
-		sprintf(texpath, "%s%s.png", fpath, texName);
+		ExportUtil::strcpynosp(texName, pMaterial->m_Name);
+		ExportUtil::Trim(texName);
+		const std::string texpath = fpath + texName + ".png";
 		FbxSurfacePhong* material = FbxSurfacePhong::Create(fbxScene, ("Mat_" + string(texName)).c_str());
 		material->Ambient.Set(FbxDouble3(0., 0., 0.));
 		material->Diffuse.Set(FbxDouble3(1., 1., 1.));
@@ -1103,7 +1087,12 @@ bool ModelFbxExporter::Save(char* FPath, char* FName, bool withAnimation)
 		texture->SetMaterialUse(FbxFileTexture::eModelMaterial);
 		material->Diffuse.ConnectSrcObject(texture);
 		fbxMaterials.push_back(material);
-		SaveTextureToPNG(texpath, pMaterial->GetTextureData());
+		if (!SaveTextureToPNG(texpath.c_str(), pMaterial->GetTextureData())) {
+			if (error) *error = "Failed to save texture PNG";
+			fbxScene->Destroy();
+			fbxManager->Destroy();
+			return false;
+		}
 		pMaterial = (CMaterial*)pMaterial->Next;
 	}
 
@@ -1175,52 +1164,32 @@ bool ModelFbxExporter::Save(char* FPath, char* FName, bool withAnimation)
 		if (pN) nodeMap[std::string(pN->GetName())] = pN;
 	}
 
-	std::vector<std::string> strlist;
-	strlist.clear();
 	//　アニメーション出力
 	if (withAnimation) {
-		//outputFBXAnimation(fbxScene, nodeMap);
-		char nameback[64]; strncpy(nameback, m_model.m_MotionName, sizeof(nameback) - 1); nameback[sizeof(nameback) - 1] = '\0';
-		// モーション名は先に収集する（LoadPCMotion / LoadNPCMotion は内部で
-		// m_motions を解放・再構築するため、リスト走査中に呼ぶと無効になる）
-		CModel* pModel = g_mPCFlag ? (CModel*)pPC : (CModel*)pNPC;
-		if (pModel) {
-			const CMotionFrame* pMotionFrame = (const CMotionFrame*)pModel->m_motions.Top();
-			while (pMotionFrame) {
-				char mName[6]; strncpy(mName, (const char*)pMotionFrame->m_Name, 3); mName[3] = '\0';
-				bool found = false;
-				for (size_t k = 0; k < strlist.size(); k++) {
-					if (strlist[k] == mName) { found = true; break; }
-				}
-				if (!found) strlist.push_back(mName);
-				pMotionFrame = (const CMotionFrame*)pMotionFrame->Next;
-			}
+		int idx = (int)motionSet;
+		if (idx < 0 || idx >= 4 || !m_model.m_motionSetLoaded[idx]) {
+			if (error) *error = "Motion set is not loaded";
+			fbxScene->Destroy();
+			fbxManager->Destroy();
+			return false;
 		}
-		if (g_mPCFlag) {
-			for (size_t i = 0; i < strlist.size(); i++) {
-				char mName[6]; strcpy(mName, strlist[i].c_str());
-				pPC->SetMotionName(mName);
-				pPC->LoadPCMotion(g_mPCMotion);
-				outputFBXAnimation(fbxScene, nodeMap);
+		std::vector<std::string> names = m_model.GetMotionNamesFromSet(motionSet);
+		for (size_t i = 0; i < names.size(); i++) {
+			CMotionElement motionArray[128];
+			if (!m_model.ApplyMotionFromSet(motionSet, names[i].c_str(), motionArray)) {
+				if (error) *error = "Failed to apply motion: " + names[i];
+				fbxScene->Destroy();
+				fbxManager->Destroy();
+				return false;
 			}
-			pPC->SetMotionName(nameback);
-			pPC->LoadPCMotion(g_mPCMotion);
-		}
-		else {
-			for (size_t i = 0; i < strlist.size(); i++) {
-				char mName[6]; strcpy(mName, strlist[i].c_str());
-				pNPC->SetMotionName(mName);
-				pNPC->LoadNPCMotion();
-				outputFBXAnimation(fbxScene, nodeMap);
-			}
-			pNPC->SetMotionName(nameback);
-			pNPC->LoadNPCMotion();
+			outputFBXAnimation(fbxScene, nodeMap, names[i].c_str(), motionArray);
 		}
 	}
 	// --- FBXファイルのエクスポート ---
-	int fileFormat=0,lFormatIndex=0, lFormatCount=0;
-	lFormatCount = fbxManager->GetIOPluginRegistry()->GetWriterFormatCount();
-	if (MessageBox(NULL, "FBX asciiで出力しますか?\nasciiはblenderにインポートできません", "FBX ascii or FBXbinary出力", MB_YESNO | MB_ICONQUESTION) == IDYES) {
+	int fileFormat = 0;
+	if (ascii) {
+		int lFormatIndex = 0, lFormatCount = 0;
+		lFormatCount = fbxManager->GetIOPluginRegistry()->GetWriterFormatCount();
 		for (lFormatIndex = 0; lFormatIndex < lFormatCount; lFormatIndex++)
 		{
 			if (fbxManager->GetIOPluginRegistry()->WriterIsFBX(lFormatIndex))
@@ -1236,9 +1205,10 @@ bool ModelFbxExporter::Save(char* FPath, char* FName, bool withAnimation)
 		}
 	}
 	FbxExporter* fbxExporter = FbxExporter::Create(fbxManager, "output");
-	if (!fbxExporter->Initialize((string(FPath) + ".fbx").c_str(), fileFormat, fbxManager->GetIOSettings())) {
-		FBXSDK_printf("Error: FbxExporter initialization failed for file '%s'.\n", (string(FPath) + ".fbx").c_str());
+	if (!fbxExporter->Initialize(outPath.c_str(), fileFormat, fbxManager->GetIOSettings())) {
+		FBXSDK_printf("Error: FbxExporter initialization failed for file '%s'.\n", outPath.c_str());
 		FBXSDK_printf("       Error description: %s\n", fbxExporter->GetStatus().GetErrorString());
+		if (error) *error = "Failed to initialize FBX exporter";
 		fbxExporter->Destroy();
 		fbxScene->Destroy();
 		fbxManager->Destroy();
@@ -1247,6 +1217,7 @@ bool ModelFbxExporter::Save(char* FPath, char* FName, bool withAnimation)
 
 	if (!fbxExporter->Export(fbxScene)) {
 		FBXSDK_printf("Error: FbxExporter export failed.\n");
+		if (error) *error = "FBX export failed";
 		fbxExporter->Destroy();
 		fbxScene->Destroy();
 		fbxManager->Destroy();
@@ -1259,8 +1230,8 @@ bool ModelFbxExporter::Save(char* FPath, char* FName, bool withAnimation)
 	return true;
 }
 
-bool SaveFBX( CModel& model, char* FPath, char* FName, bool withAnimation )
+bool ExportFbxModel( CModel& model, const char* path, const ewhm::FbxExportOptions& opt, std::string* error )
 {
 	ModelFbxExporter exporter( model );
-	return exporter.Save( FPath, FName, withAnimation );
+	return exporter.Save( path, opt.withAnimation, opt.ascii, opt.motionSet, error );
 }

@@ -11,7 +11,6 @@
 #include "resource.h"
 #include "ewhm/ewhm.h"
 #include "src/app/render/AppRenderer.h"
-#include "src/export/FbxExport.h"
 #include <commdlg.h>
 #include <string>
 #include <vector>
@@ -430,17 +429,6 @@ static bool ConfirmExportOverwrite( const std::string& targetPath )
 	char msg[600];
 	wsprintf( msg, "ファイル %s　を上書きしますか？", targetPath.c_str() );
 	return MessageBox( NULL, msg, "セーブファイル上書き", MB_YESNO | MB_ICONQUESTION ) != IDNO;
-}
-
-// 旧 Export（SaveFile / FbxExport）は CModel の m_motions / m_MotionArray を参照するため、
-// 書き出し直前に現在のモーション種類・選択を旧経路へ同期する。
-static void SyncLegacyMotionsForExport()
-{
-	if ( g_mPCFlag ) {
-		if ( pPC ) pPC->LoadPCMotion( g_mPCMotion );
-	} else {
-		if ( pNPC ) pNPC->LoadNPCMotion();
-	}
 }
 
 static void ShutdownApp()
@@ -1480,21 +1468,33 @@ static short	x1=-1,y1=-1,x2,y2;
 			}
 			else if (LOWORD(wParam) == ID_MNU_SAVEFBX) {
 				bool withAnim = !(GetKeyState(VK_SHIFT) & 0x8000);
-				if (g_mPCFlag) {
-					if (GetSaveFileName(&sfbx)) {
-						SyncLegacyMotionsForExport();
-						if (!pPC || !SaveFBX(*pPC, szFPathfbx, szFNamefbx, withAnim)) {
-							wsprintf(strmsg, "ファイル %s　は正しく処理できませんでした", szFPathfbx);
-							MessageBox(NULL, strmsg, "セーブファイルオープン", MB_OK | MB_ICONINFORMATION);
+				if (GetSaveFileName(&sfbx)) {
+					std::shared_ptr<ewhm::ModelAsset> asset = g_mPCFlag ? g_pcAsset : g_npcAsset;
+					if (!asset) {
+						wsprintf(strmsg, "ファイル %s　は正しく処理できませんでした", szFPathfbx);
+						MessageBox(NULL, strmsg, "セーブファイルオープン", MB_OK | MB_ICONINFORMATION);
+					} else {
+						ewhm::FbxExportOptions opt;
+						if (MessageBox(NULL, "FBX asciiで出力しますか?\nasciiはblenderにインポートできません", "FBX ascii or FBXbinary出力", MB_YESNO | MB_ICONQUESTION) == IDYES) {
+							opt.ascii = true;
 						}
-					}
-				}
-				else {
-					if (GetSaveFileName(&sfbx)) {
-						SyncLegacyMotionsForExport();
-						if (!pNPC || !SaveFBX(*pNPC, szFPathfbx, szFNamefbx, withAnim)) {
-							wsprintf(strmsg, "ファイル %s　は正しく処理できませんでした", szFPathfbx);
-							MessageBox(NULL, strmsg, "セーブファイルオープン", MB_OK | MB_ICONINFORMATION);
+						opt.withAnimation = withAnim;
+						opt.motionSet = g_mPCFlag ? g_pcMotionSet : ewhm::MotionSet::Default;
+						bool motionReady = true;
+						if (opt.withAnimation) {
+							ewhm::Result mr = asset->EnsureMotionSet(opt.motionSet);
+							if (!mr.ok) {
+								motionReady = false;
+								std::string msg = mr.message.empty() ? std::string("モーションの読み込みに失敗しました") : mr.message;
+								MessageBox(NULL, msg.c_str(), "セーブファイルオープン", MB_OK | MB_ICONINFORMATION);
+							}
+						}
+						if (motionReady) {
+							ewhm::Result r = ewhm::ExportFbx(*asset, szFPathfbx, opt);
+							if (!r.ok) {
+								wsprintf(strmsg, "ファイル %s　は正しく処理できませんでした", szFPathfbx);
+								MessageBox(NULL, strmsg, "セーブファイルオープン", MB_OK | MB_ICONINFORMATION);
+							}
 						}
 					}
 				}

@@ -52,3 +52,23 @@ ewhm::Result ewhm::ExportX(const ModelAsset& asset, const char* path, MotionSet 
     if (!result.ok) LogFailure(asset, result.message);
     return result;
 }
+
+ewhm::Result ewhm::ExportFbx(const ModelAsset& asset, const char* path, const FbxExportOptions& opt)
+{
+    Result result;
+    if (!path || !*path) {
+        result.ok = false;
+        result.message = "Invalid export path";
+    } else if (CModel* model = InternalAccess::GetModel(asset)) {
+        std::string err;
+        if (!ExportFbxModel(*model, path, opt, &err)) {
+            result.ok = false;
+            result.message = err.empty() ? "FBX export failed" : err;
+        }
+    } else {
+        result.ok = false;
+        result.message = "Invalid model asset";
+    }
+    if (!result.ok) LogFailure(asset, result.message);
+    return result;
+}

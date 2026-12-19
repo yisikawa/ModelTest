@@ -30,7 +30,7 @@ public:
 	bool ExportMqo( const char* path, std::string* error );
 	bool ExportX( ewhm::MotionSet set, const char* path, std::string* error );
 
-	// FbxExport（Task 3 で撤去予定）から参照される頂点結合・集計ヘルパー
+	// FbxExport.cpp から参照される頂点結合・集計ヘルパー
 	void OptimizeVertices( bool enable );
 	int totalVertex( void );
 	int totalFace( void );
@@ -72,3 +72,6 @@ private:
 // CPUTextureData を PNG として保存する。
 // None や画素なしは出力対象なしとして true を返す。Decompress / WIC 保存失敗時は false。
 bool SaveTextureToPNG( const char* path, const CPUTextureData& tex );
+
+// FbxExport.cpp で ModelFbxExporter を構築して FBX を出力する（FBX SDK 依存を FbxExport.cpp に閉じる）
+bool ExportFbxModel( CModel& model, const char* path, const ewhm::FbxExportOptions& opt, std::string* error );
