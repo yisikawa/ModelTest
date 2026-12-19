@@ -116,6 +116,12 @@ ModelAsset::~ModelAsset() = default;
 
 std::shared_ptr<ModelAsset> ModelAsset::LoadPC( const EngineConfig& cfg, const PcLoadout& loadout, Result* result )
 {
+	// 種族番号は 0..7 の固定テーブル（Model.cpp の種族別テーブル）で参照される
+	if ( loadout.type < 0 || loadout.type >= 8 ) {
+		FailResult( result, cfg, "Unsupported PC type: " + std::to_string( loadout.type ) + " (expected 0-7)" );
+		return nullptr;
+	}
+
 	auto impl = std::make_unique<Impl>();
 	impl->config = cfg;
 	impl->pc = std::make_unique<CPC>();
@@ -462,6 +468,14 @@ bool AnimationPlayer::Play( std::string_view motionName, const PlayOptions& opt 
 	if ( !model ) return false;
 
 	std::string name( motionName );
+	// モーションが存在することを先に確認し、無い場合は再生状態・ポーズを変更しない
+	std::string key = name.substr( 0, 3 );
+	bool exists = false;
+	for ( const std::string& n : model->GetMotionNamesFromSet( opt.set ) ) {
+		if ( n == key ) { exists = true; break; }
+	}
+	if ( !exists ) return false;
+
 	for ( int i = 0; i < 128; i++ ) o->state.m_motionArray[i].InitData();
 	if ( !model->ApplyMotionFromSet( opt.set, name.c_str(), o->state.m_motionArray ) )
 		return false;
@@ -611,9 +625,13 @@ void Scene::ReplaceAsset( ModelInstance& instance, std::shared_ptr<ModelAsset> n
 	}
 
 	if ( !restored ) {
+		oldp.set = MotionSet::Default;
+		oldp.loop = false;
+		oldp.speed = 1.0f;
 		oldp.playing = false;
 		oldp.durationInternal = 0.0;
 		oldp.motionName.clear();
+		mi.state.m_timeInternal = 0.f;
 		mi.ResetBindPose();
 	}
 }

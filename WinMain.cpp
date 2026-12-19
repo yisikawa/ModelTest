@@ -557,21 +557,20 @@ int __stdcall WinMain( HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show )
 	res = ewhm::Result{};
 	g_npcAsset = ewhm::ModelAsset::LoadNPC( g_engineConfig, g_npcDef, &res );
 	if ( !g_npcAsset ) {
+		// NPC の読み込み失敗は致命的にしない（PC のみで起動継続）
 		std::string msg = res.message.empty() ? std::string( "NPCモデルの読み込みに失敗しました。" ) : res.message;
-		MessageBox( NULL, msg.c_str(), "モデル読み込みエラー", MB_OK | MB_ICONERROR );
-		ShutdownApp();
-		timeEndPeriod( 1 );
-		return false;
+		MessageBox( NULL, msg.c_str(), "モデル読み込み警告", MB_OK | MB_ICONWARNING );
+		g_npcAsset.reset();
 	}
 
 	pPC = (CPC*)InternalAccess::GetModel( *g_pcAsset );
-	pNPC = (CNPC*)InternalAccess::GetModel( *g_npcAsset );
+	pNPC = g_npcAsset ? (CNPC*)InternalAccess::GetModel( *g_npcAsset ) : nullptr;
 
 	g_pcInst  = &g_scene.AddInstance( g_pcAsset, {} );
-	g_npcInst = &g_scene.AddInstance( g_npcAsset, {} );
+	g_npcInst = g_npcAsset ? &g_scene.AddInstance( g_npcAsset, {} ) : nullptr;
 	// 初期状態は PC 表示（g_mPCFlag は WM_INITDIALOG で true）
 	g_pcInst->SetVisible( true );
-	g_npcInst->SetVisible( false );
+	if ( g_npcInst ) g_npcInst->SetVisible( false );
 
 	// モーションコンボ構築と初期モーション再生（"idl" が無ければ先頭）
 	g_pcMotionSet = ewhm::MotionSet::Default;
@@ -582,11 +581,13 @@ int __stdcall WinMain( HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show )
 		std::string sel = RebuildMotionCombo( hDlg2, IDC_COMBO8, names, "idl" );
 		if ( !sel.empty() ) PlayPcMotion( sel );
 	}
-	{
+	if ( g_npcAsset ) {
 		g_npcAsset->EnsureMotionSet( ewhm::MotionSet::Default );
 		std::vector<std::string> names = g_npcAsset->GetMotionNames( ewhm::MotionSet::Default );
 		std::string sel = RebuildMotionCombo( hDlg2, IDC_COMBO9, names, "idl" );
 		if ( !sel.empty() ) PlayNpcMotion( sel );
+	} else {
+		RebuildMotionCombo( hDlg2, IDC_COMBO9, std::vector<std::string>(), std::string() );
 	}
 	UpdateAnimControlState( hDlg2 );
 
@@ -1024,8 +1025,10 @@ LRESULT CALLBACK Dlg2Proc(HWND in_hWnd, UINT in_Message,WPARAM in_wParam, LPARAM
 					if( HIWORD(in_wParam) == CBN_SELCHANGE ) {
 						//	種族の設定
 						dum1 =SendMessage(GetDlgItem(in_hWnd, IDC_COMBO1), CB_GETCURSEL,(WPARAM)0,(LPARAM)0L);
-						g_mShlBoneNoR = g_mShlBoneTbl[dum1][0];
-						g_mShlBoneNoL = g_mShlBoneTbl[dum1][1];
+						if( dum1 >= 0 && dum1 < 8 ) {
+							g_mShlBoneNoR = g_mShlBoneTbl[dum1][0];
+							g_mShlBoneNoL = g_mShlBoneTbl[dum1][1];
+						}
 						GetWindowText(GetDlgItem(in_hWnd, IDC_COMBO1), ComboString, sizeof(ComboString));
 						sscanf(ComboString,"%d-%d-%d,%s",&dum1,&dum2,&dum3,RaceName);
 						ChangeInventory( in_hWnd, RaceName );
@@ -1097,23 +1100,35 @@ LRESULT CALLBACK Dlg2Proc(HWND in_hWnd, UINT in_Message,WPARAM in_wParam, LPARAM
 				}
 				case IDC_RADIO8:
 					if( IsDlgButtonChecked(in_hWnd, IDC_RADIO8) == BST_CHECKED) {
-						g_mPCFlag = true;
 						if (g_pcInst) {
+							g_mPCFlag = true;
 							g_pcInst->SetVisible(true);
 							g_pcInst->animation().SetSpeed(g_animPaused ? 0.0f : 1.0f);
+							if (g_npcInst) g_npcInst->SetVisible(false);
+						} else if (g_npcInst) {
+							// PC が無い場合は NPC 表示を維持する
+							g_mPCFlag = false;
+							SendMessage(GetDlgItem(in_hWnd, IDC_RADIO8), BM_SETCHECK, BST_UNCHECKED, 0L);
+							SendMessage(GetDlgItem(in_hWnd, IDC_RADIO9), BM_SETCHECK, BST_CHECKED, 0L);
+							g_npcInst->SetVisible(true);
 						}
-						if (g_npcInst) g_npcInst->SetVisible(false);
 						UpdateAnimControlState(in_hWnd);
 					}
 					break;
 				case IDC_RADIO9:
 					if( IsDlgButtonChecked(in_hWnd, IDC_RADIO9) == BST_CHECKED) {
-						g_mPCFlag = false;
 						if (g_npcInst) {
+							g_mPCFlag = false;
 							g_npcInst->SetVisible(true);
 							g_npcInst->animation().SetSpeed(g_animPaused ? 0.0f : 1.0f);
+							if (g_pcInst) g_pcInst->SetVisible(false);
+						} else if (g_pcInst) {
+							// NPC 未読込の場合は PC 表示を維持し、ラジオを PC に戻す
+							g_mPCFlag = true;
+							SendMessage(GetDlgItem(in_hWnd, IDC_RADIO9), BM_SETCHECK, BST_UNCHECKED, 0L);
+							SendMessage(GetDlgItem(in_hWnd, IDC_RADIO8), BM_SETCHECK, BST_CHECKED, 0L);
+							g_pcInst->SetVisible(true);
 						}
-						if (g_pcInst) g_pcInst->SetVisible(false);
 						UpdateAnimControlState(in_hWnd);
 					}
 					break;

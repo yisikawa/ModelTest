@@ -1174,7 +1174,7 @@ bool ModelFbxExporter::Save(char* FPath, char* FName, bool withAnimation)
 	//　アニメーション出力
 	if (withAnimation) {
 		//outputFBXAnimation(fbxScene, nodeMap);
-		char nameback[8]; strcpy(nameback, m_model.m_MotionName);
+		char nameback[64]; strncpy(nameback, m_model.m_MotionName, sizeof(nameback) - 1); nameback[sizeof(nameback) - 1] = '\0';
 		// モーション名は先に収集する（LoadPCMotion / LoadNPCMotion は内部で
 		// m_motions を解放・再構築するため、リスト走査中に呼ぶと無効になる）
 		CModel* pModel = g_mPCFlag ? (CModel*)pPC : (CModel*)pNPC;

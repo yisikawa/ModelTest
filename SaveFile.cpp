@@ -294,7 +294,7 @@ bool CModel::saveX(char* FPath, char* FName)
 	std::vector<std::string> strlist;
 	strlist.clear();
 	//outputAnimationSet(fd, m_MotionName);
-	char nameback[8]; strcpy(nameback, m_MotionName);
+	char nameback[64]; strncpy(nameback, m_MotionName, sizeof(nameback) - 1); nameback[sizeof(nameback) - 1] = '\0';
 	// モーション名は先に収集する（LoadPCMotion / LoadNPCMotion は内部で
 	// m_motions を解放・再構築するため、リスト走査中に呼ぶと無効になる）
 	{
@@ -1230,8 +1230,11 @@ bool CModel::outputVerFace(FILE* fd, int partsNo, int type)
 		for (unsigned int i = 0; i < pMesh->m_NumVertices; i++, pV1++, pV2++) {
 			indx1 = pV1->indx; if (indx1 > pMesh->m_mBoneNum || indx1 < 0) indx1 = 0;
 			indx2 = pV2->indx; if (indx2 > pMesh->m_mBoneNum || indx2 < 0) indx2 = 0;
-			mat1 = m_Bones[pMesh->m_pBoneTbl[indx1]].m_mInvTrans * m_Bones[pMesh->m_pBoneTbl[indx1]].m_mWorld * pV1->b1;
-			mat2 = m_Bones[pMesh->m_pBoneTbl[indx2]].m_mInvTrans * m_Bones[pMesh->m_pBoneTbl[indx2]].m_mWorld * pV2->b1;
+			// MQO 出力は旧来のバインドポーズ基準（DynamicTransform を経由しないため、
+			// DynamicTransform 相当のルート変換 m_mRootTransform(MirrorY) を明示的に掛ける）。
+			// 現在ポーズの出力はフェーズ3の Export API で置き換える。
+			mat1 = m_Bones[pMesh->m_pBoneTbl[indx1]].m_mInvTrans * m_Bones[pMesh->m_pBoneTbl[indx1]].m_mWorld * m_mRootTransform * pV1->b1;
+			mat2 = m_Bones[pMesh->m_pBoneTbl[indx2]].m_mInvTrans * m_Bones[pMesh->m_pBoneTbl[indx2]].m_mWorld * m_mRootTransform * pV2->b1;
 			mat = mat1 + mat2;
 			D3DXVECTOR4 pos(pV1->p.x, pV1->p.y, pV1->p.z,1.0);
 			D3DXVec4Transform(&pos, &pos, &mat);
