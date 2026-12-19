@@ -366,11 +366,14 @@ static void PlayNpcMotion( const std::string& name )
 	}
 }
 
-// 出力パスに拡張子が含まれていなければ補う（Export API 側の補正と同じ規則）
+// 出力パス末尾に拡張子が無ければ補う（Export API 側の補正と同じ規則・大文字小文字を区別しない）
 static std::string EnsureExportPath( const char* path, const char* ext )
 {
 	std::string p = path ? path : "";
-	if ( !p.empty() && p.find( ext ) == std::string::npos ) p += ext;
+	const size_t extLen = ext ? strlen( ext ) : 0;
+	if ( !p.empty() && extLen > 0 && ( p.size() < extLen || _stricmp( p.c_str() + p.size() - extLen, ext ) != 0 ) ) {
+		p += ext;
+	}
 	return p;
 }
 

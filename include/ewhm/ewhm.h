@@ -18,7 +18,7 @@ enum class LogLevel { Info, Warning, Error };
 using LogCallback = std::function<void( LogLevel, const char* )>;
 
 struct EngineConfig {
-    std::string ffxiDir;          // FFXI のインストール先（ROM\ 等の親。必須）
+    std::string ffxiDir;          // FFXI のインストール先（ROM\ 等の親。必須。末尾 '\\' 付きを前提）
     std::string listDir;          // List フォルダ（List/Original/... のオリジナルパーツ解決に使用）
     std::string meshRedirectPath; // DAT パスの "ROM" 以前を差し替える置換先（空なら置換しない）
     std::string texRedirectPath;  // テクスチャ用の同上（空なら置換しない）
@@ -189,7 +189,7 @@ struct FbxExportOptions {
     bool ascii = false;
     MotionSet motionSet = MotionSet::Default;   // 出力するモーション種類（EnsureMotionSet 済みであること）
 };
-// path は拡張子付きの出力パス。上書き確認・ASCII 出力の確認はホストの責務。
+// path は出力先パス。拡張子 (.mqo / .x / .fbx) が無ければ補って出力する。上書き確認・ASCII 出力の確認はホストの責務。
 // アニメーションを出力するには、対応する MotionSet の読込済みが必要。
 Result ExportFbx( const ModelAsset&, const char* path, const FbxExportOptions& = {} );
 Result ExportMqo( const ModelAsset&, const char* path );

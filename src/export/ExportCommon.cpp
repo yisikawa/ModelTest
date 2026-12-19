@@ -32,19 +32,6 @@ int Trim(char *s) {
 	return i + count;
 }
 
-char *strrstr(const char *string, const char *pattern)
-{
-	// 文字列終端に達するまで検索を繰り返す。
-	const char *last = NULL;
-	for (const char *p = string; NULL != (p = strstr(p, pattern)); ++p)
-	{
-		last = p;
-		if ('\0' == *p)
-			return (char *)last;
-	}
-	return (char *)last;
-}
-
 char *strcpynosp(char *string1, char *string2)
 {
 	char *p = string1;
@@ -60,18 +47,26 @@ char *strcpynosp(char *string1, char *string2)
 	return (char *)string1;
 }
 
+// path が末尾に ext を持つか（大文字小文字を区別しない）
+static bool HasExtensionSuffix(const std::string &path, const char *ext)
+{
+	if (ext == NULL || *ext == '\0') return false;
+	const size_t extLen = strlen(ext);
+	if (path.size() < extLen) return false;
+	return _stricmp(path.c_str() + path.size() - extLen, ext) == 0;
+}
+
 std::string EnsureExtension(const std::string &path, const char *ext)
 {
 	if (path.empty() || ext == NULL || *ext == '\0') return path;
-	if (path.find(ext) != std::string::npos) return path;
+	if (HasExtensionSuffix(path, ext)) return path;
 	return path + ext;
 }
 
 std::string StripExtension(const std::string &path, const char *ext)
 {
-	if (ext != NULL && *ext != '\0') {
-		size_t pos = path.find(ext);
-		if (pos != std::string::npos) return path.substr(0, pos);
+	if (HasExtensionSuffix(path, ext)) {
+		return path.substr(0, path.size() - strlen(ext));
 	}
 	return path;
 }

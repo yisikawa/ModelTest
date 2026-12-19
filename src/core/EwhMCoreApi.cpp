@@ -651,7 +651,7 @@ const std::vector<ModelInstance*>& Scene::GetInstances() const
 } // namespace ewhm
 
 //----------------------------------------------------------------------
-// InternalAccess（アプリの旧 Export 経路用の過渡アクセサ）
+// InternalAccess（Export ライブラリとアプリのレガシー経路が使う内部アクセサ）
 //----------------------------------------------------------------------
 CModel* InternalAccess::GetModel( const ewhm::ModelAsset& asset )
 {

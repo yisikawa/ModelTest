@@ -5,16 +5,15 @@
 #include "Model.h"
 
 // Export 内部で共通に使う小さなヘルパー群。
-// 旧 SaveFile.cpp の Trim / strrstr / strcpynosp は Core 側 (Model_Common.cpp) に同名の
+// 旧 SaveFile.cpp の Trim / strcpynosp は Core 側 (Model_Common.cpp) に同名の
 // 外部シンボルが存在するため、リンク衝突を避けるべく名前空間へ隔離している。
 namespace ExportUtil {
 	int Trim( char* s );
-	char* strrstr( const char* string, const char* pattern );	// 検索対象文字列を指定する文字列で検索する
 	char* strcpynosp( char* string1, char* string2 );			// 空白を除いて文字列をコピーする
 
-	// path に拡張子 ext が含まれていなければ付加する（旧 saveMQO / saveX と同様の判定）
+	// path が末尾に拡張子 ext を持たなければ付加する（大文字小文字は区別しない）
 	std::string EnsureExtension( const std::string& path, const char* ext );
-	// path から最初の ext 以降を取り除く（拡張子除去済みのベース）
+	// path が末尾に拡張子 ext を持つ場合のみ、その ext を取り除いたベースを返す（大文字小文字は区別しない）
 	std::string StripExtension( const std::string& path, const char* ext );
 	// パス末尾のファイル名部分（ディレクトリ区切り '\\' '/' の後ろ）
 	std::string FileTitle( const std::string& path );
@@ -40,7 +39,7 @@ public:
 	bool outputConvMatrix( FILE* fd, D3DXMATRIX* iMatrix );
 	bool outputMatrix( FILE* fd, D3DXMATRIX* iMatrix );
 	bool outputMatrixSub( FILE* fd, D3DXMATRIX* iMatrix );
-	bool outputMeshX( const std::string& FPath, const std::string& FName, FILE* fd );
+	bool outputMeshX( const std::string& FPath, const std::string& FName, FILE* fd, std::string* error );
 	bool outputMultiMeshX( const std::string& FPath, const std::string& FName, FILE* fd );
 	bool outputVertex( FILE* fd );
 	bool outputFace( FILE* fd );
@@ -60,7 +59,7 @@ public:
 	bool outputBone2VerWeight( FILE* fd, int boneNo );
 
 	// MQO 出力ヘルパー
-	bool outputTex( const std::string& FPath, const std::string& FName, FILE* fd );
+	bool outputTex( const std::string& FPath, const std::string& FName, FILE* fd, std::string* error );
 	int  countParts( int partsNo );
 	bool outputMesh( FILE* fd );
 	bool outputVerFace( FILE* fd, int partsNo, int type );

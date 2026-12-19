@@ -235,9 +235,10 @@ bool ModelExportContext::ExportX(ewhm::MotionSet set, const char* path, std::str
 	outputMultiMeshX(FPath, FName, fd); // スキンマルチメッシュ　部品交換用
 #else
 	PrintTab(fd, XTab); fprintf(fd, "Mesh {\n");  XTab++;// スキンワンメッシュ用
-	if (!outputMeshX(FPath, FName, fd)) {// スキンワンメッシュ用
+	std::string pngErr;
+	if (!outputMeshX(FPath, FName, fd, &pngErr)) {// スキンワンメッシュ用
 		fclose(fd);
-		return SetError(error, "Failed to save texture PNG");
+		return SetError(error, pngErr.empty() ? "Failed to save texture PNG" : pngErr);
 	}
 	outputSkinX(fd);// スキンワンメッシュ用
 	--XTab; PrintTab(fd, XTab); fprintf(fd, "}\n");// スキンワンメッシュ用
@@ -298,7 +299,7 @@ bool ModelExportContext::outputMatrixSub(FILE* fd, D3DXMATRIX* iMatrix) {
 }
 
 
-bool ModelExportContext::outputMeshX(const std::string& FPath, const std::string& FName, FILE* fd) {
+bool ModelExportContext::outputMeshX(const std::string& FPath, const std::string& FName, FILE* fd, std::string* error) {
 	if (fd == NULL) return false;
 	const std::string fpath = ExportUtil::DirectoryPart(FPath);
 	CMaterial* pMaterial = (CMaterial*)m_model.m_Materials.Top();
@@ -308,7 +309,10 @@ bool ModelExportContext::outputMeshX(const std::string& FPath, const std::string
 		ExportUtil::strcpynosp(texName, pMaterial->m_Name);
 		ExportUtil::Trim(texName);
 		const std::string texpath = fpath + texName + ".png";
-		if (!SaveTextureToPNG(texpath.c_str(), pMaterial->GetTextureData())) return false;
+		if (!SaveTextureToPNG(texpath.c_str(), pMaterial->GetTextureData())) {
+			if (error) *error = "Failed to save texture PNG: " + texpath;
+			return false;
+		}
 		pMaterial = (CMaterial*)pMaterial->Next;
 
 	}
@@ -970,9 +974,10 @@ bool ModelExportContext::ExportMqo(const char* path, std::string* error)
 	fprintf(fd, "	ortho 1\n");
 	fprintf(fd, "	zoom2 2.0000\n");
 	fprintf(fd, "	amb 0.250 0.250 0.250\n}\nMaterial ");
-	if (!outputTex(FPath, FName, fd)) {
+	std::string pngErr;
+	if (!outputTex(FPath, FName, fd, &pngErr)) {
 		fclose(fd);
-		return SetError(error, "Failed to save texture PNG");
+		return SetError(error, pngErr.empty() ? "Failed to save texture PNG" : pngErr);
 	}
 	outputMesh(fd);
 	fprintf(fd, "EOF");
@@ -986,7 +991,7 @@ bool ModelExportContext::ExportMqo(const char* path, std::string* error)
 //
 //		TextureデータをMQOフォーマットで出力します
 //======================================================================
-bool ModelExportContext::outputTex(const std::string& FPath, const std::string& FName, FILE* fd)
+bool ModelExportContext::outputTex(const std::string& FPath, const std::string& FName, FILE* fd, std::string* error)
 {
 	int	count = 0;
 
@@ -1000,7 +1005,10 @@ bool ModelExportContext::outputTex(const std::string& FPath, const std::string& 
 		const std::string texpath = FPath + suffix;
 		fprintf(fd, "    \"texture%s%02d\" col(1.000 1.000 1.000 1.000)", FName.c_str(), count);
 		fprintf(fd, " dif(1.000) amb(0.250) emi(0.250) spc(0.000) power(5.00) tex(\"%s%02d.png\")\n", FName.c_str(), count);
-		if (!SaveTextureToPNG(texpath.c_str(), pMaterial->GetTextureData())) return false;
+		if (!SaveTextureToPNG(texpath.c_str(), pMaterial->GetTextureData())) {
+			if (error) *error = "Failed to save texture PNG: " + texpath;
+			return false;
+		}
 		pMaterial = (CMaterial*)pMaterial->Next;
 		count++;
 	}
@@ -1155,7 +1163,7 @@ bool ModelExportContext::outputVerFace(FILE* fd, int partsNo, int type)
 			indx2 = pV2->indx; if (indx2 > pMesh->m_mBoneNum || indx2 < 0) indx2 = 0;
 			// MQO 出力は旧来のバインドポーズ基準（DynamicTransform を経由しないため、
 			// DynamicTransform 相当のルート変換 m_mRootTransform(MirrorY) を明示的に掛ける）。
-			// 現在ポーズの出力はフェーズ3の Export API で置き換える。
+			// Export API (ExportMqo) もこのバインドポーズ輸出をそのまま踏襲する。
 			mat1 = m_model.m_Bones[pMesh->m_pBoneTbl[indx1]].m_mInvTrans * m_model.m_Bones[pMesh->m_pBoneTbl[indx1]].m_mWorld * m_model.m_mRootTransform * pV1->b1;
 			mat2 = m_model.m_Bones[pMesh->m_pBoneTbl[indx2]].m_mInvTrans * m_model.m_Bones[pMesh->m_pBoneTbl[indx2]].m_mWorld * m_model.m_mRootTransform * pV2->b1;
 			mat = mat1 + mat2;

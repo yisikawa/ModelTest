@@ -1028,6 +1028,15 @@ bool ModelFbxExporter::Save(const char* path, bool withAnimation, bool ascii, ew
 	const std::string fpath = ExportUtil::DirectoryPart(outPath);
 	char texName[256];
 
+	// モーション出力の前提をテクスチャ/シーン構築より前に検証する（不要な PNG 書き出しを避ける）
+	if (withAnimation) {
+		int idx = (int)motionSet;
+		if (idx < 0 || idx >= 4 || !m_model.m_motionSetLoaded[idx]) {
+			if (error) *error = "Motion set is not loaded";
+			return false;
+		}
+	}
+
 	// FBXマネージャーの作成
 	FbxManager* fbxManager = FbxManager::Create();
 	if (!fbxManager) {
@@ -1088,7 +1097,7 @@ bool ModelFbxExporter::Save(const char* path, bool withAnimation, bool ascii, ew
 		material->Diffuse.ConnectSrcObject(texture);
 		fbxMaterials.push_back(material);
 		if (!SaveTextureToPNG(texpath.c_str(), pMaterial->GetTextureData())) {
-			if (error) *error = "Failed to save texture PNG";
+			if (error) *error = "Failed to save texture PNG: " + texpath;
 			fbxScene->Destroy();
 			fbxManager->Destroy();
 			return false;
@@ -1164,15 +1173,8 @@ bool ModelFbxExporter::Save(const char* path, bool withAnimation, bool ascii, ew
 		if (pN) nodeMap[std::string(pN->GetName())] = pN;
 	}
 
-	//　アニメーション出力
+	//　アニメーション出力（モーションセットの読込チェックは Save 冒頭で実施済み）
 	if (withAnimation) {
-		int idx = (int)motionSet;
-		if (idx < 0 || idx >= 4 || !m_model.m_motionSetLoaded[idx]) {
-			if (error) *error = "Motion set is not loaded";
-			fbxScene->Destroy();
-			fbxManager->Destroy();
-			return false;
-		}
 		std::vector<std::string> names = m_model.GetMotionNamesFromSet(motionSet);
 		for (size_t i = 0; i < names.size(); i++) {
 			CMotionElement motionArray[128];
@@ -1205,6 +1207,13 @@ bool ModelFbxExporter::Save(const char* path, bool withAnimation, bool ascii, ew
 		}
 	}
 	FbxExporter* fbxExporter = FbxExporter::Create(fbxManager, "output");
+	if (!fbxExporter) {
+		FBXSDK_printf("Error: FbxExporter creation failed.\n");
+		if (error) *error = "Failed to create FBX exporter";
+		fbxScene->Destroy();
+		fbxManager->Destroy();
+		return false;
+	}
 	if (!fbxExporter->Initialize(outPath.c_str(), fileFormat, fbxManager->GetIOSettings())) {
 		FBXSDK_printf("Error: FbxExporter initialization failed for file '%s'.\n", outPath.c_str());
 		FBXSDK_printf("       Error description: %s\n", fbxExporter->GetStatus().GetErrorString());
