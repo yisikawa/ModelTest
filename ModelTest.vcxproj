@@ -310,6 +310,7 @@
       <BrowseInformation Condition="'$(Configuration)|$(Platform)'=='Release|x64'">true</BrowseInformation>
     </ClCompile>
     <ClCompile Include="SaveFile.cpp" />
+    <ClCompile Include="src\app\render\AppRenderer.cpp" />
     <ClCompile Include="WinMain.cpp">
       <Optimization Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">MaxSpeed</Optimization>
       <PreprocessorDefinitions Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">%(PreprocessorDefinitions)</PreprocessorDefinitions>
@@ -328,6 +329,7 @@
     <ClInclude Include="include\ewhm\DxMath.h" />
     <ClInclude Include="include\ewhm\ewhm.h" />
     <ClInclude Include="Render.h" />
+    <ClInclude Include="src\app\render\AppRenderer.h" />
     <ClInclude Include="resource.h" />
     <ClInclude Include="WinMain.h" />
   </ItemGroup>
