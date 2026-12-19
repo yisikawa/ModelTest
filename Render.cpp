@@ -18,7 +18,6 @@
 //======================================================================
 // PROTOTYPE
 //======================================================================
-void	Inventory_init(void);
 DWORD	ConvertStr2Dno2( char* DataName );
 //======================================================================
 // DEFINE
@@ -51,8 +50,6 @@ static	float		fTime		= 0;
 extern	bool		g_mDispToon,g_mDispToon2,g_mDispBone;
 
 D3DXMATRIX			g_mProjection, g_mView, g_mEyeMat;
-float				g_mEyeScale=1.f, g_mEyeAlph = 0.f, g_mEyeBeta = 0.f;
-float				g_mLightAlph = 0.f, g_mLightBeta = 0.f;
 D3DXVECTOR3			g_mEye, g_mEyebase( 0.0f, 0.f, 3.0f );
 D3DXVECTOR3			g_mAt(  0.0f, 1.1f, 0.0f );
 D3DXVECTOR3			g_mUp(  0.0f, 1.0f, 0.0f );
@@ -253,7 +250,6 @@ bool InitRender( void )
 	// PC 設定
 	pPC = new CPC;
 	pPC->SetEngineConfig( &g_engineConfig );
-	Inventory_init();
 	// NPC　味方設定
 	pNPC = new CNPC;
 	pNPC->SetEngineConfig( &g_engineConfig );
@@ -296,8 +292,7 @@ bool InitRender( void )
 //======================================================================
 void UnInitRender( void )
 {
-	// モデル解体
-	SAFE_DELETE( pPC );
+	// モデルは ModelAsset が所有するため解放しない
 }
 
 

@@ -40,6 +40,10 @@ struct CBPerObject
 //======================================================================
 // PROTOTYPE
 //======================================================================
+// 旧 Core（Model_Common / Model_Mesh / Model.cpp）が GPU リソースを生成する際に
+// 参照するデバイス/コンテキストだけを生成する（AppRenderer は自前のデバイスを持つ）。
+// フェーズ2 Task 6 で Core の GPU 依存を除去するまでの過渡的な初期化。
+bool InitCoreD3D( void );
 bool InitD3D( void );
 void ReleaseD3D( void );
 bool InitRenderTarget( void );

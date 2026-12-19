@@ -79,6 +79,46 @@ ID3D11SamplerState*       GetShadowSampler( void ) { return g_pShadowSampler; }
 
 //======================================================================
 //
+//		旧 Core 用 DirectX 11 デバイス初期化（スワップチェーン等は作らない）
+//
+//======================================================================
+bool InitCoreD3D( void )
+{
+	if ( g_pD3DDevice && g_pD3DContext ) return true;
+
+	D3D_FEATURE_LEVEL featureLevels[] = {
+		D3D_FEATURE_LEVEL_11_0,
+		D3D_FEATURE_LEVEL_10_1,
+		D3D_FEATURE_LEVEL_10_0,
+	};
+	D3D_FEATURE_LEVEL featureLevel;
+	UINT createFlags = 0;
+#ifdef _DEBUG
+	createFlags |= D3D11_CREATE_DEVICE_DEBUG;
+#endif
+	HRESULT hr = D3D11CreateDevice(
+		nullptr,
+		D3D_DRIVER_TYPE_HARDWARE,
+		nullptr,
+		createFlags,
+		featureLevels,
+		ARRAYSIZE(featureLevels),
+		D3D11_SDK_VERSION,
+		&g_pD3DDevice,
+		&featureLevel,
+		&g_pD3DContext
+	);
+	if ( FAILED(hr) ) {
+		g_pD3DDevice  = nullptr;
+		g_pD3DContext = nullptr;
+		return false;
+	}
+	return true;
+}
+
+
+//======================================================================
+//
 //		DirectX 11 初期化
 //
 //======================================================================
