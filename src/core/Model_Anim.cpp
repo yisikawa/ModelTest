@@ -1,4 +1,3 @@
-#include "Dx.h"
 #include "Model.h"
 
 // DEFINE

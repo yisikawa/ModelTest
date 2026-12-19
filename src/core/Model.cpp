@@ -6,8 +6,6 @@
 #include <string>
 #include <stdio.h>
 #include <cfloat>
-#include "Dx.h"
-#include "Render.h"
 #include "Model.h"
 #include "PathUtil.h"
 
@@ -35,10 +33,6 @@ extern const D3DXMATRIX matrixMirrorY;
 extern const D3DXMATRIX matrixMirrorZ;
 extern int g_mBLCnvTbl[9][10];
 
-// 描画コード（Rendering/ShadowRendering、Task 6 で撤去）が参照するグローバル
-extern bool      g_mDispToon, g_mDispToon2;
-extern bool      g_mDispBackFace;
-
 // Model_Common.cpp で定義されているユーティリティ関数の宣言
 extern int Trim(char *s);
 extern void convert_texture_path(char *path);
@@ -61,13 +55,6 @@ extern int			g_mMotionBAFileNo[];
 extern int			g_mmotionBAnum;
 extern int			g_mMotionTuruFileNo[];
 extern int			g_mmotionTurunum;
-
-// ewhm::Topology を D3D11 のプリミティブトポロジー値へ変換する
-// （TriangleList = 4, TriangleStrip = 5）
-static D3D11_PRIMITIVE_TOPOLOGY ToD3D11Topology( ewhm::Topology topology )
-{
-	return static_cast<D3D11_PRIMITIVE_TOPOLOGY>( topology == ewhm::Topology::TriangleStrip ? 5 : 4 );
-}
 
 //------------------------------------------------------------------------------------------//
 //																							//
@@ -296,7 +283,7 @@ HRESULT CModel::LoadMeshFromFile( char *FileName, unsigned long FVF,int PartsNo 
 				pMesh->SetPartsNo( (short)PartsNo );
 			}
 			pMesh->LoadMesh( pdat+pos, this, FVF, 0 );
-			if( pMesh->m_lpVB1==NULL || pMesh->m_lpVB2==NULL ) {
+			if( pMesh->m_pCPUVertices==nullptr || pMesh->m_pCPUVertices2==nullptr ) {
 				SAFE_DELETE( pMesh );
 			} else {
 				m_Meshs.InsertEnd( pMesh ); m_nMesh++;
@@ -353,7 +340,7 @@ HRESULT CModel::LoadMeshFromFile( char *FileName, unsigned long FVF,int PartsNo 
 				}
 				pMesh->SetFlipFlag( true );
 				pMesh->LoadMesh( pdat+pos, this, FVF, 1 );
-				if( pMesh->m_lpVB1==NULL || pMesh->m_lpVB2==NULL ) {
+				if( pMesh->m_pCPUVertices==nullptr || pMesh->m_pCPUVertices2==nullptr ) {
 					SAFE_DELETE( pMesh );
 				} else {
 					m_Meshs.InsertEnd( pMesh ); m_nMesh++;
@@ -793,229 +780,6 @@ float CModel::MaxMotionTime( void )
 	return MaxTime;
 }
 
-//======================================================================
-//
-//		レンダリング
-//
-//		モデルデータを親子関係を含めてレンダリングします。
-//
-//	output
-//		レンダリングしたポリゴン数
-//
-//======================================================================
-unsigned long CModel::Rendering( void )
-{
-	unsigned long count = 0;
-	auto *pCtx = GetContext();
-
-	// ---- CBPerFrame アップロード ----
-	{
-		D3D11_MAPPED_SUBRESOURCE msr = {};
-		if ( SUCCEEDED( pCtx->Map( GetCBPerFrame(), 0, D3D11_MAP_WRITE_DISCARD, 0, &msr ) ) ) {
-			CBPerFrame *pF    = (CBPerFrame*)msr.pData;
-			pF->matView       = g_mView;
-			pF->matProj       = g_mProjection;
-			pF->lightDir      = XMFLOAT4( g_mLight.Direction.x, g_mLight.Direction.y, g_mLight.Direction.z, 0.f );
-			pF->lightDiffuse  = XMFLOAT4( g_mLight.Diffuse.r,   g_mLight.Diffuse.g,   g_mLight.Diffuse.b,   g_mLight.Diffuse.a );
-			pF->lightAmbient  = XMFLOAT4( g_mLight.Ambient.r,   g_mLight.Ambient.g,   g_mLight.Ambient.b,   g_mLight.Ambient.a );
-			pF->lightSpecular = XMFLOAT4( g_mLight.Specular.r,  g_mLight.Specular.g,  g_mLight.Specular.b,  g_mLight.Specular.a );
-			pF->eyePos        = XMFLOAT4( g_mEye.x,             g_mEye.y,             g_mEye.z,             1.f );
-			pF->matLightView  = *(XMFLOAT4X4*)&g_mViewLight;
-			pF->matLightProj  = *(XMFLOAT4X4*)&g_mProjLight;
-			pCtx->Unmap( GetCBPerFrame(), 0 );
-		}
-	}
-	ID3D11Buffer *pCBF = GetCBPerFrame();
-	pCtx->VSSetConstantBuffers( 0, 1, &pCBF );
-	pCtx->PSSetConstantBuffers( 0, 1, &pCBF );
-
-	// ---- 固定シェーダー設定 ----
-	pCtx->VSSetShader( GetVertexShader(), nullptr, 0 );
-	pCtx->PSSetShader( g_mDispToon ? GetPixelShaderToon() : GetPixelShader(), nullptr, 0 );
-	pCtx->IASetInputLayout( GetInputLayout() );
-	ID3D11SamplerState *pSmp = GetLinearSampler();
-	pCtx->PSSetSamplers( 0, 1, &pSmp );
-	ID3D11ShaderResourceView *pRamp = GetToonRampSRV();
-	pCtx->PSSetShaderResources( 2, 1, &pRamp );
-	ID3D11SamplerState *pClampSmp = GetClampSampler();
-	pCtx->PSSetSamplers( 2, 1, &pClampSmp );
-
-	CMesh *pMesh = (CMesh*)m_Meshs.Top();
-	while ( pMesh != NULL )
-	{
-		int DispCheck = pMesh->GetDispCheck();
-
-		// ---- CBPerObject: ボーン行列をアップロード ----
-		{
-			D3D11_MAPPED_SUBRESOURCE msr = {};
-			if ( SUCCEEDED( pCtx->Map( GetCBPerObject(), 0, D3D11_MAP_WRITE_DISCARD, 0, &msr ) ) ) {
-				CBPerObject *pO = (CBPerObject*)msr.pData;
-				D3DXMatrixIdentity( (D3DXMATRIX*)&pO->matWorld );
-				for ( int i = 0; i < (int)pMesh->m_mBoneNum; i++ ) {
-					int g = pMesh->m_pBoneTbl[i];
-					D3DXMATRIX bmat = m_Bones[g].m_mInvTrans * m_Bones[g].m_mWorld;
-					pO->boneMatrices[i] = *(XMFLOAT4X4*)&bmat;
-				}
-				pCtx->Unmap( GetCBPerObject(), 0 );
-			}
-		}
-		ID3D11Buffer *pCBO = GetCBPerObject();
-		pCtx->VSSetConstantBuffers( 1, 1, &pCBO );
-
-		// ---- カリング方向（ミラーメッシュは反転、両面表示時はCULL_NONE） ----
-		if ( g_mDispBackFace ) {
-			pCtx->RSSetState( pMesh->m_FlipFlag ? GetRasterizerDoubleSidedFlipped() : GetRasterizerDoubleSided() );
-		} else {
-			pCtx->RSSetState( pMesh->m_FlipFlag ? GetRasterizerFlipped() : GetRasterizerNormal() );
-		}
-		// ---- IA バインド (VB1 = bone1, VB2 = bone2) ----
-		UINT strides[2] = { sizeof(CUSTOMVERTEX), sizeof(CUSTOMVERTEX) };
-		UINT offsets[2] = { 0, 0 };
-		ID3D11Buffer* vbs[2] = { pMesh->m_lpVB1, pMesh->m_lpVB2 };
-		pCtx->IASetVertexBuffers( 0, 2, vbs, strides, offsets );
-		pCtx->IASetIndexBuffer( pMesh->m_lpIB, DXGI_FORMAT_R16_UINT, 0 );
-
-		CStream *pStream = (CStream*)pMesh->m_Streams.Top();
-		while ( pStream != NULL ) {
-			int DispLevel = pStream->GetDispLevel();
-			if ( IsPC() && DispLevel != 0 && DispLevel < DispCheck ) {
-				pStream = (CStream*)pStream->Next;
-				continue;
-			}
-			pCtx->IASetPrimitiveTopology( ToD3D11Topology( pStream->m_PrimitiveType ) );
-
-			CMaterial *pMat = pStream->m_pMaterial;
-			ID3D11ShaderResourceView *pSRV = pMat ? pMat->GetTexture() : nullptr;
-			pCtx->PSSetShaderResources( 0, 1, &pSRV );
-
-			UINT indexCount = ( pStream->m_PrimitiveType == ewhm::Topology::TriangleStrip )
-				? pStream->GetFaceCount() + 2
-				: pStream->GetFaceCount() * 3;
-			pCtx->DrawIndexed( indexCount, (UINT)pStream->GetIndexStart(), 0 );
-
-			pStream = (CStream*)pStream->Next;
-		}
-
-		// ---- 輪郭線パス(背面法): 押し出しVS + 前面カリングで背面のみ描画 ----
-		if ( g_mDispToon2 ) {
-			pCtx->VSSetShader( GetVertexShaderOutline(), nullptr, 0 );
-			pCtx->PSSetShader( GetPixelShaderOutline(),  nullptr, 0 );
-			pCtx->RSSetState( pMesh->m_FlipFlag ? GetRasterizerFrontCullFlipped() : GetRasterizerFrontCull() );
-
-			pStream = (CStream*)pMesh->m_Streams.Top();
-			while ( pStream != NULL ) {
-				int DispLevel = pStream->GetDispLevel();
-				if ( IsPC() && DispLevel != 0 && DispLevel < DispCheck ) {
-					pStream = (CStream*)pStream->Next;
-					continue;
-				}
-				pCtx->IASetPrimitiveTopology( ToD3D11Topology( pStream->m_PrimitiveType ) );
-				CMaterial *pMat = pStream->m_pMaterial;
-				ID3D11ShaderResourceView *pSRV = pMat ? pMat->GetTexture() : nullptr;
-				pCtx->PSSetShaderResources( 0, 1, &pSRV );
-				UINT indexCount = ( pStream->m_PrimitiveType == ewhm::Topology::TriangleStrip )
-					? pStream->GetFaceCount() + 2
-					: pStream->GetFaceCount() * 3;
-				pCtx->DrawIndexed( indexCount, (UINT)pStream->GetIndexStart(), 0 );
-				pStream = (CStream*)pStream->Next;
-			}
-			// 通常シェーダーへ復帰(RSは次メッシュ先頭で再設定される)
-			pCtx->VSSetShader( GetVertexShader(), nullptr, 0 );
-			pCtx->PSSetShader( g_mDispToon ? GetPixelShaderToon() : GetPixelShader(), nullptr, 0 );
-		}
-		count += pMesh->m_NumFaces;
-		pMesh = (CMesh*)pMesh->Next;
-	}
-	return count;
-}
-
-//======================================================================
-//
-//		シャドウパス レンダリング
-//
-//		シャドウVSのみでスキニング済み深度をシャドウマップに書き込む
-//======================================================================
-void CModel::ShadowRendering( void )
-{
-	auto *pCtx = GetContext();
-
-	// ---- CBPerFrame アップロード（shadow_vs.hlsl がmatLightView/Projを参照） ----
-	{
-		D3D11_MAPPED_SUBRESOURCE msr = {};
-		if ( SUCCEEDED( pCtx->Map( GetCBPerFrame(), 0, D3D11_MAP_WRITE_DISCARD, 0, &msr ) ) ) {
-			CBPerFrame *pF    = (CBPerFrame*)msr.pData;
-			pF->matView       = g_mView;
-			pF->matProj       = g_mProjection;
-			pF->lightDir      = XMFLOAT4( g_mLight.Direction.x, g_mLight.Direction.y, g_mLight.Direction.z, 0.f );
-			pF->lightDiffuse  = XMFLOAT4( g_mLight.Diffuse.r,   g_mLight.Diffuse.g,   g_mLight.Diffuse.b,   g_mLight.Diffuse.a );
-			pF->lightAmbient  = XMFLOAT4( g_mLight.Ambient.r,   g_mLight.Ambient.g,   g_mLight.Ambient.b,   g_mLight.Ambient.a );
-			pF->lightSpecular = XMFLOAT4( g_mLight.Specular.r,  g_mLight.Specular.g,  g_mLight.Specular.b,  g_mLight.Specular.a );
-			pF->eyePos        = XMFLOAT4( g_mEye.x,             g_mEye.y,             g_mEye.z,             1.f );
-			pF->matLightView  = *(XMFLOAT4X4*)&g_mViewLight;
-			pF->matLightProj  = *(XMFLOAT4X4*)&g_mProjLight;
-			pCtx->Unmap( GetCBPerFrame(), 0 );
-		}
-	}
-	ID3D11Buffer *pCBF = GetCBPerFrame();
-	pCtx->VSSetConstantBuffers( 0, 1, &pCBF );
-
-	pCtx->VSSetShader( GetShadowVS(), nullptr, 0 );
-	pCtx->PSSetShader( nullptr, nullptr, 0 );
-	pCtx->IASetInputLayout( GetInputLayout() );
-
-	CMesh *pMesh = (CMesh*)m_Meshs.Top();
-	while ( pMesh != NULL )
-	{
-		// ---- CBPerObject: ボーン行列をアップロード ----
-		{
-			D3D11_MAPPED_SUBRESOURCE msr = {};
-			if ( SUCCEEDED( pCtx->Map( GetCBPerObject(), 0, D3D11_MAP_WRITE_DISCARD, 0, &msr ) ) ) {
-				CBPerObject *pO = (CBPerObject*)msr.pData;
-				D3DXMatrixIdentity( (D3DXMATRIX*)&pO->matWorld );
-				for ( int i = 0; i < (int)pMesh->m_mBoneNum; i++ ) {
-					int g = pMesh->m_pBoneTbl[i];
-					D3DXMATRIX bmat = m_Bones[g].m_mInvTrans * m_Bones[g].m_mWorld;
-					pO->boneMatrices[i] = *(XMFLOAT4X4*)&bmat;
-				}
-				pCtx->Unmap( GetCBPerObject(), 0 );
-			}
-		}
-		ID3D11Buffer *pCBO = GetCBPerObject();
-		pCtx->VSSetConstantBuffers( 1, 1, &pCBO );
-
-		// ---- カリング方向（ミラーメッシュは反転、両面表示時はCULL_NONE） ----
-		if ( g_mDispBackFace ) {
-			pCtx->RSSetState( pMesh->m_FlipFlag ? GetRasterizerDoubleSidedFlipped() : GetRasterizerDoubleSided() );
-		} else {
-			pCtx->RSSetState( pMesh->m_FlipFlag ? GetRasterizerFlipped() : GetRasterizerNormal() );
-		}
-
-		UINT strides[2] = { sizeof(CUSTOMVERTEX), sizeof(CUSTOMVERTEX) };
-		UINT offsets[2] = { 0, 0 };
-		ID3D11Buffer* vbs[2] = { pMesh->m_lpVB1, pMesh->m_lpVB2 };
-		pCtx->IASetVertexBuffers( 0, 2, vbs, strides, offsets );
-		pCtx->IASetIndexBuffer( pMesh->m_lpIB, DXGI_FORMAT_R16_UINT, 0 );
-
-		CStream *pStream = (CStream*)pMesh->m_Streams.Top();
-		while ( pStream != NULL ) {
-			int DispLevel = pStream->GetDispLevel();
-			if ( IsPC() && DispLevel != 0 && DispLevel < pMesh->GetDispCheck() ) {
-				pStream = (CStream*)pStream->Next;
-				continue;
-			}
-			pCtx->IASetPrimitiveTopology( ToD3D11Topology( pStream->m_PrimitiveType ) );
-			UINT indexCount = ( pStream->m_PrimitiveType == ewhm::Topology::TriangleStrip )
-				? pStream->GetFaceCount() + 2
-				: pStream->GetFaceCount() * 3;
-			pCtx->DrawIndexed( indexCount, (UINT)pStream->GetIndexStart(), 0 );
-			pStream = (CStream*)pStream->Next;
-		}
-		pMesh = (CMesh*)pMesh->Next;
-	}
-}
-
-
-
 bool CModel::ConvertMesh(void) {
 
 	CMesh *pMesh = (CMesh*)m_Meshs.Top();
@@ -1060,18 +824,6 @@ bool CModel::ConvertMesh(void) {
 		}
 		// 法線スムージング（同一位置の重複頂点をクリース角内で平均化）
 		pMesh->SmoothNormals();
-		// 変換結果を VB1 / VB2 にアップロード
-		{
-			D3D11_MAPPED_SUBRESOURCE msr = {};
-			if ( SUCCEEDED( GetContext()->Map( pMesh->m_lpVB1, 0, D3D11_MAP_WRITE_DISCARD, 0, &msr ) ) ) {
-				memcpy( msr.pData, pMesh->m_pCPUVertices, pMesh->m_VBSize );
-				GetContext()->Unmap( pMesh->m_lpVB1, 0 );
-			}
-			if ( SUCCEEDED( GetContext()->Map( pMesh->m_lpVB2, 0, D3D11_MAP_WRITE_DISCARD, 0, &msr ) ) ) {
-				memcpy( msr.pData, pMesh->m_pCPUVertices2, pMesh->m_VBSize );
-				GetContext()->Unmap( pMesh->m_lpVB2, 0 );
-			}
-		}
 		pMesh = (CMesh*)pMesh->Next;
 	}
 	return true;

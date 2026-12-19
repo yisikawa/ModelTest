@@ -1,9 +1,7 @@
-#include "Dx.h"
 #include "Model.h"
 #include <cmath>
 
 // DEFINE
-#define SAFE_RELEASE(p)		if ( (p) != NULL ) { (p)->Release(); (p) = NULL; }
 #define SAFE_DELETES(p)		if ( (p) != NULL ) { delete [] (p); (p) = NULL; }
 #define SAFE_DELETE(p)		if ( (p) != NULL ) { delete (p); (p) = NULL; }
 
@@ -90,7 +88,6 @@ unsigned long CStream::GetFaceCount( void )
 //======================================================================
 CMaterial::CMaterial()
 {
-	m_pTexture		= NULL;
 	m_IndexStart	= 0;
 	m_FaceCount		= 0;
 	memset( &m_Material, 0x00, sizeof(m_Material) );
@@ -104,7 +101,6 @@ CMaterial::CMaterial()
 //======================================================================
 CMaterial::~CMaterial()
 {
-	SAFE_RELEASE( m_pTexture );
 }
 
 //======================================================================
@@ -114,16 +110,6 @@ void CMaterial::SetData( unsigned long index_start, unsigned long face_count )
 {
 	m_IndexStart	= index_start;
 	m_FaceCount		= face_count;
-}
-
-//======================================================================
-//		テクスチャ設定
-//======================================================================
-void CMaterial::SetTexture( ID3D11ShaderResourceView *pSRV )
-{
-	SAFE_RELEASE( m_pTexture );
-	m_pTexture = pSRV;
-	if ( m_pTexture != NULL ) m_pTexture->AddRef();
 }
 
 //======================================================================
@@ -140,14 +126,6 @@ unsigned long CMaterial::GetIndexStart( void )
 unsigned long CMaterial::GetFaceCount( void )
 {
 	return m_FaceCount;
-}
-
-//======================================================================
-//		テクスチャ取得
-//======================================================================
-ID3D11ShaderResourceView *CMaterial::GetTexture( void )
-{
-	return m_pTexture;
 }
 
 //======================================================================
@@ -185,9 +163,6 @@ CMesh::CMesh()
 	m_PartsNo				= 0;
 	m_DispLevel				= 0;
 	m_FlipFlag				= false;
-	m_lpIB					= NULL;
-	m_lpVB1					= NULL;
-	m_lpVB2					= NULL;
 	m_DispCheck				= 0;
 	m_NumIndex = m_NumVertices = m_NumFaces = m_VBSize = m_IBSize = m_FVF = 0;
 	m_Stnum					= 0;
@@ -200,9 +175,6 @@ CMesh::CMesh()
 //======================================================================
 CMesh::~CMesh()
 {
-	SAFE_RELEASE( m_lpIB );
-	SAFE_RELEASE( m_lpVB1 );
-	SAFE_RELEASE( m_lpVB2 );
 	SAFE_DELETES( m_pCPUVertices );
 	SAFE_DELETES( m_pCPUVertices2 );
 	SAFE_DELETES( m_pCPUIndices );
@@ -841,7 +813,7 @@ HRESULT CMesh::LoadMesh
 	m_NumVertices = NumVertices;
 	m_NumFaces = NumFaces;
 	m_NumIndex = NumIndex;
-	m_FVF    = 0; // DX11 では未使用（Input Layout で代替）
+	m_FVF    = 0; // 未使用
 	m_VBSize = (UINT)(sizeof(CUSTOMVERTEX) * NumVertices);
 	m_IBSize = (UINT)(NumIndex * sizeof(WORD));
 
@@ -853,13 +825,6 @@ HRESULT CMesh::LoadMesh
 	m_pCPUVertices2 = new CUSTOMVERTEX[NumVertices]();
 	m_pCPUIndices   = new WORD[NumIndex]();
 
-	// GPU バッファ生成（DYNAMIC: DynamicTransform でフレーム毎に上書き）
-	hr = CreateIB( &m_lpIB,  m_IBSize,  true );
-	if FAILED( hr ) return hr;
-	hr = CreateVB( &m_lpVB1, m_VBSize,  true );
-	if FAILED( hr ) return hr;
-	hr = CreateVB( &m_lpVB2, m_VBSize,  true );
-	if FAILED( hr ) return hr;
 	//=======================================================
 	//  ボーンテーブルの作成
 	//========================================================
@@ -869,7 +834,7 @@ HRESULT CMesh::LoadMesh
 	//==============================================================
 	// Mesh Data inport
 	//  Vertex Inport
-	// VB1: Conv1* data → m_pCPUVertices → GPU
+	// VB1: Conv1* data → m_pCPUVertices
 	{
 		CUSTOMVERTEX* pV = m_pCPUVertices;
 		if( pcp->Type&0x7f ) {	// クロス
@@ -889,13 +854,8 @@ HRESULT CMesh::LoadMesh
 				}
 			}
 		}
-		D3D11_MAPPED_SUBRESOURCE mapped = {};
-		if( FAILED( GetContext()->Map( m_lpVB1, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped ) ) )
-			return E_FAIL;
-		memcpy( mapped.pData, m_pCPUVertices, m_VBSize );
-		GetContext()->Unmap( m_lpVB1, 0 );
 	}
-	// VB2: Conv2* data → m_pCPUVertices2 → GPU
+	// VB2: Conv2* data → m_pCPUVertices2
 	{
 		CUSTOMVERTEX* pV = m_pCPUVertices2;
 		if( pcp->Type&0x7f ) {	// クロス
@@ -915,11 +875,6 @@ HRESULT CMesh::LoadMesh
 				}
 			}
 		}
-		D3D11_MAPPED_SUBRESOURCE mapped = {};
-		if( FAILED( GetContext()->Map( m_lpVB2, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped ) ) )
-			return E_FAIL;
-		memcpy( mapped.pData, m_pCPUVertices2, m_VBSize );
-		GetContext()->Unmap( m_lpVB2, 0 );
 	}
 	SAFE_DELETES( pUVidx );
 	SAFE_DELETES( pUTemp );
@@ -1012,13 +967,6 @@ HRESULT CMesh::LoadMesh
 		}
         break;
 	} 
-	{
-		D3D11_MAPPED_SUBRESOURCE mapped = {};
-		if( FAILED( hr = GetContext()->Map( m_lpIB, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped ) ) )
-			return hr;
-		memcpy( mapped.pData, m_pCPUIndices, m_IBSize );
-		GetContext()->Unmap( m_lpIB, 0 );
-	}
 	return hr;
 }
 

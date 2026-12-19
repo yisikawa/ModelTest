@@ -6,7 +6,6 @@
 #include <stdlib.h>
 #include <math.h>
 #include "WinMain.h"
-#include "Dx.h"
 #include "Model.h"
 #include "InternalAccess.h"
 #include "resource.h"
@@ -47,9 +46,9 @@ bool	g_mDispBackFace = false;	// ポリゴン両面表示（true: CULL_NONE＋�
 //								hum m   hum f   el m    el f    tar m   tar f   M       G
 int		g_mShlBoneTbl[8][2]={ {64,78},{60,45},{ 0, 0},{ 0, 0},{ 0, 0},{ 0, 0},{ 0, 0},{ 0, 0}};
 int		g_mDispBoneNo=1,g_mShlBoneNoR=g_mShlBoneTbl[0][0],g_mShlBoneNoL=g_mShlBoneTbl[0][1];
-extern	CPC		*pPC;
-extern	CNPC	*pNPC;
-extern  bool			g_mPCFlag;
+CPC		*pPC = nullptr;
+CNPC	*pNPC = nullptr;
+bool		g_mPCFlag = true;
 		int				g_mPCMotion = 0;	// 0:default 1:attack 2:emotion 3:WS
 		ewhm::EngineConfig	g_engineConfig;	// モデルデータ層のパス設定
 		long			g_mScreenWidth	= 1280;
@@ -444,7 +443,6 @@ static void ShutdownApp()
 		delete g_appRenderer;
 		g_appRenderer = nullptr;
 	}
-	ReleaseD3D();
 }
 
 //======================================================================
@@ -540,15 +538,6 @@ int __stdcall WinMain( HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show )
 		return false;
 	}
 	InitAppRendererState();
-
-	// 旧 Core の CPU ロード処理がテクスチャ/バッファ生成に GetDevice()/GetContext() を
-	// 参照するため、Task 6 で Core の GPU 依存を除去するまでデバイスを用意する。
-	if ( !InitCoreD3D() ) {
-		MessageBox( NULL, "Direct3D デバイスの初期化に失敗しました。", "Error", MB_OK | MB_ICONERROR );
-		ShutdownApp();
-		timeEndPeriod( 1 );
-		return false;
-	}
 
 	//============================================================
 	// モデルデータ初期化（公開 API）

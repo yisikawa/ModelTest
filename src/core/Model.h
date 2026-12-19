@@ -1,4 +1,4 @@
-﻿
+
 #pragma once
 
 //======================================================================
@@ -110,7 +110,6 @@ typedef struct
 
 #pragma pack(pop)
 
-// FVF_BLENDVERTEX は DX11 では Input Layout で表現 (Dx.cpp InitShaders 参照)
 
 typedef struct
 {
@@ -263,14 +262,11 @@ protected:
 
 public:
 	char				m_Name[18];
-	ID3D11ShaderResourceView *m_pTexture;
 	CMaterial();
 	virtual ~CMaterial();
 	virtual void SetName( char *pName ) { strcpy(m_Name,pName); }
 	virtual char* GetName(void) { return m_Name; }
 	virtual void SetData( unsigned long index_start, unsigned long face_count );
-	virtual void SetTexture( ID3D11ShaderResourceView *pSRV );
-	virtual ID3D11ShaderResourceView *GetTexture( void );
 	virtual void SetTextureData( const CPUTextureData& data );
 	virtual const CPUTextureData& GetTextureData( void ) const;
 	virtual unsigned long GetIndexStart( void );
@@ -300,8 +296,6 @@ protected:
 
 public:
 	unsigned long			m_NumVertices,m_NumFaces,m_NumIndex,m_VBSize,m_IBSize,m_FVF;
-	ID3D11Buffer			*m_lpVB1, *m_lpVB2;
-	ID3D11Buffer			*m_lpIB;
 	CUSTOMVERTEX			*m_pCPUVertices;   // CPU側コピー VB1 (Conv1データ、ファイル出力用)
 	CUSTOMVERTEX			*m_pCPUVertices2;  // CPU側コピー VB2 (Conv2データ、ボーン2用)
 	WORD					*m_pCPUIndices;
@@ -462,9 +456,7 @@ typedef class CData : public CListBase
 {
 protected:
 	float						m_Time;
-	ID3D11InputLayout			*m_pInputLayout;
 	unsigned long				m_VertexSize;
-	ID3D11VertexShader			*m_pVertexShader;
 
 	D3DXMATRIX					m_mRootTransform;
 
@@ -594,8 +586,6 @@ public:
 	virtual void	BindPoseTransform(void);
 	virtual void	DynamicTransform(void);
 	virtual bool	GetBoneWorldAABB( D3DXVECTOR3 &vMin, D3DXVECTOR3 &vMax );
-	virtual unsigned long Rendering(void);
-	virtual void	ShadowRendering(void);
 	virtual void	RotateZero( D3DXMATRIX *mat );
 	virtual bool	saveMQO(char *FPath, char *FName);
 	virtual int		totalVertex(void);

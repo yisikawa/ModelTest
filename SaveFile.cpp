@@ -1,6 +1,4 @@
 #define _CRT_SECURE_NO_WARNINGS
-#include "Dx.h"
-#include "Render.h"
 #include "Model.h"
 
 #include <iostream>

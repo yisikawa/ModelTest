@@ -5,8 +5,6 @@
 #include <iostream>
 #include <string>
 #include <stdio.h>
-#include "Dx.h"
-#include "Render.h"
 #include "Model.h"
 #include "PathUtil.h"
 //Function
@@ -422,9 +420,7 @@ long CList::Size( void )
 CData::CData()
 {
 	m_Time					= 0;
-	m_pInputLayout			= NULL;
 	m_VertexSize			= 0;
-	m_pVertexShader			= NULL;
 	m_Materials.Init();
 
 	D3DXMatrixIdentity( &m_mRootTransform );
@@ -530,36 +526,6 @@ HRESULT CData::LoadTextureFromFile( char *FileName  )
 						pp[(yy-jy-1)*xx+jx] = pal[idx[jy*xx+jx]];
 			}
 			pMaterial->SetTextureData( cpuTex );
-
-			D3D11_TEXTURE2D_DESC texDesc = {};
-			texDesc.Width            = xx;
-			texDesc.Height           = yy;
-			texDesc.MipLevels        = 1;
-			texDesc.ArraySize        = 1;
-			texDesc.SampleDesc.Count = 1;
-			texDesc.Usage            = D3D11_USAGE_DEFAULT;
-			texDesc.BindFlags        = D3D11_BIND_SHADER_RESOURCE;
-
-			const CPUTextureData& stored = pMaterial->GetTextureData();
-			if( stored.format == CPUTextureFormat::BC2 )      texDesc.Format = DXGI_FORMAT_BC2_UNORM;
-			else if( stored.format == CPUTextureFormat::BC1 ) texDesc.Format = DXGI_FORMAT_BC1_UNORM;
-			else                                              texDesc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
-
-			D3D11_SUBRESOURCE_DATA initData = {};
-			initData.pSysMem     = stored.pixels.data();
-			initData.SysMemPitch = stored.pitch;
-
-			ID3D11Texture2D *pTex2D = nullptr;
-			hr = GetDevice()->CreateTexture2D( &texDesc, &initData, &pTex2D );
-			if( FAILED(hr) ) break;
-
-			ID3D11ShaderResourceView *pSRV = nullptr;
-			hr = GetDevice()->CreateShaderResourceView( pTex2D, nullptr, &pSRV );
-			pTex2D->Release();
-			if( FAILED(hr) ) break;
-
-			pMaterial->SetTexture( pSRV );
-			pSRV->Release();
 			break;
 		}
 		pos+=next;

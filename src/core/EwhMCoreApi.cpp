@@ -2,7 +2,6 @@
 // 内部クラス（CModel / CPC / CNPC / CMesh など）とインスタンス状態を橋渡しする。
 #define _CRT_SECURE_NO_WARNINGS
 #include <windows.h>
-#include "Dx.h"
 #include "Model.h"
 #include "InternalAccess.h"
 
