@@ -2,9 +2,8 @@
 
 EwhM（ModelTest）のモデルデータ・アニメーション・シナリオ・エクスポート機能を、別の C++ アプリケーションから利用するためのガイドです。
 
-> **注意（現時点の状態）**
-> このドキュメントは設計書 [2026-12-18-ewhm-library-redesign-design.md](superpowers/specs/2026-12-18-ewhm-library-redesign-design.md) の公開 API に基づく**予定仕様**です。
-> 2026-12-18 時点では移行フェーズ1（下準備）のみ完了しており、ライブラリ本体（`EwhM_Core` / `EwhM_Scenario` / `EwhM_Export`）と `include/ewhm/` はまだ存在しません。ヘッダ名・ファイル配置はフェーズ2以降で確定します。
+> **状態（2026-12-19）**
+> このドキュメントは移行フェーズ1〜5完了後の最終実装（`EwhM_Core` / `EwhM_Scenario` / `EwhM_Export` / `include/ewhm/` / ModelTest / ScenarioSample）に合わせた内容です。
 
 ## 目次
 
@@ -16,7 +15,7 @@ EwhM（ModelTest）のモデルデータ・アニメーション・シナリオ�
 6. [シナリオ](#シナリオ)
 7. [エクスポート](#エクスポート)
 8. [制約・注意点](#制約注意点)
-9. [現時点の実装状況](#現時点の実装状況)
+9. [実装状況](#実装状況)
 
 ---
 
@@ -32,13 +31,29 @@ EwhM（ModelTest）のモデルデータ・アニメーション・シナリオ�
 - 公開ヘッダは `include/ewhm/` に集約されます。内部クラス（`CModel` など）は公開されず、描画用データは読み取り専用のビュー構造体で提供されます。
 - **ライブラリは描画 API に依存しません。** 描画に必要なデータ（頂点・インデックス・スキン行列・テクスチャ画素・サブセット情報）を提供し、描画そのものはホストアプリの責務です。
 - FBX SDK / DirectXTex は `EwhM_Export` に閉じ込められているため、エクスポートを使わないホストはリンク不要です。
-- 使用するには `include/ewhm/` をインクルードパスに追加し、必要な静的 lib をリンクします（ビルド設定はフェーズ2で整備）。
+- 使用するには `include/ewhm/` をインクルードパスに追加し、必要な静的 lib をリンクします。
 - 言語標準は C++17 です。
+
+### ディレクトリ構成
+
+```
+include/ewhm/       公開ヘッダ（ewhm.h、Scenario.h、DxMath.h）
+src/core/           モデルデータ・ローダ・パス解決・アニメーション評価・描画用データ（EwhM_Core）
+src/scenario/       シナリオデータ・JSON・ランナー（EwhM_Scenario）
+src/export/         FBX/MQO/X エクスポート・テクスチャ PNG（EwhM_Export）
+src/app/            ModelTest の UI（WinMain.cpp、resource.*、app.manifest、icon1.ico）
+src/app/render/     DX11 レンダラ（参照実装）・4面図（AppRenderer）
+src/app/shaders/    HLSL・toon_ramp.bmp
+samples/ScenarioSample/  検証用の最小ホストアプリ（AppRenderer を取り込む）
+samples/scenario.json    サンプルシナリオ
+```
+
+- シェーダーと `toon_ramp.bmp` は `src/app/shaders/` にあります。`AppRenderer` はカレントディレクトリ、カレントディレクトリ配下の `src/app/shaders/`、実行ファイルディレクトリ、実行ファイルから 1〜4 階層上の `src/app/shaders/` の順で探索します。ModelTest / ScenarioSample はリポジトリルートをカレントディレクトリにして起動する想定です（`.ini` と `List/` もリポジトリルートから読みます）。
 
 ## 初期化（EngineConfig）
 
 ```cpp
-#include <ewhm/EngineConfig.h>   // ヘッダ名はフェーズ2で確定
+#include <ewhm/ewhm.h>
 
 ewhm::EngineConfig cfg;
 
@@ -92,14 +107,15 @@ ewhm::Result r = ewhm::ExportFbx( *asset, "out\\model.fbx", opt );
 
 ```cpp
 ewhm::PcLoadout loadout;
-loadout.type = 0;                 // 種族番号 0-7（ヒュム♂, ヒュム♀, エル♂, エル♀, タル♂, タル♀, ミスラ, ガルカ）
-loadout.race = ParseDno("1-12-34");   // ParseDno は bool ParseDno(std::string_view, Dno*)
-loadout.face = ParseDno("1-12-35");
-loadout.body = ParseDno("1-12-37");
+loadout.type = 0;                 // 種族番号 0-7（ヒューム♂, ヒューム♀, エル♂, エル♀, タル♂, タル♀, ミスラ, ガルカ）
+ewhm::Dno dno = 0;
+ewhm::ParseDno( "1-12-34", &dno );  // bool ParseDno(std::string_view, Dno*)
+loadout.race = dno;
+loadout.face = dno;               // 実際は各部位の Dno を ParseDno で変換して設定する
 // hands / legs / feet / weaponR / weaponL / weaponRanged も同様。0 は未装備
 
 ewhm::NpcDef npc;
-npc.body = ParseDno("1-20-5");
+ewhm::ParseDno( "1-20-5", &npc.body );
 
 auto pc  = ewhm::ModelAsset::LoadPC ( cfg, loadout, &result );
 auto npcAsset = ewhm::ModelAsset::LoadNPC( cfg, npc, &result );
@@ -112,7 +128,7 @@ auto npcAsset = ewhm::ModelAsset::LoadNPC( cfg, npc, &result );
 `ModelAsset` は読み込み済みのモデルデータ（ボーン・メッシュ・マテリアル・テクスチャ・モーション）を保持します。複数の `ModelInstance` で共有できます。
 
 ```cpp
-#include <ewhm/Scene.h>
+#include <ewhm/ewhm.h>
 
 ewhm::Scene scene;
 
@@ -128,8 +144,9 @@ player.animation().Play( "idl", { ewhm::MotionSet::Default, true, 1.0f } );
 ```
 
 - `ModelInstance::transform` はそのまま変更できます（`GetWorldMatrix()` が transform からワールド行列を算出）。
+- `ModelAsset::GetBoneParent( boneIndex )` で親ボーン番号を取得できます（範囲外は `-1`）。`GetBoneCount()` と併用します。
 - 装備変更などでアセットを差し替える場合は `Scene::ReplaceAsset` を使います。再生中のモーション名・時刻・ループ・速度・transform・表示状態を引き継ぎます（新しいアセットに同名モーションが無い場合は停止）。
-- サンプル用の `samples/` は `src/app/render/` の参照レンダラを取り込んで使います（フェーズ4で追加）。
+- 検証用の最小ホスト `samples/ScenarioSample` が `src/app/render/` の参照レンダラを取り込み、`samples/scenario.json` を再生します。
 
 ### フレーム更新
 
@@ -326,7 +343,7 @@ void Frame2( double dt )
 - `LoadFile` は自身が以前に生成したインスタンスを破棄し、`actors` に従って `Scene` にインスタンスを生成・初期配置します（ホストが独自に追加したインスタンスには触れません）。
 - actor → `ModelAsset` の解決は既定で `ModelAsset::LoadPC` / `LoadNPC`（`EngineConfig` 使用）です。`ScenarioRunner` の `AssetResolver` で差し替え可能です。
 - `Update(dt)` はシナリオ時刻の前進・cue の適用・`Scene::Update(dt)` の呼び出し（再生の前進とボーン行列の更新）までを一括で行います。ホストは `runner.Update(dt)` の後に自分の描画処理で `Scene` を描きます。シナリオを使わない場合のみ、ホストが `scene.Update(dt)` を直接呼びます（併用しない）。
-- `SetSpeed` はシナリオ時刻の進み方を変え、モーションの再生にも同じ倍率がかかります。`Pause` 中は `Update(dt)` を呼んでもシナリオ時刻・モーション時刻とも進めない（`Play` で再開）。
+- `SetSpeed` はシナリオ時刻の進み方だけを変え、モーションの再生速度は各 `play` cue の `speed` によります。`Pause` 中は `Update(dt)` を呼んでもシナリオ時刻・モーション時刻とも進めない（`Play` で再開）。
 - `Seek(t)` は先頭からキューを再適用して決定的に状態を復元し、ボーン行列の再評価まで行います。`moveTo` / `rotateTo` は時刻から補間値を解析的に算出し、`play` のモーション時刻は `(t - cue.time) × cue.speed`（loop 時はデュレーションで剰余、非 loop 時は末尾でクランプ）です。`stop` 後は停止時点のモーション時刻を保持します。
 - `event` は再生の前進時にのみ発火し、`Seek` では発火しません。
 - `Reset()` は状態を初期化します。シナリオをプログラムから編集する場合は、`GetScenario()` で actors/cues を変更した後に `Reset` → `Seek` で再適用します。
@@ -367,11 +384,14 @@ ewhm::Result r3 = ewhm::ExportX( *asset, "out\\model.x", ewhm::MotionSet::Defaul
 - **シナリオ専用 GUI エディタはない**: JSON の手編集＋`Reload` で代替します。
 - **第三者の配布**: 現行 `LICENSE` は商用利用・再配布を禁止しています。第三者へ配布する場合は見直しが必要です。
 
-## 現時点の実装状況
+## 実装状況
 
-2026-12-18 時点で完了しているのは移行フェーズ1（下準備）です。
+2026-12-19 時点で移行フェーズ1〜5が完了しています。
 
-- 完了（フェーズ1）: C++17 化、DirectX SDK (June 2010) / `d3dx11` 依存の除去、`CMotionElement` の static 行列除去、`GetScreenPosition` 削除、UI 非依存のパス解決（`ModelConfig` / `GetFileNameFromDno` / `convert_path` 修正）、`g_mPCMotion` の引数化、`CMaterial` の CPU テクスチャ保持と GPU 読み戻しの廃止、FBX 出力の `ModelFbxExporter` 分離と `Model.h` からの `<fbxsdk.h>` 除去。
-- 未着手（フェーズ2〜5）: `EwhM_Core` / `EwhM_Scenario` / `EwhM_Export` プロジェクトの新設、`include/ewhm/` 公開 API と `AppRenderer` の実装、`samples/` 検証ホスト、ModelTest アプリの新 API への載せ替え。
+- `EwhM_Core`: モデル・モーション読込、公開 API（`EngineConfig` / `ModelAsset` / `ModelInstance` / `AnimationPlayer` / `Scene`）、描画用データビュー、`ParseDno` / `FormatDno`、`ModelAsset::GetBoneParent`。
+- `EwhM_Scenario`: 最小 JSON 入出力、`Scenario`、`ScenarioRunner`。
+- `EwhM_Export`: `ExportFbx` / `ExportMqo` / `ExportX` とテクスチャ PNG（GPU 非依存）。
+- `ModelTest`: UI と `AppRenderer`（`src/app/`、`src/app/render/`、`src/app/shaders/`）。旧モデル内部アクセスとグローバル状態は除去済み。
+- `samples/ScenarioSample` と `samples/scenario.json` で複数モデルの同時表示とシナリオ再生を検証できます。
 
-詳細な設計は [設計書](superpowers/specs/2026-12-18-ewhm-library-redesign-design.md)、フェーズ1の実装手順は [実装計画](superpowers/plans/2026-12-18-ewhm-phase1-prep.md) を参照してください。
+詳細な設計は [設計書](superpowers/specs/2026-12-18-ewhm-library-redesign-design.md) を参照してください。
