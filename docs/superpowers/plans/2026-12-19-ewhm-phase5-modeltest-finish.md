@@ -795,11 +795,11 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
 // - Pause 中の Update では時刻・モーションとも進めない。SetSpeed はシナリオとモーションの双方に掛かる。
 ```
 
-を実際の挙動（`m_speed` はシナリオ時刻のみ、モーション速度は各 `play` cue の `speed`）に合わせて変更する:
+を実際の挙動（`m_speed` はシナリオ時刻に掛かり、シナリオ時刻に紐づくモーション再生も同じ倍率で進む。モーション自体の基準速度は各 `play` cue の `speed`）に合わせて変更する:
 
 ```cpp
-// - Pause 中の Update では時刻・モーションとも進めない。SetSpeed はシナリオ時刻の進み方だけを変える
-//   （モーションの再生速度は各 play cue の speed）。
+// - Pause 中の Update では時刻・モーションとも進めない。SetSpeed はシナリオ時刻の進み方を変え、
+//   シナリオ時刻に紐づくモーション再生も同じ倍率で進む（モーション自体の基準速度は各 play cue の speed）。
 ```
 
 - [ ] **Step 2: `docs/ewhm-library-usage.md` の古い記述を修正する**
@@ -862,7 +862,7 @@ loadout.face = dno;               // 実際は各部位の Dno を ParseDno で�
 8. `SetSpeed` の記述（329 行）を修正する:
 
 ```markdown
-- `SetSpeed` はシナリオ時刻の進み方だけを変え、モーションの再生速度は各 `play` cue の `speed` によります。`Pause` 中は `Update(dt)` を呼んでもシナリオ時刻・モーション時刻とも進めない（`Play` で再開）。
+- `SetSpeed` はシナリオ時刻の進み方を変え、シナリオ時刻に紐づくモーション再生も同じ倍率で進みます（モーション自体の基準速度は各 `play` cue の `speed`）。`Pause` 中は `Update(dt)` を呼んでもシナリオ時刻・モーション時刻とも進めない（`Play` で再開）。
 ```
 
 9. 最後の「現時点の実装状況」セクションを最終状態に差し替える:

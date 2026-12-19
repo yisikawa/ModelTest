@@ -227,8 +227,8 @@ public:
 // - LoadFile / Reload / Reset は再生停止・時刻 0 に戻し、cue 未適用の初期状態にする。
 // - Seek は先頭から cue を再適用して決定的に状態を復元する（イベントは発火しない）。
 // - Update はシナリオ時刻の前進・cue の適用・Scene::Update までを行う。
-// - Pause 中の Update では時刻・モーションとも進めない。SetSpeed はシナリオ時刻の進み方だけを変える
-//   （モーションの再生速度は各 play cue の speed）。
+// - Pause 中の Update では時刻・モーションとも進めない。SetSpeed はシナリオ時刻の進み方を変え、
+//   シナリオ時刻に紐づくモーション再生も同じ倍率で進む（モーション自体の基準速度は各 play cue の speed）。
 // - Event コールバックの actor は、cue に actor が無い場合（event action では省略可）空文字列になり得る。
 // - AssetResolver が nullptr の場合は ModelAsset::LoadPC / LoadNPC を EngineConfig で呼ぶ。
 // - cue は time の昇順（同時刻はファイル順）で評価する。

@@ -111,7 +111,8 @@ loadout.type = 0;                 // 種族番号 0-7（ヒューム♂, ヒュ�
 ewhm::Dno dno = 0;
 ewhm::ParseDno( "1-12-34", &dno );  // bool ParseDno(std::string_view, Dno*)
 loadout.race = dno;
-loadout.face = dno;               // 実際は各部位の Dno を ParseDno で変換して設定する
+ewhm::ParseDno( "1-12-35", &dno );
+loadout.face = dno;
 // hands / legs / feet / weaponR / weaponL / weaponRanged も同様。0 は未装備
 
 ewhm::NpcDef npc;
@@ -343,7 +344,7 @@ void Frame2( double dt )
 - `LoadFile` は自身が以前に生成したインスタンスを破棄し、`actors` に従って `Scene` にインスタンスを生成・初期配置します（ホストが独自に追加したインスタンスには触れません）。
 - actor → `ModelAsset` の解決は既定で `ModelAsset::LoadPC` / `LoadNPC`（`EngineConfig` 使用）です。`ScenarioRunner` の `AssetResolver` で差し替え可能です。
 - `Update(dt)` はシナリオ時刻の前進・cue の適用・`Scene::Update(dt)` の呼び出し（再生の前進とボーン行列の更新）までを一括で行います。ホストは `runner.Update(dt)` の後に自分の描画処理で `Scene` を描きます。シナリオを使わない場合のみ、ホストが `scene.Update(dt)` を直接呼びます（併用しない）。
-- `SetSpeed` はシナリオ時刻の進み方だけを変え、モーションの再生速度は各 `play` cue の `speed` によります。`Pause` 中は `Update(dt)` を呼んでもシナリオ時刻・モーション時刻とも進めない（`Play` で再開）。
+- `SetSpeed` はシナリオ時刻の進み方を変え、シナリオ時刻に紐づくモーション再生も同じ倍率で進みます（モーション自体の基準速度は各 `play` cue の `speed`）。`Pause` 中は `Update(dt)` を呼んでもシナリオ時刻・モーション時刻とも進めない（`Play` で再開）。
 - `Seek(t)` は先頭からキューを再適用して決定的に状態を復元し、ボーン行列の再評価まで行います。`moveTo` / `rotateTo` は時刻から補間値を解析的に算出し、`play` のモーション時刻は `(t - cue.time) × cue.speed`（loop 時はデュレーションで剰余、非 loop 時は末尾でクランプ）です。`stop` 後は停止時点のモーション時刻を保持します。
 - `event` は再生の前進時にのみ発火し、`Seek` では発火しません。
 - `Reset()` は状態を初期化します。シナリオをプログラムから編集する場合は、`GetScenario()` で actors/cues を変更した後に `Reset` → `Seek` で再適用します。
