@@ -1,6 +1,5 @@
 #define _CRT_SECURE_NO_WARNINGS
 #include "ScenarioInternal.h"
-#include "ewhm/ewhm.h"
 #include <cmath>
 #include <cstdio>
 #include <set>
@@ -145,14 +144,18 @@ bool ParseDuration( const json::Value& obj, const std::string& ctx, double* dura
     return true;
 }
 
+bool IsValidEasing( std::string_view easing )
+{
+    return easing == "linear" || easing == "smooth";
+}
+
 bool ParseEasing( const json::Value& obj, const std::string& ctx, std::string* easing, std::string* error )
 {
     const json::Value* v = obj.Find( "easing" );
     if ( !v ) return true;
     const std::string c = At( ctx, "easing" );
-    if ( !v->IsString() ) return Fail( error, c + ": must be \"linear\" or \"smooth\"" );
-    if ( v->string != "linear" && v->string != "smooth" ) {
-        return Fail( error, c + ": easing must be \"linear\" or \"smooth\"" );
+    if ( !v->IsString() || !IsValidEasing( v->string ) ) {
+        return Fail( error, c + ": must be \"linear\" or \"smooth\"" );
     }
     *easing = v->string;
     return true;
@@ -355,12 +358,20 @@ bool SaveCue( const Cue& cue, int index, json::Value* out, std::string* error )
     } else if ( cue.action == "stop" ) {
         // time / actor / action のみ
     } else if ( cue.action == "moveTo" ) {
-        if ( cue.pos && !AppendVec3Member( obj, "to", *cue.pos, ctx, error ) ) return false;
+        if ( !cue.pos ) return Fail( error, At( ctx, "to" ) + ": missing required field" );
+        if ( !AppendVec3Member( obj, "to", *cue.pos, ctx, error ) ) return false;
         if ( !AppendNumberMember( obj, "duration", cue.duration, ctx, error ) ) return false;
+        if ( !IsValidEasing( cue.easing ) ) {
+            return Fail( error, At( ctx, "easing" ) + ": must be \"linear\" or \"smooth\"" );
+        }
         obj.object.emplace_back( "easing", json::Value::MakeString( cue.easing ) );
     } else if ( cue.action == "rotateTo" ) {
-        if ( cue.rotY && !AppendNumberMember( obj, "rotY", static_cast<double>( *cue.rotY ), ctx, error ) ) return false;
+        if ( !cue.rotY ) return Fail( error, At( ctx, "rotY" ) + ": missing required field" );
+        if ( !AppendNumberMember( obj, "rotY", static_cast<double>( *cue.rotY ), ctx, error ) ) return false;
         if ( !AppendNumberMember( obj, "duration", cue.duration, ctx, error ) ) return false;
+        if ( !IsValidEasing( cue.easing ) ) {
+            return Fail( error, At( ctx, "easing" ) + ": must be \"linear\" or \"smooth\"" );
+        }
         obj.object.emplace_back( "easing", json::Value::MakeString( cue.easing ) );
     } else if ( cue.action == "setTransform" ) {
         if ( cue.pos && !AppendVec3Member( obj, "pos", *cue.pos, ctx, error ) ) return false;
@@ -377,6 +388,103 @@ bool SaveCue( const Cue& cue, int index, json::Value* out, std::string* error )
     }
 
     *out = std::move( obj );
+    return true;
+}
+
+bool ValidateVec3ForSave( const D3DXVECTOR3& v, const std::string& ctx, std::string* error )
+{
+    return RequireFiniteForSave( v.x, ctx, error ) &&
+           RequireFiniteForSave( v.y, ctx, error ) &&
+           RequireFiniteForSave( v.z, ctx, error );
+}
+
+// SaveFile が LoadFile で読み戻せるシナリオだけを書き出すための検証。
+// LoadFile の ParseActor / ParseCue と同じ規則を programmatic な値にも適用する。
+bool ValidateActorForSave( const ActorDef& actor, int index, std::set<std::string>& ids, std::string* error )
+{
+    const std::string ctx = "actors[" + std::to_string( index ) + "]";
+    if ( actor.id.empty() ) return Fail( error, At( ctx, "id" ) + ": must not be empty" );
+    if ( !ids.insert( actor.id ).second ) {
+        return Fail( error, At( ctx, "id" ) + ": duplicate actor id '" + actor.id + "'" );
+    }
+
+    if ( actor.kind == ActorKind::PC ) {
+        if ( actor.pc.type < 0 || actor.pc.type > 7 ) {
+            return Fail( error, At( ctx, "type" ) + ": must be an integer between 0 and 7" );
+        }
+    } else if ( actor.kind == ActorKind::NPC ) {
+        // NPC は body のみ
+    } else {
+        return Fail( error, At( ctx, "kind" ) + ": must be \"pc\" or \"npc\"" );
+    }
+
+    const std::string tctx = At( ctx, "transform" );
+    if ( !ValidateVec3ForSave( actor.transform.pos, At( tctx, "pos" ), error ) ) return false;
+    if ( !RequireFiniteForSave( static_cast<double>( actor.transform.rotY ), At( tctx, "rotY" ), error ) ) return false;
+    if ( !RequireFiniteForSave( static_cast<double>( actor.transform.scale ), At( tctx, "scale" ), error ) ) return false;
+    return true;
+}
+
+bool ValidateCueForSave( const Cue& cue, int index, const std::set<std::string>& ids, std::string* error )
+{
+    const std::string ctx = "cues[" + std::to_string( index ) + "]";
+    if ( !RequireFiniteForSave( cue.time, At( ctx, "time" ), error ) ) return false;
+    if ( cue.time < 0.0 ) return Fail( error, At( ctx, "time" ) + ": must be 0 or greater" );
+
+    const bool isEvent = ( cue.action == "event" );
+    if ( cue.action != "play" && cue.action != "stop" && cue.action != "moveTo" &&
+         cue.action != "rotateTo" && cue.action != "setTransform" &&
+         cue.action != "face" && cue.action != "visible" && cue.action != "event" ) {
+        return Fail( error, At( ctx, "action" ) + ": unknown action '" + cue.action + "'" );
+    }
+
+    if ( isEvent ) {
+        // event のみ actor 省略可（空文字列）。指定された場合は存在する actor id であること
+        if ( !cue.actor.empty() && !ids.count( cue.actor ) ) {
+            return Fail( error, At( ctx, "actor" ) + ": unknown actor '" + cue.actor + "'" );
+        }
+    } else {
+        if ( cue.actor.empty() ) return Fail( error, At( ctx, "actor" ) + ": actor must not be empty" );
+        if ( !ids.count( cue.actor ) ) {
+            return Fail( error, At( ctx, "actor" ) + ": unknown actor '" + cue.actor + "'" );
+        }
+    }
+
+    if ( cue.action == "play" ) {
+        if ( cue.motion.empty() ) return Fail( error, At( ctx, "motion" ) + ": must not be empty" );
+        if ( !RequireFiniteForSave( static_cast<double>( cue.speed ), At( ctx, "speed" ), error ) ) return false;
+    } else if ( cue.action == "stop" ) {
+        // 追加フィールドなし
+    } else if ( cue.action == "moveTo" ) {
+        if ( !cue.pos ) return Fail( error, At( ctx, "to" ) + ": missing required field" );
+        if ( !ValidateVec3ForSave( *cue.pos, At( ctx, "to" ), error ) ) return false;
+        if ( !RequireFiniteForSave( cue.duration, At( ctx, "duration" ), error ) ) return false;
+        if ( cue.duration < 0.0 ) return Fail( error, At( ctx, "duration" ) + ": must be 0 or greater" );
+        if ( !IsValidEasing( cue.easing ) ) {
+            return Fail( error, At( ctx, "easing" ) + ": must be \"linear\" or \"smooth\"" );
+        }
+    } else if ( cue.action == "rotateTo" ) {
+        if ( !cue.rotY ) return Fail( error, At( ctx, "rotY" ) + ": missing required field" );
+        if ( !RequireFiniteForSave( static_cast<double>( *cue.rotY ), At( ctx, "rotY" ), error ) ) return false;
+        if ( !RequireFiniteForSave( cue.duration, At( ctx, "duration" ), error ) ) return false;
+        if ( cue.duration < 0.0 ) return Fail( error, At( ctx, "duration" ) + ": must be 0 or greater" );
+        if ( !IsValidEasing( cue.easing ) ) {
+            return Fail( error, At( ctx, "easing" ) + ": must be \"linear\" or \"smooth\"" );
+        }
+    } else if ( cue.action == "setTransform" ) {
+        if ( cue.pos && !ValidateVec3ForSave( *cue.pos, At( ctx, "pos" ), error ) ) return false;
+        if ( cue.rotY && !RequireFiniteForSave( static_cast<double>( *cue.rotY ), At( ctx, "rotY" ), error ) ) return false;
+        if ( cue.scale && !RequireFiniteForSave( static_cast<double>( *cue.scale ), At( ctx, "scale" ), error ) ) return false;
+    } else if ( cue.action == "face" ) {
+        if ( cue.target.empty() ) return Fail( error, At( ctx, "target" ) + ": missing required field" );
+        if ( !ids.count( cue.target ) ) {
+            return Fail( error, At( ctx, "target" ) + ": unknown actor '" + cue.target + "'" );
+        }
+    } else if ( cue.action == "visible" ) {
+        // bool は常に有効
+    } else if ( cue.action == "event" ) {
+        // eventName は文字列として常に書き出せる
+    }
     return true;
 }
 
@@ -418,11 +526,6 @@ bool JsonToDno( const json::Value& v, const std::string& ctx, Dno* out, std::str
     return true;
 }
 
-json::Value DnoToJson( Dno dno )
-{
-    return json::Value::MakeString( FormatDno( dno ) );
-}
-
 bool JsonToVec3( const json::Value& v, const std::string& ctx, D3DXVECTOR3* out, std::string* error )
 {
     if ( !out ) return Fail( error, ctx + ": internal error (null output)" );
@@ -445,15 +548,6 @@ bool JsonToVec3( const json::Value& v, const std::string& ctx, D3DXVECTOR3* out,
     out->y = vals[1];
     out->z = vals[2];
     return true;
-}
-
-json::Value Vec3ToJson( const D3DXVECTOR3& v )
-{
-    json::Value arr = json::Value::MakeArray();
-    arr.array.push_back( json::Value::MakeNumber( static_cast<double>( v.x ) ) );
-    arr.array.push_back( json::Value::MakeNumber( static_cast<double>( v.y ) ) );
-    arr.array.push_back( json::Value::MakeNumber( static_cast<double>( v.z ) ) );
-    return arr;
 }
 
 } // namespace scenario_internal
@@ -566,6 +660,24 @@ Result Scenario::SaveFile( const char* path ) const
     }
 
     std::string error;
+    {
+        std::set<std::string> ids;
+        for ( size_t i = 0; i < actors.size(); ++i ) {
+            if ( !ValidateActorForSave( actors[i], static_cast<int>( i ), ids, &error ) ) {
+                result.ok = false;
+                result.message = error;
+                return result;
+            }
+        }
+        for ( size_t i = 0; i < cues.size(); ++i ) {
+            if ( !ValidateCueForSave( cues[i], static_cast<int>( i ), ids, &error ) ) {
+                result.ok = false;
+                result.message = error;
+                return result;
+            }
+        }
+    }
+
     json::Value root = json::Value::MakeObject();
 
     json::Value actorsJson = json::Value::MakeArray();
