@@ -12,3 +12,4 @@ libfdxsdk.dll
 packages/
 resource.aps
 src/core/obj/
+src/export/obj/

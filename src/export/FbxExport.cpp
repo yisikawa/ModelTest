@@ -12,6 +12,9 @@
 #include "Model.h"
 #include "FbxExport.h"
 
+// FBX SDK のリンク依存をこのモジュールに閉じ込める（静的ライブラリの Link 設定はホストへ伝播しないため）
+#pragma comment(lib, "libfbxsdk.lib")
+
 using namespace fbxsdk;
 using namespace std;
 

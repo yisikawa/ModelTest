@@ -11,7 +11,7 @@
 #include "resource.h"
 #include "ewhm/ewhm.h"
 #include "src/app/render/AppRenderer.h"
-#include "FbxExport.h"
+#include "src/export/FbxExport.h"
 #include <commdlg.h>
 #include <string>
 #include <vector>

@@ -183,4 +183,16 @@ private:
     std::unique_ptr<Impl> m_impl;
 };
 
+// ---- Export ----
+struct FbxExportOptions {
+    bool withAnimation = true;
+    bool ascii = false;
+    MotionSet motionSet = MotionSet::Default;   // 出力するモーション種類（EnsureMotionSet 済みであること）
+};
+// path は拡張子付きの出力パス。上書き確認・ASCII 出力の確認はホストの責務。
+// アニメーションを出力するには、対応する MotionSet の読込済みが必要。
+Result ExportFbx( const ModelAsset&, const char* path, const FbxExportOptions& = {} );
+Result ExportMqo( const ModelAsset&, const char* path );
+Result ExportX( const ModelAsset&, const char* path, MotionSet motionSet = MotionSet::Default );
+
 } // namespace ewhm
