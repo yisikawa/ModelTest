@@ -1,4 +1,4 @@
-// ScenarioRunner の実装（公開 API のみを使用。Core 内部ヘッダには依存しない）。
+﻿// ScenarioRunner の実装（公開 API のみを使用。Core 内部ヘッダには依存しない）。
 #include "ewhm/ewhm.h"
 
 #include <algorithm>
@@ -157,7 +157,11 @@ struct ScenarioRunner::Impl {
 
     void LogWarning( const std::string& msg ) const
     {
-        if ( m_config.onLog ) m_config.onLog( LogLevel::Warning, msg.c_str() );
+        if ( !m_config.onLog ) return;
+        try {
+            m_config.onLog( LogLevel::Warning, msg.c_str() );
+        } catch ( ... ) {
+        }
     }
 
     std::shared_ptr<ModelAsset> ResolveAsset( const ActorDef& def, Result* res ) const
@@ -175,17 +179,52 @@ struct ScenarioRunner::Impl {
         return nullptr;
     }
 
+    double CueKey( size_t i ) const
+    {
+        const double t = m_scenario.cues[i].time;
+        return std::isfinite( t ) ? t : std::numeric_limits<double>::max();
+    }
+
     void RebuildCueOrder()
     {
         const size_t n = m_scenario.cues.size();
         m_cueOrder.resize( n );
         for ( size_t i = 0; i < n; ++i ) m_cueOrder[i] = i;
-        auto key = [this]( size_t i ) {
-            const double t = m_scenario.cues[i].time;
-            return std::isfinite( t ) ? t : std::numeric_limits<double>::max();
-        };
         std::stable_sort( m_cueOrder.begin(), m_cueOrder.end(),
-                          [&key]( size_t a, size_t b ) { return key( a ) < key( b ); } );
+                          [this]( size_t a, size_t b ) { return CueKey( a ) < CueKey( b ); } );
+    }
+
+    // GetScenario() 経由で cues が編集された可能性を検出し、並びが不正なら再構築する。
+    // refTime 以前の cue は適用済みとみなし、m_nextCue を最初の未適用位置へ合わせる。
+    void RefreshCueOrder( double refTime )
+    {
+        const size_t n = m_scenario.cues.size();
+        bool valid = ( m_cueOrder.size() == n );
+        if ( valid ) {
+            for ( size_t i = 0; i < n; ++i ) {
+                if ( m_cueOrder[i] >= n ) { valid = false; break; }
+            }
+        }
+        if ( valid ) {
+            for ( size_t i = 1; i < n; ++i ) {
+                if ( CueKey( m_cueOrder[i - 1] ) > CueKey( m_cueOrder[i] ) ) { valid = false; break; }
+            }
+        }
+        if ( !valid ) {
+            // 再構築前の m_nextCue==0 は「まだ 1 件も適用していない」ことを意味する
+            // （時刻 0 で未再生のまま cues が編集された場合に t=0 の cue を落とさない）。
+            const bool noneApplied = ( m_nextCue == 0 && !( refTime > 0.0 ) );
+            RebuildCueOrder();
+            m_nextCue = 0;
+            if ( !noneApplied ) {
+                while ( m_nextCue < m_cueOrder.size() &&
+                        CueKey( m_cueOrder[m_nextCue] ) <= refTime ) {
+                    ++m_nextCue;
+                }
+            }
+        } else if ( m_nextCue > n ) {
+            m_nextCue = n;
+        }
     }
 
     void DestroyOwnedInstances()
@@ -245,7 +284,14 @@ struct ScenarioRunner::Impl {
     void ApplyCue( const Cue& cue, bool live )
     {
         if ( cue.action == "event" ) {
-            if ( live && m_eventCb ) m_eventCb( cue.actor.c_str(), cue.eventName.c_str() );
+            if ( live && m_eventCb ) {
+                const std::string actor = cue.actor;
+                const std::string eventName = cue.eventName;
+                try {
+                    m_eventCb( actor.c_str(), eventName.c_str() );
+                } catch ( ... ) {
+                }
+            }
             return;
         }
 
@@ -307,6 +353,31 @@ struct ScenarioRunner::Impl {
             a.visible = cue.visible;
             if ( a.instance ) a.instance->SetVisible( cue.visible );
         } else if ( cue.action == "play" ) {
+            // モーションの存在を live / Seek 共通で事前検証する（Core の Play と同じ 3 文字キー照合）。
+            // 見つからない場合は既存のモーション状態を変更しない（live では再生中のアニメーションも維持）。
+            bool motionExists = false;
+            if ( a.instance ) {
+                const std::shared_ptr<ModelAsset>& asset = a.instance->GetAsset();
+                if ( asset ) {
+                    const Result ensure = asset->EnsureMotionSet( cue.motionSet );
+                    if ( !ensure.ok ) {
+                        LogWarning( "ScenarioRunner: failed to load motion set for actor '" +
+                                    a.def.id + "': " + ensure.message );
+                    } else {
+                        const std::string key = cue.motion.substr( 0, 3 );
+                        for ( const std::string& n : asset->GetMotionNames( cue.motionSet ) ) {
+                            if ( n == key ) { motionExists = true; break; }
+                        }
+                    }
+                }
+            }
+            if ( !motionExists ) {
+                LogWarning( "ScenarioRunner: failed to play motion '" + cue.motion +
+                            "' for actor '" + a.def.id + "'" );
+                return;
+            }
+
+            const MotionRuntime prev = a.motion;
             a.motion.active = true;
             a.motion.stopped = false;
             a.motion.motion = cue.motion;
@@ -320,7 +391,14 @@ struct ScenarioRunner::Impl {
                 opt.set = cue.motionSet;
                 opt.loop = cue.loop;
                 opt.speed = static_cast<float>( cue.speed );
-                if ( !a.instance->animation().Play( cue.motion, opt ) ) {
+                bool played = false;
+                try {
+                    played = a.instance->animation().Play( cue.motion, opt );
+                } catch ( ... ) {
+                    played = false;
+                }
+                if ( !played ) {
+                    a.motion = prev;   // 再生に失敗した場合は実行時状態も元に戻す
                     LogWarning( "ScenarioRunner: failed to play motion '" + cue.motion +
                                 "' for actor '" + a.def.id + "'" );
                 }
@@ -345,7 +423,12 @@ struct ScenarioRunner::Impl {
             opt.speed = a.motion.baseSpeed;
             const bool stopped = a.motion.stopped;
             const double refTime = stopped ? a.motion.stopTime : t;
-            const double evalTime = ( refTime - a.motion.startTime ) * static_cast<double>( a.motion.baseSpeed );
+            double evalTime = ( refTime - a.motion.startTime ) * static_cast<double>( a.motion.baseSpeed );
+            if ( !std::isfinite( evalTime ) ) {
+                LogWarning( "ScenarioRunner: non-finite animation time for actor '" + a.def.id +
+                            "'; clamping to 0" );
+                evalTime = 0.0;
+            }
             if ( !anim.Play( a.motion.motion, opt ) ) {
                 LogWarning( "ScenarioRunner: failed to play motion '" + a.motion.motion +
                             "' for actor '" + a.def.id + "'" );
@@ -493,9 +576,20 @@ struct ScenarioRunner::Impl {
         const double newTime = m_time + dt * m_speed;
         if ( !std::isfinite( newTime ) ) return;
 
+        // GetScenario() 経由の cues 編集で並びが stale になっていたら再構築する
+        RefreshCueOrder( m_time );
+
         double cur = m_time;
         while ( m_nextCue < m_cueOrder.size() ) {
-            const Cue& cue = m_scenario.cues[m_cueOrder[m_nextCue]];
+            // イベントコールバック等で cues が編集された場合に備えて毎回妥当性を確認する
+            if ( m_cueOrder.size() != m_scenario.cues.size() ||
+                 m_cueOrder[m_nextCue] >= m_scenario.cues.size() ) {
+                RefreshCueOrder( cur );
+                if ( m_nextCue >= m_cueOrder.size() ) break;
+                continue;
+            }
+            const size_t cueIndex = m_cueOrder[m_nextCue];
+            const Cue& cue = m_scenario.cues[cueIndex];
             if ( !( cue.time <= newTime ) ) break;
             if ( cue.time > cur ) {
                 m_scene.Update( cue.time - cur );
@@ -506,7 +600,6 @@ struct ScenarioRunner::Impl {
         }
         if ( newTime > cur ) {
             m_scene.Update( newTime - cur );
-            cur = newTime;
         }
         SyncTransforms( newTime );
         m_time = newTime;
@@ -516,10 +609,8 @@ struct ScenarioRunner::Impl {
     {
         if ( !std::isfinite( speed ) || !( speed > 0.0 ) ) speed = 0.0;
         m_speed = speed;
-        for ( ActorRuntime& a : m_actors ) {
-            if ( !a.instance || !a.motion.active || a.motion.stopped ) continue;
-            a.instance->animation().SetSpeed( a.motion.baseSpeed );
-        }
+        // 速度スケールは Update のシナリオ時刻進行 (dt * m_speed) 側で掛かるため、
+        // ここで AnimationPlayer の速度を書き換える必要はない。
     }
 };
 

@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include <cstdint>
 #include <cstddef>
 #include <functional>
@@ -229,10 +229,14 @@ public:
 // - Event コールバックの actor は、cue に actor が無い場合（event action では省略可）空文字列になり得る。
 // - AssetResolver が nullptr の場合は ModelAsset::LoadPC / LoadNPC を EngineConfig で呼ぶ。
 // - cue は time の昇順（同時刻はファイル順）で評価する。
+// - Scene は ScenarioRunner より長く生存すること（デストラクタが所有インスタンスを Scene から除去する）。
+// - GetScenario() で actors / cues を編集した場合は、Update / Play / Seek の前に Reset()（または Reload）すること。
+//   actors の変更は Reset() で反映され、cues の変更は Reset() / Seek() で並びが再構築される。
 class ScenarioRunner {
 public:
     // 既定（nullptr）は ModelAsset::LoadPC / LoadNPC を EngineConfig で呼ぶ
     using AssetResolver = std::function<std::shared_ptr<ModelAsset>( const ActorDef&, const EngineConfig&, Result* )>;
+    // scene は ScenarioRunner より長く生存すること
     ScenarioRunner( Scene&, const EngineConfig&, AssetResolver = nullptr );
     ~ScenarioRunner();
     ScenarioRunner( const ScenarioRunner& ) = delete;
@@ -246,6 +250,9 @@ public:
     void   SetSpeed( double speed );
     void   Update( double dt );      // シナリオ時刻を進め、cue 適用と Scene の更新まで行う
     void   SetEventCallback( std::function<void( const char* actor, const char* name )> );
+    // 編集可能な Scenario への参照を返す。
+    // actors / cues を編集した場合、Update / Play / Seek の前に Reset()（または Reload()）を呼ぶこと
+    // （Reset() で変更が反映され、cue のみの編集でも Seek() が並びを再構築する）。
     Scenario& GetScenario();
 private:
     struct Impl;
