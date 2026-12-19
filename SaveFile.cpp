@@ -295,42 +295,39 @@ bool CModel::saveX(char* FPath, char* FName)
 	strlist.clear();
 	//outputAnimationSet(fd, m_MotionName);
 	char nameback[8]; strcpy(nameback, m_MotionName);
+	// モーション名は先に収集する（LoadPCMotion / LoadNPCMotion は内部で
+	// m_motions を解放・再構築するため、リスト走査中に呼ぶと無効になる）
+	{
+		CModel* pModel = g_mPCFlag ? (CModel*)pPC : (CModel*)pNPC;
+		if (pModel) {
+			const CMotionFrame* pMotionFrame = (const CMotionFrame*)pModel->m_motions.Top();
+			while (pMotionFrame) {
+				char mName[6]; strncpy(mName, (const char*)pMotionFrame->m_Name, 3); mName[3] = '\0';
+				bool found = false;
+				for (size_t k = 0; k < strlist.size(); k++) {
+					if (strlist[k] == mName) { found = true; break; }
+				}
+				if (!found) strlist.push_back(mName);
+				pMotionFrame = (const CMotionFrame*)pMotionFrame->Next;
+			}
+		}
+	}
 	if (g_mPCFlag) {
-		CMotionFrame* pMotionFrame = (CMotionFrame*)pPC->m_motions.Top();
-		int cnt = 0;
-		while (pMotionFrame) {
-			char mName[6]; strncpy(mName, (char*)pMotionFrame->m_Name, 3); mName[3] = '\0';
-			int k = 0;
-			for (; k < (int)strlist.size(); k++) {
-				if (strlist[k] == mName) break;
-			}
-			if (k >= (int)strlist.size()) {
-				strlist.push_back(mName);
-				pPC->SetMotionName(mName);
-				pPC->LoadPCMotion(g_mPCMotion);
-				outputAnimationSet(fd, mName);
-			}
-			pMotionFrame = (CMotionFrame*)pMotionFrame->Next;
+		for (size_t i = 0; i < strlist.size(); i++) {
+			char mName[6]; strcpy(mName, strlist[i].c_str());
+			pPC->SetMotionName(mName);
+			pPC->LoadPCMotion(g_mPCMotion);
+			outputAnimationSet(fd, mName);
 		}
 		pPC->SetMotionName(nameback);
 		pPC->LoadPCMotion(g_mPCMotion);
 	}
 	else {
-		CMotionFrame* pMotionFrame = (CMotionFrame*)pNPC->m_motions.Top();
-		int cnt = 0;
-		while (pMotionFrame) {
-			char mName[6]; strncpy(mName, (char*)pMotionFrame->m_Name, 3); mName[3] = '\0';
-			int k = 0;
-			for (; k < (int)strlist.size(); k++) {
-				if (strlist[k] == mName) break;
-			}
-			if (k >= (int)strlist.size()) {
-				strlist.push_back(mName);
-				pNPC->SetMotionName(mName);
-				pNPC->LoadNPCMotion();
-				outputAnimationSet(fd, mName);
-			}
-			pMotionFrame = (CMotionFrame*)pMotionFrame->Next;
+		for (size_t i = 0; i < strlist.size(); i++) {
+			char mName[6]; strcpy(mName, strlist[i].c_str());
+			pNPC->SetMotionName(mName);
+			pNPC->LoadNPCMotion();
+			outputAnimationSet(fd, mName);
 		}
 		pNPC->SetMotionName(nameback);
 		pNPC->LoadNPCMotion();
