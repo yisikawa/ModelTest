@@ -14,3 +14,5 @@ resource.aps
 src/core/obj/
 src/export/obj/
 src/scenario/obj/
+samples/bin/
+samples/ScenarioSample/obj/
