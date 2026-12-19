@@ -7,7 +7,7 @@
 #include <math.h>
 #include "resource.h"
 #include "ewhm/ewhm.h"
-#include "src/app/render/AppRenderer.h"
+#include "render/AppRenderer.h"
 #include <commdlg.h>
 #include <string>
 #include <vector>

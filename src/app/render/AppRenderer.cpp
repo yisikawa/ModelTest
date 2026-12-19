@@ -59,17 +59,65 @@ struct CBPerObject
 };
 
 //======================================================================
+// シェーダー / toon_ramp.bmp の探索パス
+//   旧来のカレントディレクトリ直下を最優先し、最終配置の src/app/shaders/ と
+//   実行ファイルからの相対位置（x64\Release、Release、samples\bin\x64\Release 等）
+//   を順に試す。リポジトリルートを cwd にして起動する運用を維持する。
+//======================================================================
+std::vector<std::wstring> ShaderSearchDirs()
+{
+	std::vector<std::wstring> dirs;
+	wchar_t buf[MAX_PATH] = {};
+	if ( GetCurrentDirectoryW( MAX_PATH, buf ) > 0 ) {
+		dirs.push_back( buf );
+		dirs.push_back( std::wstring( buf ) + L"\\src\\app\\shaders" );
+	}
+	if ( GetModuleFileNameW( nullptr, buf, MAX_PATH ) > 0 ) {
+		std::wstring dir( buf );
+		const size_t slash = dir.find_last_of( L"\\/" );
+		if ( slash != std::wstring::npos ) dir.resize( slash );
+		dirs.push_back( dir );
+		std::wstring up = dir;
+		for ( int i = 0; i < 4; ++i ) {
+			up += L"\\..";
+			dirs.push_back( up + L"\\src\\app\\shaders" );
+		}
+	}
+	return dirs;
+}
+
+bool ResolveShaderPath( const wchar_t* name, std::wstring* outPath )
+{
+	const std::vector<std::wstring> dirs = ShaderSearchDirs();
+	for ( size_t i = 0; i < dirs.size(); ++i ) {
+		const std::wstring candidate = dirs[i] + L"\\" + name;
+		if ( GetFileAttributesW( candidate.c_str() ) != INVALID_FILE_ATTRIBUTES ) {
+			*outPath = candidate;
+			return true;
+		}
+	}
+	return false;
+}
+
+//======================================================================
 // シェーダーコンパイル（失敗時はコンパイラメッセージをデバッグ出力）
 //======================================================================
 bool CompileShaderBlob( const wchar_t* file, const char* entry, const char* profile,
                         const D3D_SHADER_MACRO* defines, ID3DBlob** outBlob )
 {
+	std::wstring resolved;
+	if ( !ResolveShaderPath( file, &resolved ) ) {
+		OutputDebugStringW( L"AppRenderer: shader not found: " );
+		OutputDebugStringW( file );
+		OutputDebugStringW( L"\n" );
+		return false;
+	}
 	UINT compileFlags = D3DCOMPILE_ENABLE_STRICTNESS;
 #ifdef _DEBUG
 	compileFlags |= D3DCOMPILE_DEBUG | D3DCOMPILE_SKIP_OPTIMIZATION;
 #endif
 	ID3DBlob* pErrBlob = nullptr;
-	HRESULT hr = D3DCompileFromFile( file, defines, nullptr, entry, profile,
+	HRESULT hr = D3DCompileFromFile( resolved.c_str(), defines, nullptr, entry, profile,
 	                                 compileFlags, 0, outBlob, &pErrBlob );
 	if ( FAILED( hr ) ) {
 		if ( pErrBlob ) {
@@ -437,7 +485,9 @@ struct app::AppRenderer::Impl
 		// トゥーン用ランプテクスチャ読み込み（256x1 BMP、横軸=N・L、暗部→明部）
 		//==============================================================================
 		{
-			HBITMAP hBmp = (HBITMAP)LoadImageA( nullptr, "toon_ramp.bmp", IMAGE_BITMAP,
+			std::wstring rampPath;
+			if ( !ResolveShaderPath( L"toon_ramp.bmp", &rampPath ) ) rampPath = L"toon_ramp.bmp";
+			HBITMAP hBmp = (HBITMAP)LoadImageW( nullptr, rampPath.c_str(), IMAGE_BITMAP,
 			                                    0, 0, LR_LOADFROMFILE | LR_CREATEDIBSECTION );
 			if ( hBmp == nullptr ) {
 				OutputDebugStringA( "AppRenderer: toon_ramp.bmp load failed\n" );
