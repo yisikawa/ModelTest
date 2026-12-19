@@ -115,7 +115,7 @@ struct NpcDef {
 enum class MotionSet { Default, Battle, Emote, WeaponSkill };
 
 // ---- Core: 描画用データ（読み取り専用ビュー。ポインタは ModelAsset の寿命の間有効） ----
-struct SkinVertex {                // 既存 CUSTOMVERTEX と同一レイアウト（36 バイト）
+struct SkinVertex {                // 既存 CUSTOMVERTEX と同一レイアウト（40 バイト）
     D3DXVECTOR3 pos;               // バインドポーズ（ConvertMesh で焼き込み済み）のモデル空間座標
     float       weight;            // このボーンの重み
     uint32_t    boneIndex;         // メッシュ内ボーン番号（MeshView::boneTable で引く）
@@ -160,6 +160,7 @@ public:
     static std::shared_ptr<ModelAsset> LoadNPC( const EngineConfig&, const NpcDef&, Result* );
     // 指定種類のモーションを読み込む（読込済みなら何もしない）。Play からも自動で呼ばれる
     Result EnsureMotionSet( MotionSet );
+    // 指定種類のモーション名一覧（先頭 3 文字、重複なし）。未読込の種類は空を返す（自動では読み込まない）
     std::vector<std::string> GetMotionNames( MotionSet = MotionSet::Default ) const;
     int GetBoneCount() const;
 
@@ -196,6 +197,7 @@ public:
     void SetVisible( bool visible );
     bool IsVisible() const;
     // モデルのボーン番号順のスキン行列（m_mInvTrans × m_mWorld、要素数は GetBoneCount()、最大 128）。
+    // アセット固有のルート変換（MirrorY・接地オフセット）は含む。
     // インスタンスの transform は含まない（描画側がワールド行列として別に掛ける）
     const std::vector<D3DXMATRIX>& GetSkinMatrices() const;
     D3DXMATRIX GetWorldMatrix() const;   // transform から算出
@@ -271,15 +273,17 @@ public:
 struct FbxExportOptions {
     bool withAnimation = true;
     bool ascii = false;
+    MotionSet motionSet = MotionSet::Default;   // 出力するモーション種類（EnsureMotionSet 済みであること）
 };
 Result ExportFbx( const ModelAsset&, const char* path, const FbxExportOptions& = {} );
 Result ExportMqo( const ModelAsset&, const char* path );
-Result ExportX( const ModelAsset&, const char* path );
+Result ExportX( const ModelAsset&, const char* path, MotionSet motionSet = MotionSet::Default );
 
 } // namespace ewhm
 ```
 
 - 座標系・数学型は既存アプリと同一（左手系・Y 上、`DxMath.h` の D3DX 互換型）。
+- モデルの座標変換（`MirrorY`）と接地のための原点補正はアセット固有のルート変換として Core 内部で保持し、`GetSkinMatrices` / `GetBoneBounds` に反映済み。`ModelInstance::transform` はその上に掛かるワールド配置（`GetWorldMatrix()`）として扱う。
 - 失敗は `Result` と `EngineConfig::onLog` で通知し、ライブラリ内では `MessageBox` 等の UI を出さない。
 - `ModelAsset` の読込・`EnsureMotionSet` を含め、ライブラリは単一スレッドからの呼び出しを前提とする。
 - ホストの描画手順（参照実装と同じ）: インスタンスごとに `GetWorldMatrix()` をワールド行列とし、メッシュごとに `boneTable` でスキン行列を引いてボーンパレットを組み、`vertices1` / `vertices2` を 2 ボーンブレンドでスキニングして `subsets` を描く。`mirrored` のメッシュはカリング方向を反転する。
@@ -296,6 +300,7 @@ Result ExportX( const ModelAsset&, const char* path );
   - `CData::LoadTextureFromFile` は DAT からマテリアル名・サイズ・画素データを取り出す解析までとし、`CMaterial` が CPU 側のテクスチャデータ（幅・高さ・形式（BC1 / BC2 / BGRA8）・画素バイト列）を保持する。`TextureView` はこれを公開する。
   - `CModel::Rendering` / `ShadowRendering` は Core から除去し、アプリのレンダラへ移す。
   - `CModel::ConvertMesh` は CPU 頂点のバインドポーズ焼き込み＋`SmoothNormals` のみとし（VB アップロードは除去）、`ModelAsset` 構築時に 1 回だけ呼ぶ。焼き込み後の頂点はアセット内で不変とし、複数インスタンスで共有する。装備変更は新しい `ModelAsset` を作り `Scene::ReplaceAsset` で差し替える。
+  - 座標変換・原点補正: 現行の `MirrorY()` と接地オフセット `Translation(0, Post.y - Pos.y, 0)`（Render.cpp:268-279）は `m_mRootTransform` としてモデルに掛かり（Model.cpp:647-649）、スキン行列と `GetBoneWorldAABB` の両方に影響する。新構成ではこれをアセット固有のルート変換として Core が保持し、`GetSkinMatrices` と `GetBoneBounds` に含める（`ModelInstance::transform` には含めない）。`ConvertMesh` の焼き込みには含めない（現行どおり `InitialTransform` 後にバインドポーズで焼き込み、描画時にスキン行列側で適用する）。
   - PC の表示判定（`DispLevel` / `DispCheck`）はアセット構築時に評価し、`MeshView::subsets` には表示するサブセットだけを入れる。`indexCount` もトポロジーに応じて Core が算出する（ストリップは面数 + 2、リストは面数 × 3）。
   - `CData::GetScreenPosition` は呼び出し元が無いため削除する。
 - アニメーション:
@@ -310,6 +315,7 @@ Result ExportX( const ModelAsset&, const char* path );
   - モーションは（種類, 名前）で識別し、種類間で名前が重なっても衝突しない。
   - `ModelAsset` はボーン・メッシュ・マテリアル・テクスチャ・モーションライブラリを保持し、複数 `ModelInstance` で共有できる。`EnsureMotionSet` はモーションを追加するだけで、既存のデータは変更しない。
   - `ModelInstance` はトランスフォーム・`AnimationPlayer`・表示状態・ボーン状態・スキン行列を保持する。
+  - インスタンス生成直後（`Update` 前）はバインドポーズで、`GetSkinMatrices` / `GetBoneBounds` はその状態を返す（4面図・静的表示の前提）。
 - FBX 分離:
   - `Model.h` から `<fbxsdk.h>` を外す。
   - `saveFBX` 系・`outputFBX*` 系メソッドは `EwhM_Export` のエクスポーターへ移し、Core 側には読み取りアクセサを用意する。
@@ -330,7 +336,7 @@ Result ExportX( const ModelAsset&, const char* path );
   2. 可視インスタンスの `GetBoneBounds` を合成した AABB からライト視錐台を算出し（余白・床までの far 確保は現行 `UpdateShadowLightMatrices` と同じ）、シャドウパスで全インスタンスを描画する
   3. メインパスで全インスタンスを描画する（トゥーン/Phong、輪郭線、両面）
   4. 床シャドウ有効時は床シャドウキャッチャーを描画する
-- GPU リソースは `ModelAsset` 単位で VB1/VB2/IB とテクスチャ SRV を初回描画時に生成し、アセットの寿命に合わせて解放する。焼き込み済み頂点は不変なので再アップロードは行わない（IMMUTABLE で作成できる）。
+- GPU リソースは `ModelAsset` 単位で VB1/VB2/IB とテクスチャ SRV を初回描画時に生成し、アセットの寿命に合わせて解放する。アセットはホストも `shared_ptr` で保持しうるため、レンダラは `weak_ptr` で保持して描画時に失効を検知して解放する（`shared_ptr` を持って延命しない）。焼き込み済み頂点は不変なので再アップロードは行わない（IMMUTABLE で作成できる）。
 - シェーダー（`skinning_vs.hlsl` の通常 / OUTLINE、`basic_ps.hlsl` の通常 / TOON、`outline_ps.hlsl`、`shadow_vs.hlsl`、`floor_vs.hlsl`、`floor_ps.hlsl`）と `toon_ramp.bmp` の読み込み方式は現状維持とする。
 - 4面図（`SaveOrthographicViews`）はアプリ側に残し、`AppRenderer` を使う形にする（バインドポーズ・正射影・影なし・1024×1024 PNG は現行どおり）。
 
@@ -380,7 +386,7 @@ Result ExportX( const ModelAsset&, const char* path );
   - `LoadFile` / `SaveFile` / `Reload` / `Reset` / `Seek` / `Play` / `Pause` / `SetSpeed` / `Update` を提供する。
   - `LoadFile` は自身が以前に生成したインスタンスを破棄し、`actors` に従って `Scene` にインスタンスを生成・初期配置する（ホストが独自に追加したインスタンスには触れない）。
   - actor → `ModelAsset` の解決は既定で `ModelAsset::LoadPC` / `LoadNPC`（`EngineConfig` 使用）を使い、`AssetResolver` で差し替え可能とする。
-  - `Update(dt)` はシナリオ時刻の前進・cue の適用・`Scene::Update(dt)` の呼び出し（再生の前進とボーン行列の更新）までを一括で行う。ホストは `runner.Update(dt)` の後に自分の描画処理で `Scene` を描く。シナリオを使わない場合のみ、ホストが `scene.Update(dt)` を直接呼ぶ（併用しない）。`SetSpeed` はシナリオ時刻の進み方を変え、モーションの再生にも同じ倍率がかかる。
+  - `Update(dt)` はシナリオ時刻の前進・cue の適用・`Scene::Update(dt)` の呼び出し（再生の前進とボーン行列の更新）までを一括で行う。ホストは `runner.Update(dt)` の後に自分の描画処理で `Scene` を描く。シナリオを使わない場合のみ、ホストが `scene.Update(dt)` を直接呼ぶ（併用しない）。`SetSpeed` はシナリオ時刻の進み方を変え、モーションの再生にも同じ倍率がかかる。`Pause` 中は `Update(dt)` を呼んでもシナリオ時刻・モーション時刻とも進めない（`Play` で再開）。
   - `Seek(t)` は先頭からキューを再適用して決定的に状態を復元し、ボーン行列の再評価まで行う。`moveTo` / `rotateTo` は時刻から補間値を解析的に算出し、`play` のモーション時刻は `(t - cue.time) × cue.speed`（loop 時はデュレーションで剰余、非 loop 時は末尾でクランプ）とする。`stop` 後は停止時点のモーション時刻を保持する。
   - `event` は再生の前進時にのみ発火し、`Seek` では発火しない。
   - シナリオ編集は JSON を直接編集して `Reload` → `Seek` で反映する。プログラムから編集する場合は `GetScenario()` で cues/actors を変更後、`Reset` → `Seek` で再適用する。
@@ -389,6 +395,7 @@ Result ExportX( const ModelAsset&, const char* path );
 ### Export 設計
 
 - `EwhM_Export` は `ExportFbx` / `ExportMqo` / `ExportX` を提供する（すべて `Result` を返し、`MessageBox` を使わない）。FBX のアニメーション有無・ASCII/バイナリは `FbxExportOptions` で指定する（現行の確認ダイアログはアプリ側の責務）。
+- アニメーション出力（FBX の `withAnimation`、X のアニメーションセット）は、指定された `MotionSet` のモーションライブラリ（基本モーション＋その種類の追加分）に含まれる全モーションを、現行と同じく先頭 3 文字の名前ごとにまとめて出力する（SaveFile.cpp:1312-1354, 1454-1493）。`MotionSet` は事前に `ModelAsset::EnsureMotionSet` で読み込んでおく必要があり、未読込の場合は失敗を返す。MQO 出力は現行どおりアニメーションを含まない。
 - テクスチャ PNG は GPU からの読み戻しをやめ、Core の CPU テクスチャデータから作る（BC1 / BC2 は DirectXTex の `Decompress` で RGBA8 に展開してから `SaveToWICFile`）。描画環境を必要としない。
 - FBX SDK への依存はこのモジュールのみに置く。
 - 4面図 PNG は描画を使うため Export には含めず、アプリ側に残す。
@@ -396,7 +403,7 @@ Result ExportX( const ModelAsset&, const char* path );
 ### アプリ（ModelTest）
 
 - 既存 UI（ダイアログ・メニュー・INI/レジストリによる FFXI パス探索・ファイルダイアログ・`.lst` によるコンボボックス構築）と DX11 レンダラ・4面図はアプリ側に残す。
-- モデルの読込・再生・FBX/MQO/X 保存は公開 API 経由へ書き換え、描画は `AppRenderer` が `ewhm::Scene` から行う。アプリが `EngineConfig`、`Scene`、`AppRenderer`、描画オプション、選択中の `ModelInstance` を保持する。
+- モデルの読込・再生・FBX/MQO/X 保存は公開 API 経由へ書き換え、描画は `AppRenderer` が `ewhm::Scene` から行う。アプリが `EngineConfig`、`Scene`、`AppRenderer`、描画オプション、選択中の `ModelInstance` を保持する。SAVE FBX / X では選択中のモーション種類（ラジオボタン）を `FbxExportOptions::motionSet` / `ExportX` の引数に渡す。
 - 装備のコンボボックスは選択行の先頭列を `ParseDno` して `PcLoadout` を組み立てる。装備変更時は `ModelAsset::LoadPC` → `Scene::ReplaceAsset`、モーション種類のラジオボタンは `PlayOptions.set` に対応させ、モーション一覧は `GetMotionNames(set)` から作る。
 - 既存機能（PC/NPC 切替、装備・モーション種類・モーション選択、再生・シーク、toon2/toon/両面切替、SAVE MQO/X/FBX・4面図保存、リサイズ・F11 全画面）を維持する。
 - パス解決（`.ini` / レジストリ）はアプリ側で行い、`EngineConfig`（`ffxiDir` / `listPath` / 置換先）に詰めて渡す。
