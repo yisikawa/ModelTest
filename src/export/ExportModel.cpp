@@ -235,7 +235,10 @@ bool ModelExportContext::ExportX(ewhm::MotionSet set, const char* path, std::str
 	outputMultiMeshX(FPath, FName, fd); // スキンマルチメッシュ　部品交換用
 #else
 	PrintTab(fd, XTab); fprintf(fd, "Mesh {\n");  XTab++;// スキンワンメッシュ用
-	outputMeshX(FPath, FName, fd);// スキンワンメッシュ用
+	if (!outputMeshX(FPath, FName, fd)) {// スキンワンメッシュ用
+		fclose(fd);
+		return SetError(error, "Failed to save texture PNG");
+	}
 	outputSkinX(fd);// スキンワンメッシュ用
 	--XTab; PrintTab(fd, XTab); fprintf(fd, "}\n");// スキンワンメッシュ用
 #endif
@@ -305,7 +308,7 @@ bool ModelExportContext::outputMeshX(const std::string& FPath, const std::string
 		ExportUtil::strcpynosp(texName, pMaterial->m_Name);
 		ExportUtil::Trim(texName);
 		const std::string texpath = fpath + texName + ".png";
-		SaveTextureToPNG(texpath.c_str(), pMaterial->GetTextureData());
+		if (!SaveTextureToPNG(texpath.c_str(), pMaterial->GetTextureData())) return false;
 		pMaterial = (CMaterial*)pMaterial->Next;
 
 	}
@@ -335,7 +338,7 @@ bool ModelExportContext::outputMultiMeshX(const std::string& FPath, const std::s
 	{
 		char texName[256]; ExportUtil::strcpynosp(texName, pMaterial->m_Name); ExportUtil::Trim(texName);
 		const std::string texpath = fpath + texName + ".png";
-		SaveTextureToPNG(texpath.c_str(), pMaterial->GetTextureData());
+		if (!SaveTextureToPNG(texpath.c_str(), pMaterial->GetTextureData())) return false;
 		pMaterial = (CMaterial*)pMaterial->Next;
 
 	}
@@ -633,6 +636,8 @@ bool ModelExportContext::outputFace(FILE* fd) {
 						fprintf(fd, ",\n");
 					else
 						notfirst = true;
+					// 旧実装は TriangleStrip のみ生インデックスを出力していたが、
+					// TriangleList / outputNormalFace と同様に頂点リマップを適用する（意図的な修正）。
 					PrintTab(fd, XTab); fprintf(fd, "3;%d,%d,%d;", m_model.m_vertexRemap[t1 + vCnt], m_model.m_vertexRemap[t2 + vCnt], m_model.m_vertexRemap[t3 + vCnt]);
 					i1 = i2; i2 = i3;
 				}
@@ -965,7 +970,10 @@ bool ModelExportContext::ExportMqo(const char* path, std::string* error)
 	fprintf(fd, "	ortho 1\n");
 	fprintf(fd, "	zoom2 2.0000\n");
 	fprintf(fd, "	amb 0.250 0.250 0.250\n}\nMaterial ");
-	outputTex(FPath, FName, fd);
+	if (!outputTex(FPath, FName, fd)) {
+		fclose(fd);
+		return SetError(error, "Failed to save texture PNG");
+	}
 	outputMesh(fd);
 	fprintf(fd, "EOF");
 	fclose(fd);
@@ -987,11 +995,12 @@ bool ModelExportContext::outputTex(const std::string& FPath, const std::string& 
 	CMaterial* pMaterial = (CMaterial*)m_model.m_Materials.Top();
 	while (pMaterial != NULL)
 	{
-		char texpath[1024];
+		char suffix[16];
+		snprintf(suffix, sizeof(suffix), "%02d.png", count);
+		const std::string texpath = FPath + suffix;
 		fprintf(fd, "    \"texture%s%02d\" col(1.000 1.000 1.000 1.000)", FName.c_str(), count);
 		fprintf(fd, " dif(1.000) amb(0.250) emi(0.250) spc(0.000) power(5.00) tex(\"%s%02d.png\")\n", FName.c_str(), count);
-		snprintf(texpath, sizeof(texpath), "%s%02d.png", FPath.c_str(), count);
-		SaveTextureToPNG(texpath, pMaterial->GetTextureData());
+		if (!SaveTextureToPNG(texpath.c_str(), pMaterial->GetTextureData())) return false;
 		pMaterial = (CMaterial*)pMaterial->Next;
 		count++;
 	}
