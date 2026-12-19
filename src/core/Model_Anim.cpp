@@ -1,4 +1,3 @@
-#include "Dx.h"
 #include "Model.h"
 
 // DEFINE
@@ -172,11 +171,11 @@ CMotionFrame::~CMotionFrame()
 {
 	CMotionElement *pMotionElement = (CMotionElement*)m_MotionEList.Top();
 	while( pMotionElement ) {
-		pMotionElement->~CMotionElement();
-		pMotionElement = (CMotionElement*)pMotionElement->Next;
+		CMotionElement *pNext = (CMotionElement*)pMotionElement->Next;
+		delete pMotionElement;
+		pMotionElement = pNext;
 	}
-	m_MotionEList.Release();
-
+	m_MotionEList.Init();
 }
 
 //======================================================================
@@ -187,10 +186,11 @@ void CMotionFrame::InitData( void )
 	memset( m_Name, 0x00, sizeof(m_Name) );
 	CMotionElement *pMotionElement = (CMotionElement*)m_MotionEList.Top();
 	while( pMotionElement ) {
-		pMotionElement->~CMotionElement();
-		pMotionElement = (CMotionElement*)pMotionElement->Next;
+		CMotionElement *pNext = (CMotionElement*)pMotionElement->Next;
+		delete pMotionElement;
+		pMotionElement = pNext;
 	}
-	m_MotionEList.Release();
+	m_MotionEList.Init();
 }
 
 //======================================================================
@@ -376,7 +376,7 @@ float CMotionElement::GetFinalTime( void )
 {
 	float Time = 0.f;
 
-	if( m_pRotationKeys ) Time = (float)m_pRotationKeys[m_RotationKeyNum-1].Time;
+	if( m_pRotationKeys && m_RotationKeyNum > 0 ) Time = (float)m_pRotationKeys[m_RotationKeyNum-1].Time;
 	return Time;
 }
 
@@ -587,10 +587,8 @@ bool CMotionElement::AddMotionElement( CMotionElement *pAnimElement )
 //======================================================================
 //		拡大縮小キー取得
 //======================================================================
-D3DXMATRIX *CMotionElement::GetMotionScaling( float time )
+void CMotionElement::GetMotionScaling( float time, D3DXMATRIX *oMatrix )
 {
-	static D3DXMATRIX Matrix;
-
 	unsigned long KeyNum = m_ScalingKeyNum;
 	KEYSCALING *pKeys = m_pScalingKeys;
 
@@ -614,18 +612,14 @@ D3DXMATRIX *CMotionElement::GetMotionScaling( float time )
 
 	D3DXVECTOR3 vScale;
 	D3DXVec3Lerp( &vScale, &pKeys[Key0].Scale, &pKeys[Key1].Scale, LerpValue );
-	D3DXMatrixScaling( &Matrix, vScale.x, vScale.y, vScale.z );
-
-	return &Matrix;
+	D3DXMatrixScaling( oMatrix, vScale.x, vScale.y, vScale.z );
 }
 
 //======================================================================
 //		移動キー取得
 //======================================================================
-D3DXMATRIX *CMotionElement::GetMotionTranslate( float time )
+void CMotionElement::GetMotionTranslate( float time, D3DXMATRIX *oMatrix )
 {
-	static D3DXMATRIX Matrix;
-
 	unsigned long KeyNum = m_TranslateKeyNum;
 	KEYTRANSLATION *pKeys = m_pTranslateKeys;
 
@@ -649,18 +643,14 @@ D3DXMATRIX *CMotionElement::GetMotionTranslate( float time )
 
 	D3DXVECTOR3 vPos;
 	D3DXVec3Lerp( &vPos, &pKeys[Key0].Pos, &pKeys[Key1].Pos, LerpValue );
-	D3DXMatrixTranslation( &Matrix, vPos.x, vPos.y, vPos.z );
-
-	return &Matrix;
+	D3DXMatrixTranslation( oMatrix, vPos.x, vPos.y, vPos.z );
 }
 
 //======================================================================
 //		回転キー取得
 //======================================================================
-D3DXMATRIX *CMotionElement::GetMotionRotation( float time )
+void CMotionElement::GetMotionRotation( float time, D3DXMATRIX *oMatrix )
 {
-	static D3DXMATRIX Matrix;
-
 	unsigned long KeyNum = m_RotationKeyNum;
 	KEYROTATION *pKeys = m_pRotationKeys;
 
@@ -696,42 +686,35 @@ D3DXMATRIX *CMotionElement::GetMotionRotation( float time )
 	q1.w = pKeys[Key1].Quat.w;
 
 	D3DXQuaternionSlerp( &quat, &q0, &q1, LerpValue );
-	D3DXMatrixRotationQuaternion( &Matrix, &quat );
-
-	return &Matrix;
+	D3DXMatrixRotationQuaternion( oMatrix, &quat );
 }
 //= == == == == == == == == == == == == == == == == == == == == == == == == == == == == == == == == == == =
 //		Animation Matrix 生成
 //======================================================================
-D3DXMATRIX *CMotionElement::GetAnimationMatrix(int keyNo,D3DXMATRIX *iMatrix)
+void CMotionElement::GetAnimationMatrix(int keyNo, D3DXMATRIX *iMatrix, D3DXMATRIX *oMatrix)
 {
-	static D3DXMATRIX oMatrix;
 	D3DXVECTOR3 vCT(0.f, 0.f, 0.f);
-	D3DXMatrixIdentity(&oMatrix);
+	D3DXMatrixIdentity(oMatrix);
 
-	if ((m_RotationKeyNum + m_TranslateKeyNum + m_ScalingKeyNum) <= 0) return  &oMatrix;
+	if ((m_RotationKeyNum + m_TranslateKeyNum + m_ScalingKeyNum) <= 0) return;
 
 	KEYROTATION		*pKeys1 = m_pRotationKeys;
 	KEYTRANSLATION	*pKeys2 = m_pTranslateKeys;
 	KEYSCALING		*pKeys3 = m_pScalingKeys;
 
 	D3DXVec3TransformCoord(&vCT, &vCT, iMatrix);
-//	D3DXMatrixTransformation(&oMatrix, NULL, NULL, NULL, NULL, &pKeys1[keyNo].Quat, NULL);
-	D3DXMatrixTransformation(&oMatrix, &vCT, &pKeys1[keyNo].Quat, &pKeys3[keyNo].Scale, &vCT, &pKeys1[keyNo].Quat, &pKeys2[keyNo].Pos);
-
-	return &oMatrix;
+	D3DXMatrixTransformation(oMatrix, &vCT, &pKeys1[keyNo].Quat, &pKeys3[keyNo].Scale, &vCT, &pKeys1[keyNo].Quat, &pKeys2[keyNo].Pos);
 }
 
 //======================================================================
 //		Matrix 生成
 //======================================================================
-D3DXMATRIX *CMotionElement::GetMotionMatrix(float time, D3DXMATRIX *iMatrix )
+void CMotionElement::GetMotionMatrix(float time, D3DXMATRIX *iMatrix, D3DXMATRIX *oMatrix)
 {
-	static D3DXMATRIX oMatrix;
 	D3DXVECTOR3 vCT(0.f, 0.f, 0.f), vPos, vScale;
 
-	D3DXMatrixIdentity(&oMatrix);
-	if ((m_RotationKeyNum + m_TranslateKeyNum + m_ScalingKeyNum) <= 0) return  &oMatrix;
+	D3DXMatrixIdentity(oMatrix);
+	if ((m_RotationKeyNum + m_TranslateKeyNum + m_ScalingKeyNum) <= 0) return;
 
 	unsigned long KeyNum = m_RotationKeyNum;
 	KEYROTATION *pKeys1 = m_pRotationKeys;
@@ -775,20 +758,36 @@ D3DXMATRIX *CMotionElement::GetMotionMatrix(float time, D3DXMATRIX *iMatrix )
 	D3DXVec3Lerp(&vPos, &pKeys2[Key0].Pos, &pKeys2[Key1].Pos, LerpValue);
 	D3DXVec3Lerp(&vScale, &pKeys3[Key0].Scale, &pKeys3[Key1].Scale, LerpValue);
 	D3DXVec3TransformCoord(&vCT, &vCT, iMatrix);
-	D3DXMatrixTransformation(&oMatrix, &vCT, &quat, &vScale, &vCT, &quat, &vPos);
-
-	return &oMatrix;
+	D3DXMatrixTransformation(oMatrix, &vCT, &quat, &vScale, &vCT, &quat, &vPos);
 }
+//------------------------------------------------------------------------------------------//
+//								CModelPoseState												//
+//------------------------------------------------------------------------------------------//
+CModelPoseState::CModelPoseState()
+{
+	for ( int i = 0; i < 128; i++ ) {
+		D3DXMatrixIdentity( &m_boneWorld[i] );
+		m_motionArray[i].InitData();
+	}
+	m_timeInternal = 0.f;
+}
+
+CModelPoseState::~CModelPoseState()
+{
+	for ( int i = 0; i < 128; i++ ) {
+		m_motionArray[i].InitData();
+	}
+}
+
 //======================================================================
 //		Matrix 生成2
 //======================================================================
-D3DXMATRIX *CMotionElement::GetMotionMatrix2(float time)
+void CMotionElement::GetMotionMatrix2(float time, D3DXMATRIX *oMatrix)
 {
-	static D3DXMATRIX oMatrix;
 	D3DXVECTOR3 vCT(0.f, 0.f, 0.f), vPos, vScale;
 
-	D3DXMatrixIdentity(&oMatrix);
-	if ((m_RotationKeyNum + m_TranslateKeyNum + m_ScalingKeyNum) <= 0) return  &oMatrix;
+	D3DXMatrixIdentity(oMatrix);
+	if ((m_RotationKeyNum + m_TranslateKeyNum + m_ScalingKeyNum) <= 0) return;
 
 	unsigned long KeyNum = m_RotationKeyNum;
 	KEYROTATION *pKeys1 = m_pRotationKeys;
@@ -831,7 +830,5 @@ D3DXMATRIX *CMotionElement::GetMotionMatrix2(float time)
 	D3DXQuaternionSlerp(&quat, &q0, &q1, LerpValue);
 	D3DXVec3Lerp(&vPos, &pKeys2[Key0].Pos, &pKeys2[Key1].Pos, LerpValue);
 	D3DXVec3Lerp(&vScale, &pKeys3[Key0].Scale, &pKeys3[Key1].Scale, LerpValue);
-	D3DXMatrixTransformation(&oMatrix, &vCT, &quat, &vScale, &vCT, &quat, &vPos);
-
-	return &oMatrix;
+	D3DXMatrixTransformation(oMatrix, &vCT, &quat, &vScale, &vCT, &quat, &vPos);
 }

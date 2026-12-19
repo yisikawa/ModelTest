@@ -5,14 +5,8 @@
 #include <iostream>
 #include <string>
 #include <stdio.h>
-#include "Dx.h"
-#include "Render.h"
 #include "Model.h"
-//Function
-DWORD _GetFileNameFromIDsub(DWORD dwV,DWORD dwID);
-BOOL GetFileNameFromDno(LPSTR filename,DWORD dwID);
-BOOL GetFileNameFromDir(LPSTR filename,char *DataName );
-DWORD	ConvertStr2Dno( char* DataName );
+#include "PathUtil.h"
 // DEFINE
 #define SAFE_RELEASE(p)		if ( (p) != NULL ) { (p)->Release(); (p) = NULL; }
 #define SAFE_DELETES(p)		if ( (p) != NULL ) { delete [] (p); (p) = NULL; }
@@ -23,24 +17,6 @@ DWORD	ConvertStr2Dno( char* DataName );
 extern const D3DXMATRIX matrixMirrorX(-1.0f,0,0,0,  0, 1.0f,0,0,  0,0, 1.0f,0,  0,0,0,1.0f);
 extern const D3DXMATRIX matrixMirrorY( 1.0f,0,0,0,  0,-1.0f,0,0,  0,0, 1.0f,0,  0,0,0,1.0f);
 extern const D3DXMATRIX matrixMirrorZ( 1.0f,0,0,0,  0, 1.0f,0,0,  0,0,-1.0f,0,  0,0,0,1.0f);
-// グローバル
-extern	CPC			*pPC;
-extern	CNPC		*pNPC;
-extern	bool		g_mPCFlag;
-		int			g_mPCMotion = 0; // 0:default 1:attack 2:emotion 3:WS
-extern	BOOL		g_mIsUseSoftware;
-extern	LIGHTDATA	g_mLight,g_mLightbase;
-extern	D3DXMATRIX	g_mProjection, g_mView;
-extern	D3DXVECTOR3	g_mAt,g_mEye,g_mUp;
-extern	float		g_mTime;
-extern	float		g_mLightDist;
-extern	D3DXVECTOR3	g_mLightPosition;
-extern	D3DXMATRIX	g_mViewLight;					// ライトから見た場合のビューマトリックス
-extern	bool		g_mDispToon,g_mDispToon2,g_mDispBone;
-extern	int			g_mDispBoneNo,g_mShlBoneNoR,g_mShlBoneNoL;
-extern	char		g_meshPath[];
-extern	char		g_texPath[];
-
 // 二刀流コンバートテーブル
 int g_mBLCnvTbl[9][10] = {
 	0,1,2,2,0,0,0,3,0,0,		// HM
@@ -440,9 +416,7 @@ long CList::Size( void )
 CData::CData()
 {
 	m_Time					= 0;
-	m_pInputLayout			= NULL;
 	m_VertexSize			= 0;
-	m_pVertexShader			= NULL;
 	m_Materials.Init();
 
 	D3DXMatrixIdentity( &m_mRootTransform );
@@ -471,25 +445,6 @@ CData::~CData()
 //
 //======================================================================
 
-bool convert_path(char* src, const char* base) {
-	// 検索の目印となる文字列（ゲームのデータフォルダ名）
-	static const char* search_term = "ROM";
-	// 新しいベースディレクトリ
-	static const char* new_base = base;
-	// "ROM\" が出現する位置を検索
-	const char* relative_path = strstr(src, search_term);
-	if (relative_path != NULL) {
-		// 新しいベースパスと相対パスを結合
-		// snprintfを使うことでバッファオーバーフローを防ぎつつ結合可能です
-		snprintf(src, strlen(src), "%s%s", new_base, relative_path);
-		return true;
-	}
-	else {
-		return false;
-	}
-}
-
-
 HRESULT CData::LoadTextureFromFile( char *FileName  )
 {
 	HRESULT hr							= S_OK;
@@ -502,8 +457,8 @@ HRESULT CData::LoadTextureFromFile( char *FileName  )
 	unsigned long	cnt;
 
 	strcpy(path, FileName);
-	if (strlen(g_texPath) > 0) {
-		convert_path(path, g_texPath);
+	if ( !m_pConfig->texRedirectPath.empty() ) {
+		convert_path( path, sizeof(path), m_pConfig->texRedirectPath.c_str() );
 	}
 	HANDLE	hFile = CreateFile(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_ARCHIVE, NULL);
 	if( hFile!=INVALID_HANDLE_VALUE ){
@@ -539,51 +494,34 @@ HRESULT CData::LoadTextureFromFile( char *FileName  )
 			UINT yy = *(UINT*)(pdat+pos+33+8);
 			DWORD fourCC = *(DWORD*)(pdat+pos+33+0x28);
 
-			D3D11_TEXTURE2D_DESC texDesc = {};
-			texDesc.Width            = xx;
-			texDesc.Height           = yy;
-			texDesc.MipLevels        = 1;
-			texDesc.ArraySize        = 1;
-			texDesc.SampleDesc.Count = 1;
-			texDesc.Usage            = D3D11_USAGE_DEFAULT;
-			texDesc.BindFlags        = D3D11_BIND_SHADER_RESOURCE;
-
-			D3D11_SUBRESOURCE_DATA initData = {};
-			BYTE *pTempBuf = nullptr;
-
-			if( fourCC == 'DXT3' ){
-				texDesc.Format           = DXGI_FORMAT_BC2_UNORM;
-				initData.pSysMem         = pdat+pos+33+0x28+12;
-				initData.SysMemPitch     = ((xx+3)/4) * 16;
-			} else if( fourCC == 'DXT1' ){
-				texDesc.Format           = DXGI_FORMAT_BC1_UNORM;
-				initData.pSysMem         = pdat+pos+33+0x28+12;
-				initData.SysMemPitch     = ((xx+3)/4) * 8;
+			// CPU 側テクスチャデータを保持する
+			CPUTextureData cpuTex;
+			cpuTex.width  = (int)xx;
+			cpuTex.height = (int)yy;
+			if( fourCC == 'DXT3' ) {
+				cpuTex.format = CPUTextureFormat::BC2;
+				cpuTex.pitch  = ((int)xx + 3) / 4 * 16;
+				const size_t bytes = (size_t)cpuTex.pitch * (((int)yy + 3) / 4);
+				const BYTE* src = (const BYTE*)(pdat + pos + 33 + 0x28 + 12);
+				cpuTex.pixels.assign( src, src + bytes );
+			} else if( fourCC == 'DXT1' ) {
+				cpuTex.format = CPUTextureFormat::BC1;
+				cpuTex.pitch  = ((int)xx + 3) / 4 * 8;
+				const size_t bytes = (size_t)cpuTex.pitch * (((int)yy + 3) / 4);
+				const BYTE* src = (const BYTE*)(pdat + pos + 33 + 0x28 + 12);
+				cpuTex.pixels.assign( src, src + bytes );
 			} else {
-				texDesc.Format           = DXGI_FORMAT_B8G8R8A8_UNORM;
-				pTempBuf = new BYTE[xx * yy * 4];
+				cpuTex.format = CPUTextureFormat::BGRA8;
+				cpuTex.pitch  = (int)xx * 4;
+				cpuTex.pixels.resize( (size_t)xx * yy * 4 );
 				BYTE  *idx = (BYTE* )(pdat+pos+33+0x28+0x400);
 				DWORD *pal = (DWORD*)(pdat+pos+33+0x28);
-				DWORD *pp  = (DWORD*)pTempBuf;
+				DWORD *pp  = (DWORD*)cpuTex.pixels.data();
 				for( DWORD jy=0; jy<yy; jy++ )
 					for( DWORD jx=0; jx<xx; jx++ )
 						pp[(yy-jy-1)*xx+jx] = pal[idx[jy*xx+jx]];
-				initData.pSysMem         = pTempBuf;
-				initData.SysMemPitch     = xx * 4;
 			}
-
-			ID3D11Texture2D *pTex2D = nullptr;
-			hr = GetDevice()->CreateTexture2D( &texDesc, &initData, &pTex2D );
-			delete[] pTempBuf;
-			if( FAILED(hr) ) break;
-
-			ID3D11ShaderResourceView *pSRV = nullptr;
-			hr = GetDevice()->CreateShaderResourceView( pTex2D, nullptr, &pSRV );
-			pTex2D->Release();
-			if( FAILED(hr) ) break;
-
-			pMaterial->SetTexture( pSRV );
-			pSRV->Release();
+			pMaterial->SetTextureData( cpuTex );
 			break;
 		}
 		pos+=next;
@@ -980,46 +918,4 @@ void CData::GetZAxis( D3DXVECTOR3 &pos )
 	pos.x = mat._31;
 	pos.y = mat._32;
 	pos.z = mat._33;
-}
-
-//======================================================================
-//
-//		スクリーンでの位置
-//
-//		カメラの前方にある場合はX,Y座標は0～1が格納される。
-//		カメラの後方にある場合の値は不定。
-//
-//	input
-//		D3DXVECTOR4 &pos		: 位置を格納するベクトル
-//
-//	output
-//		true カメラの前 / false カメラの後ろ
-//
-//======================================================================
-bool CData::GetScreenPosition( D3DXVECTOR4 &pos )
-{
-	// オブジェクト×ビュー×投影のマトリクスを取得
-	D3DXMATRIX mat;
-	GetMatrix( mat );
-	D3DXMATRIX mTransform = mat * g_mView * g_mProjection;
-
-	// スクリーン座標の算出
-	float x = mTransform._41;
-	float y = mTransform._42;
-	float z = mTransform._43;
-	float w = mTransform._44;
-	float sz = z / w;
-
-	// オブジェクトがカメラの前方にある場合
-	if ( (sz >= 0.0f) && (sz < w) )
-	{
-		pos.x = (1.0f+(x/w)) * 0.5f;
-		pos.y = (1.0f-(y/w)) * 0.5f;
-		pos.z = sz;
-		pos.w = w;
-
-		return true;
-	}
-
-	return false;
 }

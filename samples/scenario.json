@@ -1,0 +1,36 @@
+{
+  "actors": [
+    {
+      "id": "pc1",
+      "kind": "pc",
+      "type": 0,
+      "race": "1-27-82",
+      "face": "1-27-87",
+      "head": "1-27-103",
+      "body": "1-28-7",
+      "hands": "1-28-52",
+      "legs": "1-28-84",
+      "feet": "1-28-116",
+      "weaponR": "1-29-20",
+      "weaponL": "0-0-0",
+      "weaponRanged": "0-0-0",
+      "transform": { "pos": [0, 0, 0], "rotY": 0 }
+    },
+    {
+      "id": "npc1",
+      "kind": "npc",
+      "body": "1-3-2",
+      "transform": { "pos": [1.5, 0, -0.5], "rotY": 180 }
+    }
+  ],
+  "cues": [
+    { "time": 0.0, "actor": "pc1", "action": "play", "motion": "idl", "loop": true },
+    { "time": 0.0, "actor": "npc1", "action": "play", "motion": "idl", "loop": true },
+    { "time": 1.0, "actor": "pc1", "action": "moveTo", "to": [1, 0, 1], "duration": 1.0, "easing": "smooth" },
+    { "time": 2.0, "actor": "npc1", "action": "face", "target": "pc1" },
+    { "time": 3.0, "actor": "pc1", "action": "event", "name": "wave" },
+    { "time": 3.5, "actor": "npc1", "action": "visible", "visible": false },
+    { "time": 4.0, "actor": "npc1", "action": "visible", "visible": true },
+    { "time": 4.5, "actor": "pc1", "action": "rotateTo", "rotY": 180, "duration": 1.0, "easing": "smooth" }
+  ]
+}

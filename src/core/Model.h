@@ -1,11 +1,11 @@
-﻿
+
 #pragma once
 
 //======================================================================
 // INCLUDE
 //======================================================================
-#include <fbxsdk.h>
-#include "DxMath.h"
+#include <windows.h>
+#include "ewhm/ewhm.h"
 #include <vector>
 #include <unordered_map>
 
@@ -22,6 +22,7 @@ class CMesh;
 class CBone;
 class CMotionFrame;
 class CModel;
+class ModelExportContext;
 #pragma pack(push,2)
 
 typedef struct{
@@ -110,7 +111,6 @@ typedef struct
 
 #pragma pack(pop)
 
-// FVF_BLENDVERTEX は DX11 では Input Layout で表現 (Dx.cpp InitShaders 参照)
 
 typedef struct
 {
@@ -218,7 +218,7 @@ protected:
 	short				m_DispLevel;
 
 public:
-	D3D11_PRIMITIVE_TOPOLOGY m_PrimitiveType;
+	ewhm::Topology		m_PrimitiveType;
 	int					m_texNo,m_NumElement,m_Level;
 	int					m_MinIdx,m_MaxIdx;
 	CMaterial			*m_pMaterial;
@@ -227,12 +227,22 @@ public:
 
 	virtual	void SetDispLevel( short DispLevel ) { m_DispLevel = DispLevel; }
 	virtual	int	 GetDispLevel( void ) { return (int)m_DispLevel; }
-	virtual void SetData( D3D11_PRIMITIVE_TOPOLOGY PrimitiveType, unsigned long index_start, unsigned long face_count );
-	virtual D3D11_PRIMITIVE_TOPOLOGY GetPrimitiveType( void );
+	virtual void SetData( ewhm::Topology PrimitiveType, unsigned long index_start, unsigned long face_count );
+	virtual ewhm::Topology GetPrimitiveType( void );
 	virtual unsigned long GetIndexStart( void );
 	virtual unsigned long GetFaceCount( void );
 }
 CStream, LPCStream;
+
+enum class CPUTextureFormat { None, BC1, BC2, BGRA8 };
+
+struct CPUTextureData {
+	int                        width  = 0;
+	int                        height = 0;
+	CPUTextureFormat           format = CPUTextureFormat::None;
+	int                        pitch  = 0;   // BC1/BC2: ブロック行バイト数、BGRA8: width*4
+	std::vector<unsigned char> pixels;      // BC1/BC2 はブロックデータ、BGRA8 は width*height*4
+};
 
 //======================================================================
 // マテリアルクラス
@@ -249,17 +259,17 @@ protected:
 	}					m_Material;
 	unsigned long		m_IndexStart;
 	unsigned long		m_FaceCount;
+	CPUTextureData		m_TextureData;
 
 public:
 	char				m_Name[18];
-	ID3D11ShaderResourceView *m_pTexture;
 	CMaterial();
 	virtual ~CMaterial();
 	virtual void SetName( char *pName ) { strcpy(m_Name,pName); }
 	virtual char* GetName(void) { return m_Name; }
 	virtual void SetData( unsigned long index_start, unsigned long face_count );
-	virtual void SetTexture( ID3D11ShaderResourceView *pSRV );
-	virtual ID3D11ShaderResourceView *GetTexture( void );
+	virtual void SetTextureData( const CPUTextureData& data );
+	virtual const CPUTextureData& GetTextureData( void ) const;
 	virtual unsigned long GetIndexStart( void );
 	virtual unsigned long GetFaceCount( void );
 }
@@ -271,9 +281,13 @@ CMaterial, LPCMaterial;
 typedef class CMesh : public CListBase
 {
 	friend class CModel;
+	friend class ModelFbxExporter;
+	friend class ModelExportContext;
+	friend class ewhm::ModelAsset;
 
 protected:
 	bool					m_FlipFlag;
+	bool					m_isPC = false;	// 表示判定（DispLevel/DispCheck）を PC 扱いで行うか
 	short					m_PartsNo;
 	short					m_DispLevel;
 	short					m_DispCheck;
@@ -284,8 +298,6 @@ protected:
 
 public:
 	unsigned long			m_NumVertices,m_NumFaces,m_NumIndex,m_VBSize,m_IBSize,m_FVF;
-	ID3D11Buffer			*m_lpVB1, *m_lpVB2;
-	ID3D11Buffer			*m_lpIB;
 	CUSTOMVERTEX			*m_pCPUVertices;   // CPU側コピー VB1 (Conv1データ、ファイル出力用)
 	CUSTOMVERTEX			*m_pCPUVertices2;  // CPU側コピー VB2 (Conv2データ、ボーン2用)
 	WORD					*m_pCPUIndices;
@@ -297,6 +309,8 @@ public:
 
 	virtual	void SetFlipFlag( bool FlipFlag ) { m_FlipFlag = FlipFlag; }
 	virtual bool GetFlipFlag( void ) { return m_FlipFlag; }
+	virtual void SetIsPC( bool isPC ) { m_isPC = isPC; }
+	virtual bool IsPC( void ) const { return m_isPC; }
 	virtual void SetPartsNo( short PartsNo ) { m_PartsNo = PartsNo; }
 	virtual	int	 GetPartsNo( void ) { return (int)m_PartsNo; }
 	virtual void SetDispLevel( short DispLevel ) { m_DispLevel = DispLevel; }
@@ -343,6 +357,8 @@ CMesh, *LPCMesh;
 typedef class CMotionElement : public CListBase
 {
 	friend class CModel;
+	friend class ModelFbxExporter;
+	friend class ModelExportContext;
 
 protected:
 	// モーションデータ
@@ -365,12 +381,12 @@ public:
 	virtual void AddMotion( int No, int Keys,
 					float Times, DAT2B *bDat, float *fDat);
 	virtual	float		GetFinalTime( void );
-	virtual D3DXMATRIX *GetMotionMatrix(float time, D3DXMATRIX *iMatrix);
-	virtual D3DXMATRIX *GetMotionMatrix2(float time);
-	virtual D3DXMATRIX *GetAnimationMatrix(int keyNo, D3DXMATRIX *iMatrix);
-	virtual D3DXMATRIX *GetMotionScaling(float time);
-	virtual D3DXMATRIX *GetMotionTranslate( float time );
-	virtual D3DXMATRIX *GetMotionRotation( float time );
+	virtual void GetMotionMatrix(float time, D3DXMATRIX *iMatrix, D3DXMATRIX *oMatrix);
+	virtual void GetMotionMatrix2(float time, D3DXMATRIX *oMatrix);
+	virtual void GetAnimationMatrix(int keyNo, D3DXMATRIX *iMatrix, D3DXMATRIX *oMatrix);
+	virtual void GetMotionScaling(float time, D3DXMATRIX *oMatrix);
+	virtual void GetMotionTranslate( float time, D3DXMATRIX *oMatrix );
+	virtual void GetMotionRotation( float time, D3DXMATRIX *oMatrix );
 	virtual int			SetBoneNo(int BoneNo);
 	virtual int			GetBoneNo(void);
 	virtual	bool		CopyMotionElement( CMotionElement *pAnimElement);
@@ -405,6 +421,8 @@ CMotionFrame, LPCMotionFrame;
 typedef class CBone : public CListBase
 {
 	friend class CModel;
+	friend class ModelFbxExporter;
+	friend class ModelExportContext;
 
 protected:
 	CBone					*m_pParent;
@@ -442,13 +460,15 @@ typedef class CData : public CListBase
 {
 protected:
 	float						m_Time;
-	ID3D11InputLayout			*m_pInputLayout;
 	unsigned long				m_VertexSize;
-	ID3D11VertexShader			*m_pVertexShader;
 
 	D3DXMATRIX					m_mRootTransform;
 
+	// フェーズ2: パス解決設定（ModelAsset が所有する EngineConfig を指す）
+	const ewhm::EngineConfig*	m_pConfig = nullptr;
+
 public:
+	virtual void SetEngineConfig( const ewhm::EngineConfig* cfg ) { m_pConfig = cfg; }
 	CList						m_Materials;
 	CData();
 	virtual ~CData();
@@ -479,7 +499,6 @@ public:
 	virtual void	GetXAxis( D3DXVECTOR3 &pos );
 	virtual void	GetYAxis( D3DXVECTOR3 &pos );
 	virtual void	GetZAxis( D3DXVECTOR3 &pos );
-	virtual bool	GetScreenPosition( D3DXVECTOR4 &pos );
 }
 CData, *LPCData;
 
@@ -511,38 +530,42 @@ struct WELDED_VERTEX {
 	int originalIndex;
 };
 
-struct MeshContext {
-	std::vector<int>           vertexRemap;    // [localVertexIdx] -> weldedIdx (0-based per mesh)
-	std::vector<WELDED_VERTEX> weldedVertices; // このメッシュ専用のユニーク頂点
-};
-
-struct PartMeshSource {
-	CMesh*      mesh;
-	MeshContext meshContext;
-	int         baseIndex;
-};
-
-struct PartMeshContext {
-	std::vector<PartMeshSource> sources;
-	std::vector<WELDED_VERTEX>  weldedVertices;
+// インスタンスごとのポーズ状態（アセットの CModel を変更せずに評価する）
+struct CModelPoseState {
+	D3DXMATRIX		m_boneWorld[128];		// アセットルート変換込みのボーンワールド
+	CMotionElement	m_motionArray[128];		// アクティブモーション
+	float			m_timeInternal = 0.f;	// 内部単位（秒×3000）
+	CModelPoseState();
+	~CModelPoseState();
 };
 
 typedef class CModel : public CData
 {
+	friend class ModelFbxExporter;
+	friend class ModelExportContext;
+	friend class ewhm::ModelAsset;
 protected:
 	char					m_MotionName[64];
 	CList					m_Meshs;
 	std::vector<int>		m_vertexRemap;
 	std::vector<WELDED_VERTEX> m_weldedVertices;
+	bool					m_isPC = false;		// PC モデルか（DispLevel/DispCheck の扱い）
+
+	template <size_t N>
+	bool ResolveDno( char (&out)[N], DWORD dno ) const;
 
 public:
 	CList					m_motions;
+	CList					m_motionSets[4];	// 0 Default, 1 Battle, 2 Emote, 3 WeaponSkill
+	bool					m_motionSetLoaded[4] = { false, false, false, false };
 	int						m_nMesh, m_nBone;
 	CBone					m_Bones[128];
 	CMotionElement			m_MotionArray[128];
 	CModel();
 	virtual ~CModel();
 	virtual int		GetBoneParentNo( int bnum ) { if( bnum>=0 && bnum<m_nBone ) return m_Bones[bnum].m_mParent;return -1; }
+	virtual void	SetIsPC( bool isPC ) { m_isPC = isPC; }
+	virtual bool	IsPC( void ) const { return m_isPC; }
 	virtual void	ClearMotion( void );
 	virtual void	SetMotionName( char *MotionName ) { strcpy(m_MotionName,MotionName); }
 	virtual char*	GetMotionName( void ) { return m_MotionName; }
@@ -552,82 +575,24 @@ public:
 	virtual HRESULT LoadMeshFromFile( char *filename, unsigned long FVF, int PartsNo );
 	virtual	int		LoadInfoFromFile( char *FileName, int Offset );
 	virtual HRESULT LoadMotionFromFile( char *filename );
+	virtual HRESULT LoadMotionFromFileTo( char *filename, CList& dest );
 	virtual bool	SetMotion3FromList( int Type, char *MotionName );
 	virtual bool	SetMotion4FromList( int Type, char *MotionName );
+	// モーション種類別ライブラリ
+	virtual bool	EnsureMotionSetLoaded( ewhm::MotionSet set );
+	virtual bool	ApplyMotionFromSet( ewhm::MotionSet set, const char* motionName, CMotionElement* motionArray );
+	virtual std::vector<std::string> GetMotionNamesFromSet( ewhm::MotionSet set ) const;
+	// インスタンスポーズ評価（アセットのボーン/モーションを変更しない）
+	virtual void	EvaluatePose( CModelPoseState& st ) const;
+	virtual void	ComputeBindPose( CModelPoseState& st ) const;
 	virtual void	InitTransform( void );
 	virtual	float	MaxMotionTime( void );
 	virtual void	InitialTransform(void);
 	virtual void	BindPoseTransform(void);
 	virtual void	DynamicTransform(void);
 	virtual bool	GetBoneWorldAABB( D3DXVECTOR3 &vMin, D3DXVECTOR3 &vMax );
-	virtual unsigned long Rendering(void);
-	virtual void	ShadowRendering(void);
 	virtual void	RotateZero( D3DXMATRIX *mat );
-	virtual bool	saveMQO(char *FPath, char *FName);
-	virtual int		totalVertex(void);
-	virtual int		totalFace(void);
-	virtual int		countBone2Ver(int boneNo);
-	virtual void	OptimizeVertices(bool enable);
-	virtual bool	outputBone2VerNo(FILE *fd, int boneNo);
-	virtual bool	outputBone2VerWeight(FILE *fd, int boneNo);
-	virtual bool	saveX(char *FPath, char *FName);
-	virtual bool	saveFBX(char* FPath, char* FName, bool withAnimation = true);
-	virtual bool	outputConvMatrix(FILE *fd, D3DXMATRIX *iMatrix);
-	virtual bool	outputMatrix(FILE *fd, D3DXMATRIX *iMatrix);
-	virtual bool	outputMatrixSub(FILE *fd, D3DXMATRIX *iMatrix);
-	virtual bool	outputMeshX(char *FPath, char *FName, FILE *fd);
-	virtual bool	outputMultiMeshX(char *FPath, char *Fname, FILE *fd);
-	virtual bool	outputVertex(FILE *fd);
-	virtual bool	outputFace(FILE* fd);
-	virtual bool	outputFBXVertex(FbxMesh *pfbxMesh);
-	virtual bool	outputFBXFace(FbxMesh* pfbxMesh, FbxLayerElementMaterial* pMaterialElement);
-	virtual bool	outputFBXBone(FbxNode* pRootNode,FbxScene* pScene,FbxMesh *pMesh);
-	virtual bool	SetFBXBone2VerNo(FbxCluster* pCBCluster, int boneNo);
-	virtual bool    outputFBXAnimation(FbxScene* pShene, const std::unordered_map<std::string, FbxNode*>& nodeMap);
-	virtual bool	outputNormal(FILE *fd);
-	virtual bool	outputNormalFace(FILE *fd);
-	virtual bool	outputTexCoord(FILE *fd);
-	virtual bool	outputVerDup(FILE *fd);
-	virtual bool	outputMaterialList(char *FPath, char *FName, FILE *fd);
-	virtual bool	outputMaterial(char *FPath, char *FName, FILE *fd);
-	virtual bool	outputSkinX(FILE *fd);
-	virtual bool	outputSkinWeights(FILE *fd, int boneNo);
-	virtual bool    outputFrameX(FILE *fd);
-	virtual int     outputFrameXsub(FILE *fd,int boneNo); 
-	virtual bool    outputAnimationSet(FILE *fd,char *nameMotion);
-	virtual bool    outputAnimationX(FILE *fd,int boneNo);
-	virtual bool	outputTex(char *FPath, char *FName, FILE *fd);
-	virtual bool	outputMesh( FILE *fd);
-	virtual bool    outputVerFace( FILE *fd, int partsNo, int type );
-	virtual int		countParts( int partsNo );
 	virtual bool    ConvertMesh(void);
-
-	// per-mesh FBX出力（マルチメッシュ対応）
-	virtual void OptimizeVerticesForMesh(CMesh* pMesh, MeshContext& ctx, bool enable);
-	virtual bool outputFBXVertexForMesh(FbxMesh* pfbxMesh, const MeshContext& ctx);
-	virtual bool outputFBXFaceForMesh(FbxMesh* pfbxMesh, CMesh* pMesh,
-	                                   FbxLayerElementMaterial* pMatElem, const MeshContext& ctx);
-	virtual bool createFBXBoneNodes(FbxNode* pRootNode, FbxScene* pScene,
-	                                 FbxNode*& outRootBoneNode,
-	                                 std::vector<FbxNode*>& outBoneNodes,
-	                                 FbxPose* bindPose);
-	virtual bool attachFBXSkinToMesh(FbxScene* pScene, FbxMesh* pfbxMesh, CMesh* srcMesh,
-	                                  int meshIdx, FbxNode* rootBoneNode,
-	                                  const std::vector<FbxNode*>& boneNodes,
-	                                  const MeshContext& ctx);
-	virtual bool SetFBXBone2VerNoForMesh(FbxCluster* pCluster, int boneNo,
-	                                      CMesh* pMesh, const MeshContext& ctx);
-	virtual int  countBone2VerForMesh(int boneNo, const MeshContext& ctx);
-
-	// per-parts FBX出力（PartsNo単位でCMeshを集約）
-	virtual void OptimizeVerticesForPart(const std::vector<CMesh*>& meshes, PartMeshContext& ctx, bool enable);
-	virtual bool outputFBXVertexForPart(FbxMesh* pfbxMesh, const PartMeshContext& ctx);
-	virtual bool outputFBXFaceForPart(FbxMesh* pfbxMesh, FbxLayerElementMaterial* pMatElem, const PartMeshContext& ctx);
-	virtual int  countBone2VerForPart(int boneNo, const PartMeshContext& ctx);
-	virtual bool SetFBXBone2VerNoForPart(FbxCluster* pCluster, int boneNo, const PartMeshContext& ctx);
-	virtual bool attachFBXSkinToPart(FbxScene* pScene, FbxMesh* pfbxMesh, int partsNo,
-	                                  FbxNode* rootBoneNode, const std::vector<FbxNode*>& boneNodes,
-	                                  const PartMeshContext& ctx);
 } CModel, *LPCModel;
 
 //======================================================================
@@ -659,9 +624,12 @@ public:
 	CPC();
 	virtual ~CPC();
 	virtual	bool	LoadPCParts( void );
-	virtual	bool	LoadPCMotion( void );
+	virtual	bool	LoadPCMotion( int motionType );
+	virtual	bool	LoadPCMotionTo( int motionType, CList& dest );
+	virtual	bool	EnsureMotionSetLoaded( ewhm::MotionSet set ) override;
 	virtual	bool	Get8010Flag( void );
 	virtual	bool	LoadDefaultMotion( void );
+	virtual	bool	LoadDefaultMotionTo( CList& dest );
 	virtual	void	SetInventoryInit(void);
 	virtual	bool	SetInventory( int Tag, int Data );
 	virtual bool	LoadInventory( char *FileName );
@@ -719,4 +687,6 @@ public:
 	virtual	int		GetBody(void) { return m_mBody; }
 	virtual	void	SetBody( int mBody ) { m_mBody	=	mBody; }
 	virtual bool	LoadNPCMotion();
+	virtual bool	LoadNPCMotionTo( CList& dest );
+	virtual bool	EnsureMotionSetLoaded( ewhm::MotionSet set ) override;
 } CNPC,*LPCNPC;

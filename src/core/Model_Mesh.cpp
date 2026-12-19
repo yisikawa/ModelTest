@@ -1,25 +1,17 @@
-#include "Dx.h"
 #include "Model.h"
 #include <cmath>
 
 // DEFINE
-#define SAFE_RELEASE(p)		if ( (p) != NULL ) { (p)->Release(); (p) = NULL; }
 #define SAFE_DELETES(p)		if ( (p) != NULL ) { delete [] (p); (p) = NULL; }
 #define SAFE_DELETE(p)		if ( (p) != NULL ) { delete (p); (p) = NULL; }
 
 // Model_Common.cpp で定義されているユーティリティ関数の宣言
 extern int Trim(char *s);
-extern bool convert_path(char *path, const char *target);
-extern void convert_texture_path(char *path);
-
-// 他のファイルで定義されているグローバル変数の宣言
-extern bool g_mPCFlag;
 
 // Model_Common.cpp で定義されている定数・変数の宣言
 extern const D3DXMATRIX matrixMirrorX;
 extern const D3DXMATRIX matrixMirrorY;
 extern const D3DXMATRIX matrixMirrorZ;
-extern int g_mBLCnvTbl[9][10];
 
 //------------------------------------------------------------------------------------------//																					//
 //									CStream													//																				//
@@ -34,7 +26,7 @@ CStream::CStream()
 	m_MinIdx		= 65535;
 	m_MaxIdx		= -65535;
 	m_pMaterial		= NULL;
-	m_PrimitiveType	= D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
+	m_PrimitiveType	= ewhm::Topology::TriangleList;
 	m_IndexStart	= 0;
 	m_FaceCount		= 0;
 	m_DispLevel		= 0;
@@ -53,7 +45,7 @@ CStream::~CStream()
 //======================================================================
 //		インデックスデータ設定
 //======================================================================
-void CStream::SetData( D3D11_PRIMITIVE_TOPOLOGY PrimitiveType, unsigned long index_start, unsigned long face_count )
+void CStream::SetData( ewhm::Topology PrimitiveType, unsigned long index_start, unsigned long face_count )
 {
 	m_PrimitiveType	= PrimitiveType;
 	m_IndexStart	= index_start;
@@ -63,7 +55,7 @@ void CStream::SetData( D3D11_PRIMITIVE_TOPOLOGY PrimitiveType, unsigned long ind
 //======================================================================
 //		プリミティブタイプ取得
 //======================================================================
-D3D11_PRIMITIVE_TOPOLOGY CStream::GetPrimitiveType( void )
+ewhm::Topology CStream::GetPrimitiveType( void )
 {
 	return m_PrimitiveType;
 }
@@ -96,7 +88,6 @@ unsigned long CStream::GetFaceCount( void )
 //======================================================================
 CMaterial::CMaterial()
 {
-	m_pTexture		= NULL;
 	m_IndexStart	= 0;
 	m_FaceCount		= 0;
 	memset( &m_Material, 0x00, sizeof(m_Material) );
@@ -110,7 +101,6 @@ CMaterial::CMaterial()
 //======================================================================
 CMaterial::~CMaterial()
 {
-	SAFE_RELEASE( m_pTexture );
 }
 
 //======================================================================
@@ -120,16 +110,6 @@ void CMaterial::SetData( unsigned long index_start, unsigned long face_count )
 {
 	m_IndexStart	= index_start;
 	m_FaceCount		= face_count;
-}
-
-//======================================================================
-//		テクスチャ設定
-//======================================================================
-void CMaterial::SetTexture( ID3D11ShaderResourceView *pSRV )
-{
-	SAFE_RELEASE( m_pTexture );
-	m_pTexture = pSRV;
-	if ( m_pTexture != NULL ) m_pTexture->AddRef();
 }
 
 //======================================================================
@@ -149,11 +129,19 @@ unsigned long CMaterial::GetFaceCount( void )
 }
 
 //======================================================================
-//		テクスチャ取得
+//		テクスチャデータ設定（CPU 側）
 //======================================================================
-ID3D11ShaderResourceView *CMaterial::GetTexture( void )
+void CMaterial::SetTextureData( const CPUTextureData& data )
 {
-	return m_pTexture;
+	m_TextureData = data;
+}
+
+//======================================================================
+//		テクスチャデータ取得（CPU 側）
+//======================================================================
+const CPUTextureData& CMaterial::GetTextureData( void ) const
+{
+	return m_TextureData;
 }
 
 //------------------------------------------------------------------------------------------//																				//
@@ -175,9 +163,6 @@ CMesh::CMesh()
 	m_PartsNo				= 0;
 	m_DispLevel				= 0;
 	m_FlipFlag				= false;
-	m_lpIB					= NULL;
-	m_lpVB1					= NULL;
-	m_lpVB2					= NULL;
 	m_DispCheck				= 0;
 	m_NumIndex = m_NumVertices = m_NumFaces = m_VBSize = m_IBSize = m_FVF = 0;
 	m_Stnum					= 0;
@@ -190,9 +175,6 @@ CMesh::CMesh()
 //======================================================================
 CMesh::~CMesh()
 {
-	SAFE_RELEASE( m_lpIB );
-	SAFE_RELEASE( m_lpVB1 );
-	SAFE_RELEASE( m_lpVB2 );
 	SAFE_DELETES( m_pCPUVertices );
 	SAFE_DELETES( m_pCPUVertices2 );
 	SAFE_DELETES( m_pCPUIndices );
@@ -831,7 +813,7 @@ HRESULT CMesh::LoadMesh
 	m_NumVertices = NumVertices;
 	m_NumFaces = NumFaces;
 	m_NumIndex = NumIndex;
-	m_FVF    = 0; // DX11 では未使用（Input Layout で代替）
+	m_FVF    = 0; // 未使用
 	m_VBSize = (UINT)(sizeof(CUSTOMVERTEX) * NumVertices);
 	m_IBSize = (UINT)(NumIndex * sizeof(WORD));
 
@@ -843,13 +825,6 @@ HRESULT CMesh::LoadMesh
 	m_pCPUVertices2 = new CUSTOMVERTEX[NumVertices]();
 	m_pCPUIndices   = new WORD[NumIndex]();
 
-	// GPU バッファ生成（DYNAMIC: DynamicTransform でフレーム毎に上書き）
-	hr = CreateIB( &m_lpIB,  m_IBSize,  true );
-	if FAILED( hr ) return hr;
-	hr = CreateVB( &m_lpVB1, m_VBSize,  true );
-	if FAILED( hr ) return hr;
-	hr = CreateVB( &m_lpVB2, m_VBSize,  true );
-	if FAILED( hr ) return hr;
 	//=======================================================
 	//  ボーンテーブルの作成
 	//========================================================
@@ -859,7 +834,7 @@ HRESULT CMesh::LoadMesh
 	//==============================================================
 	// Mesh Data inport
 	//  Vertex Inport
-	// VB1: Conv1* data → m_pCPUVertices → GPU
+	// VB1: Conv1* data → m_pCPUVertices
 	{
 		CUSTOMVERTEX* pV = m_pCPUVertices;
 		if( pcp->Type&0x7f ) {	// クロス
@@ -879,13 +854,8 @@ HRESULT CMesh::LoadMesh
 				}
 			}
 		}
-		D3D11_MAPPED_SUBRESOURCE mapped = {};
-		if( FAILED( GetContext()->Map( m_lpVB1, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped ) ) )
-			return E_FAIL;
-		memcpy( mapped.pData, m_pCPUVertices, m_VBSize );
-		GetContext()->Unmap( m_lpVB1, 0 );
 	}
-	// VB2: Conv2* data → m_pCPUVertices2 → GPU
+	// VB2: Conv2* data → m_pCPUVertices2
 	{
 		CUSTOMVERTEX* pV = m_pCPUVertices2;
 		if( pcp->Type&0x7f ) {	// クロス
@@ -905,11 +875,6 @@ HRESULT CMesh::LoadMesh
 				}
 			}
 		}
-		D3D11_MAPPED_SUBRESOURCE mapped = {};
-		if( FAILED( GetContext()->Map( m_lpVB2, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped ) ) )
-			return E_FAIL;
-		memcpy( mapped.pData, m_pCPUVertices2, m_VBSize );
-		GetContext()->Unmap( m_lpVB2, 0 );
 	}
 	SAFE_DELETES( pUVidx );
 	SAFE_DELETES( pUTemp );
@@ -948,7 +913,7 @@ HRESULT CMesh::LoadMesh
 			CStream		*pStream;
 			pStream = new CStream;
 			m_Streams.InsertEnd( pStream );	m_Stnum++;
-			pStream->SetData(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP,count,FaceNum);
+			pStream->SetData(ewhm::Topology::TriangleStrip,count,FaceNum);
 			pStream->m_texNo = texNo;
 			pStream->m_pMaterial = pMaterial;
 			if( pH8010 ) {
@@ -980,7 +945,7 @@ HRESULT CMesh::LoadMesh
 			CStream		*pStream;
 			pStream = new CStream;
 			m_Streams.InsertEnd( pStream );	m_Stnum++;
-			pStream->SetData(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST,count,FaceNum);
+			pStream->SetData(ewhm::Topology::TriangleList,count,FaceNum);
 			pStream->m_texNo = texNo;
 			pStream->m_pMaterial = pMaterial;
 			if( pH8010 ) {
@@ -1002,13 +967,6 @@ HRESULT CMesh::LoadMesh
 		}
         break;
 	} 
-	{
-		D3D11_MAPPED_SUBRESOURCE mapped = {};
-		if( FAILED( hr = GetContext()->Map( m_lpIB, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped ) ) )
-			return hr;
-		memcpy( mapped.pData, m_pCPUIndices, m_IBSize );
-		GetContext()->Unmap( m_lpIB, 0 );
-	}
 	return hr;
 }
 
@@ -1034,7 +992,7 @@ int	 CMesh::cntNumFace(void){
 	while (pStream != NULL) {
 		fCnt += pStream->GetFaceCount();
 		int	dispLevel = pStream->GetDispLevel();
-		if (g_mPCFlag==false || dispLevel == 0 || dispLevel >= dispCheck) {
+		if (!m_isPC || dispLevel == 0 || dispLevel >= dispCheck) {
 			numFace += pStream->GetFaceCount();
 		}
 		pStream = (CStream*)pStream->Next;
@@ -1088,12 +1046,12 @@ bool CMesh::prtFace(FILE *fd) {
 	CStream *pStream = (CStream*)m_Streams.Top();
 	while (pStream != NULL) {
 		int	dispLevel = pStream->GetDispLevel();
-		if (g_mPCFlag && dispLevel != 0 && dispLevel < dispCheck) {
+		if (m_isPC && dispLevel != 0 && dispLevel < dispCheck) {
 			pStream = (CStream*)pStream->Next;
 			continue;
 		}
 		pI = pIndex + pStream->GetIndexStart();
-		if (pStream->m_PrimitiveType == D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP) {
+		if (pStream->m_PrimitiveType == ewhm::Topology::TriangleStrip) {
 			i1 = *pI++; i2 = *pI++;
 			for (unsigned int i = 0; i < pStream->GetFaceCount(); i++) {
 				i3 = *pI++;
@@ -1121,7 +1079,7 @@ bool CMesh::prtFace(FILE *fd) {
 				i1 = i2; i2 = i3;
 			}
 		}
-		else if (pStream->m_PrimitiveType == D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST) {
+		else if (pStream->m_PrimitiveType == ewhm::Topology::TriangleList) {
 			for (unsigned int i = 0; i < pStream->GetFaceCount(); i++) {
 				i1 = *pI++; i2 = *pI++; i3 = *pI++;
 				if (m_FlipFlag) {
@@ -1216,12 +1174,12 @@ bool CMesh::prtMaterialList(FILE *fd) {
 	CStream *pStream = (CStream*)m_Streams.Top();
 	while (pStream != NULL) {
 		int	dispLevel = pStream->GetDispLevel();
-		if ( g_mPCFlag && dispLevel != 0 && dispLevel < dispCheck) {
+		if ( m_isPC && dispLevel != 0 && dispLevel < dispCheck) {
 			pStream = (CStream*)pStream->Next;
 			continue;
 		}
 		pI = pIndex + pStream->GetIndexStart();
-		if (pStream->m_PrimitiveType == D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP) {
+		if (pStream->m_PrimitiveType == ewhm::Topology::TriangleStrip) {
 			i1 = *pI++; i2 = *pI++;
 			for (unsigned int i = 0; i < pStream->GetFaceCount(); i++) {
 				i3 = *pI++;
@@ -1250,7 +1208,7 @@ bool CMesh::prtMaterialList(FILE *fd) {
 				i1 = i2; i2 = i3;
 			}
 		}
-		else if (pStream->m_PrimitiveType == D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST) {
+		else if (pStream->m_PrimitiveType == ewhm::Topology::TriangleList) {
 			for (unsigned int i = 0; i < pStream->GetFaceCount(); i++) {
 				i1 = *pI++; i2 = *pI++; i3 = *pI++;
 				if (m_FlipFlag) {
