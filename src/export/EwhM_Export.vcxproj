@@ -135,10 +135,14 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClInclude Include="ExportInternal.h" />
     <ClInclude Include="FbxExport.h" />
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="SaveFile.cpp" />
+    <ClCompile Include="ExportApi.cpp" />
+    <ClCompile Include="ExportCommon.cpp" />
+    <ClCompile Include="ExportModel.cpp" />
+    <ClCompile Include="ExportTexture.cpp" />
     <ClCompile Include="FbxExport.cpp" />
   </ItemGroup>
   <ItemGroup>

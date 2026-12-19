@@ -1,86 +1,47 @@
 #define _CRT_SECURE_NO_WARNINGS
-#include "Model.h"
+#include "ExportInternal.h"
 
-#include <iostream>
-#include <sstream>
-#include <stdio.h>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
 #include <string>
 #include <vector>
-#include <map>
 #include <unordered_map>
-#include <DirectXTex.h>
-#include <wincodec.h>
-#pragma comment(lib, "DirectXTex.lib")
 
 using namespace std;
 
-void SaveTextureToPNG(const char* path, const CPUTextureData& tex)
+static const float PAI = (3.1415926535897932384626433832795f);
+
+ModelExportContext::ModelExportContext(CModel& model) : m_model(model) {}
+
+static bool SetError(std::string* error, const std::string& msg)
 {
-    if (tex.format == CPUTextureFormat::None || tex.pixels.empty()) return;
-
-    DirectX::Image img = {};
-    img.width  = (size_t)tex.width;
-    img.height = (size_t)tex.height;
-    img.rowPitch  = (size_t)tex.pitch;
-    img.slicePitch = tex.pixels.size();
-    img.pixels = const_cast<uint8_t*>(tex.pixels.data());
-    img.format = (tex.format == CPUTextureFormat::BC1) ? DXGI_FORMAT_BC1_UNORM
-               : (tex.format == CPUTextureFormat::BC2) ? DXGI_FORMAT_BC2_UNORM
-               : DXGI_FORMAT_B8G8R8A8_UNORM;
-
-    DirectX::ScratchImage converted;
-    if (tex.format == CPUTextureFormat::BC1 || tex.format == CPUTextureFormat::BC2) {
-        if (FAILED(DirectX::Decompress(img, DXGI_FORMAT_R8G8B8A8_UNORM, converted))) return;
-        img = *converted.GetImage(0, 0, 0);
-    } else {
-        // BGRA8 → RGBA8 変換
-        if (FAILED(converted.Initialize2D(DXGI_FORMAT_R8G8B8A8_UNORM, (size_t)tex.width, (size_t)tex.height, 1, 1))) return;
-        const DirectX::Image* dst = converted.GetImage(0, 0, 0);
-        if (!dst) return;
-        for (int y = 0; y < tex.height; ++y) {
-            const uint8_t* s = tex.pixels.data() + (size_t)y * tex.pitch;
-            uint8_t* d = dst->pixels + (size_t)y * dst->rowPitch;
-            for (int x = 0; x < tex.width; ++x) {
-                d[x*4+0] = s[x*4+2];
-                d[x*4+1] = s[x*4+1];
-                d[x*4+2] = s[x*4+0];
-                d[x*4+3] = s[x*4+3];
-            }
-        }
-        img = *dst;
-    }
-
-    wchar_t wpath[MAX_PATH];
-    MultiByteToWideChar(CP_ACP, 0, path, -1, wpath, MAX_PATH);
-    DirectX::SaveToWICFile(img, DirectX::WIC_FLAGS_NONE, GUID_ContainerFormatPng, wpath);
+	if (error) *error = msg;
+	return false;
 }
 
-#define SAFE_RELEASE(p)		if ( (p) != NULL ) { (p)->Release(); (p) = NULL; }
-#define SAFE_DELETES(p)		if ( (p) != NULL ) { delete [] (p); (p) = NULL; }
-#define SAFE_DELETE(p)		if ( (p) != NULL ) { delete (p); (p) = NULL; }
-#define PAI					(3.1415926535897932384626433832795f)
-#define PAI2				(3.1415926535897932384626433832795f*2.0f)
-// グローバル
-extern	CPC* pPC;
-extern	CNPC* pNPC;
-extern	bool		g_mPCFlag;
-extern	int			g_mPCMotion;
-// 検索対象文字列
-int Trim(char* s);
-char* strrstr(const char* string, const char* pattern);// 検索対象文字列を指定する文字列で検索する
-char* strcpynosp(char* string1, char* string2);//空白を除いて文字列をコピーする
+//======================================================================
+//		Xファイル出力のタブ管理
+//======================================================================
+static void PrintTab(FILE* fd, int indentLevel) {
+	for (int i = 0; i < indentLevel; ++i) {
+		fprintf(fd, "\t");
+	}
+}
+
+static int XTab = 0;
 
  //======================================================================
-//		FBXファイルセーブ
-//		データをFBXフォーマットで出力します
+//		FBXファイルセーブ（共通の頂点結合）
+//		データをFBXフォーマットで出力するための前処理を行います
 //======================================================================
-void CModel::OptimizeVertices(bool enable) {
+void ModelExportContext::OptimizeVertices(bool enable) {
 	int numVer = totalVertex();
-	if (m_vertexRemap.size() == numVer && m_weldedVertices.size() > 0) {
+	if (m_model.m_vertexRemap.size() == (size_t)numVer && m_model.m_weldedVertices.size() > 0) {
 		return;
 	}
-	m_vertexRemap.assign(numVer, -1);
-	m_weldedVertices.clear();
+	m_model.m_vertexRemap.assign(numVer, -1);
+	m_model.m_weldedVertices.clear();
 
 	std::unordered_map<long long, std::vector<int>> spatialHash;
 	const float GRID_SIZE = 0.01f;
@@ -88,7 +49,7 @@ void CModel::OptimizeVertices(bool enable) {
 
 	// === Phase 1: 頂点の結合（法線はゼロで初期化） ===
 	unsigned int originalNo = 0;
-	CMesh* pMesh = (CMesh*)m_Meshs.Top();
+	CMesh* pMesh = (CMesh*)m_model.m_Meshs.Top();
 	while (pMesh != NULL) {
 		CUSTOMVERTEX* pV1, * pV2;
 		pV1 = pMesh->m_pCPUVertices;
@@ -123,7 +84,7 @@ void CModel::OptimizeVertices(bool enable) {
 							long long hashKey = ((hx + dx) * 73856093LL) ^ ((hy + dy) * 19349663LL) ^ ((hz + dz) * 83492791LL);
 							if (spatialHash.count(hashKey)) {
 								for (int idx : spatialHash[hashKey]) {
-									const WELDED_VERTEX& uvtx = m_weldedVertices[idx];
+									const WELDED_VERTEX& uvtx = m_model.m_weldedVertices[idx];
 									// 位置・UV・ウェイトのみで判定（法線判定なし）
 									if (D3DXVec3LengthSq(&(vert - uvtx.p)) <= THRESHOLD_SQ) {
 										if (fabs(u - uvtx.u) <= 0.0001f && fabs(v - uvtx.v) <= 0.0001f) {
@@ -142,7 +103,7 @@ void CModel::OptimizeVertices(bool enable) {
 
 			}
 			if (foundIndex == -1) {
-				foundIndex = (int)m_weldedVertices.size();
+				foundIndex = (int)m_model.m_weldedVertices.size();
 				WELDED_VERTEX newVtx;
 				newVtx.p = vert;
 				newVtx.n = D3DXVECTOR3(0, 0, 0); // 法線はゼロで初期化（Phase 2で計算）
@@ -153,12 +114,12 @@ void CModel::OptimizeVertices(bool enable) {
 				newVtx.globalBones[0] = global_bone_1;
 				newVtx.globalBones[1] = global_bone_2;
 				newVtx.originalIndex = originalNo;
-				m_weldedVertices.push_back(newVtx);
+				m_model.m_weldedVertices.push_back(newVtx);
 
 				long long hashKey = (hx * 73856093LL) ^ (hy * 19349663LL) ^ (hz * 83492791LL);
 				spatialHash[hashKey].push_back(foundIndex);
 			}
-			m_vertexRemap[originalNo] = foundIndex;
+			m_model.m_vertexRemap[originalNo] = foundIndex;
 		}
 		pMesh = (CMesh*)pMesh->Next;
 	}
@@ -166,7 +127,7 @@ void CModel::OptimizeVertices(bool enable) {
 	// === Phase 2: 面のジオメトリから法線を計算して各頂点に加算 ===
 	// Blenderの「面から法線を計算」と同等の処理
 	int vCnt = 0;
-	pMesh = (CMesh*)m_Meshs.Top();
+	pMesh = (CMesh*)m_model.m_Meshs.Top();
 	while (pMesh != NULL) {
 		WORD* pI, * pIndex;
 		int i1, i2, i3, t1, t2, t3;
@@ -175,7 +136,7 @@ void CModel::OptimizeVertices(bool enable) {
 		CStream* pStream = (CStream*)pMesh->m_Streams.Top();
 		while (pStream != NULL) {
 			int dispLevel = pStream->GetDispLevel();
-			if (g_mPCFlag && dispLevel != 0 && dispLevel < dispCheck) {
+			if (m_model.IsPC() && dispLevel != 0 && dispLevel < dispCheck) {
 				pStream = (CStream*)pStream->Next;
 				continue;
 			}
@@ -191,19 +152,19 @@ void CModel::OptimizeVertices(bool enable) {
 						if (pMesh->m_FlipFlag) { t1 = i1; t2 = i2; t3 = i3; }
 						else { t1 = i3; t2 = i2; t3 = i1; }
 					}
-					int w1 = m_vertexRemap[t1 + vCnt];
-					int w2 = m_vertexRemap[t2 + vCnt];
-					int w3 = m_vertexRemap[t3 + vCnt];
+					int w1 = m_model.m_vertexRemap[t1 + vCnt];
+					int w2 = m_model.m_vertexRemap[t2 + vCnt];
+					int w3 = m_model.m_vertexRemap[t3 + vCnt];
 					// 退化三角形をスキップ
 					if (w1 != w2 && w2 != w3 && w1 != w3) {
-						D3DXVECTOR3 edge1 = m_weldedVertices[w2].p - m_weldedVertices[w1].p;
-						D3DXVECTOR3 edge2 = m_weldedVertices[w3].p - m_weldedVertices[w1].p;
+						D3DXVECTOR3 edge1 = m_model.m_weldedVertices[w2].p - m_model.m_weldedVertices[w1].p;
+						D3DXVECTOR3 edge2 = m_model.m_weldedVertices[w3].p - m_model.m_weldedVertices[w1].p;
 						D3DXVECTOR3 faceNormal;
 						D3DXVec3Cross(&faceNormal, &edge1, &edge2);
 						// 面法線を各頂点に加算
-						m_weldedVertices[w1].n += faceNormal;
-						m_weldedVertices[w2].n += faceNormal;
-						m_weldedVertices[w3].n += faceNormal;
+						m_model.m_weldedVertices[w1].n += faceNormal;
+						m_model.m_weldedVertices[w2].n += faceNormal;
+						m_model.m_weldedVertices[w3].n += faceNormal;
 					}
 					i1 = i2; i2 = i3;
 				}
@@ -212,17 +173,17 @@ void CModel::OptimizeVertices(bool enable) {
 					i1 = *pI++; i2 = *pI++; i3 = *pI++;
 					if (pMesh->m_FlipFlag) { t1 = i1; t2 = i2; t3 = i3; }
 					else { t1 = i3; t2 = i2; t3 = i1; }
-					int w1 = m_vertexRemap[t1 + vCnt];
-					int w2 = m_vertexRemap[t2 + vCnt];
-					int w3 = m_vertexRemap[t3 + vCnt];
+					int w1 = m_model.m_vertexRemap[t1 + vCnt];
+					int w2 = m_model.m_vertexRemap[t2 + vCnt];
+					int w3 = m_model.m_vertexRemap[t3 + vCnt];
 					if (w1 != w2 && w2 != w3 && w1 != w3) {
-						D3DXVECTOR3 edge1 = m_weldedVertices[w2].p - m_weldedVertices[w1].p;
-						D3DXVECTOR3 edge2 = m_weldedVertices[w3].p - m_weldedVertices[w1].p;
+						D3DXVECTOR3 edge1 = m_model.m_weldedVertices[w2].p - m_model.m_weldedVertices[w1].p;
+						D3DXVECTOR3 edge2 = m_model.m_weldedVertices[w3].p - m_model.m_weldedVertices[w1].p;
 						D3DXVECTOR3 faceNormal;
 						D3DXVec3Cross(&faceNormal, &edge1, &edge2);
-						m_weldedVertices[w1].n += faceNormal;
-						m_weldedVertices[w2].n += faceNormal;
-						m_weldedVertices[w3].n += faceNormal;
+						m_model.m_weldedVertices[w1].n += faceNormal;
+						m_model.m_weldedVertices[w2].n += faceNormal;
+						m_model.m_weldedVertices[w3].n += faceNormal;
 					}
 				}
 			}
@@ -233,8 +194,8 @@ void CModel::OptimizeVertices(bool enable) {
 	}
 
 	// === Phase 3: 加算された法線を正規化して平均法線を得る ===
-	for (size_t i = 0; i < m_weldedVertices.size(); i++) {
-		D3DXVec3Normalize(&m_weldedVertices[i].n, &m_weldedVertices[i].n);
+	for (size_t i = 0; i < m_model.m_weldedVertices.size(); i++) {
+		D3DXVec3Normalize(&m_model.m_weldedVertices[i].n, &m_model.m_weldedVertices[i].n);
 	}
 }
 
@@ -242,38 +203,28 @@ void CModel::OptimizeVertices(bool enable) {
 //		Xファイルセーブ
 //		データをDirectXフォーマットで出力します
 //======================================================================
-void PrintTab(FILE* fd, int indentLevel) {
-	for (int i = 0; i < indentLevel; ++i) {
-		fprintf(fd, "\t");
-	}
-}
-
-int XTab = 0;
-
-bool CModel::saveX(char* FPath, char* FName)
+bool ModelExportContext::ExportX(ewhm::MotionSet set, const char* path, std::string* error)
 {
-	FILE* fd;
-	char* ptr, strmsg[256], path[256];
+	int idx = (int)set;
+	if (idx < 0 || idx >= 4) return SetError(error, "Invalid motion set");
+	if (!m_model.m_motionSetLoaded[idx]) return SetError(error, "Motion set is not loaded");
+	if (path == NULL || *path == '\0') return SetError(error, "Invalid export path");
+
+	const std::string outPath = ExportUtil::EnsureExtension(std::string(path), ".x");
+	const std::string FPath = ExportUtil::StripExtension(outPath, ".x");
+	const std::string FName = ExportUtil::FileTitle(FPath);
+
 	D3DXMATRIX lmatrix;
-	D3DXMATRIX rootMatrix,mat;
+	D3DXMATRIX rootMatrix, mat;
 
 	D3DXMatrixRotationY(&mat, (float)(PAI / 2.));
 	D3DXMatrixRotationZ(&rootMatrix, (float)PAI);
 	rootMatrix *= mat;
 	D3DXMatrixIdentity(&lmatrix);
-	//D3DXMatrixIdentity(&rootMatrix);
 	XTab = 0; // タブ変数の初期化
 
-	if ((ptr = strstr(FPath, ".x"))) *ptr = '\0';
-	if ((ptr = strstr(FName, ".x"))) *ptr = '\0';
-	sprintf(path, "%s.x", FPath);
-	HANDLE hFile = CreateFile(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_ARCHIVE, NULL);
-	if (hFile != INVALID_HANDLE_VALUE) {
-		CloseHandle(hFile);
-		wsprintf(strmsg, "ファイル %s　を上書きしますか？", path);
-		if (MessageBox(NULL, strmsg, "セーブファイル上書き", MB_YESNO | MB_ICONQUESTION) == IDNO) return false;
-	}
-	if ((fd = fopen(path, "w")) == NULL) return false;
+	FILE* fd = fopen(outPath.c_str(), "w");
+	if (fd == NULL) return SetError(error, "Cannot open output file: " + outPath);
 	fprintf(fd, "xof 0303txt 0032\n\n");
 	fprintf(fd, "AnimTickPerSecond {\n\t\t3000;\n\t}\n");
 	PrintTab(fd, XTab); fprintf(fd, "Frame Scene_Root {\n"); XTab++;
@@ -284,60 +235,29 @@ bool CModel::saveX(char* FPath, char* FName)
 	outputMultiMeshX(FPath, FName, fd); // スキンマルチメッシュ　部品交換用
 #else
 	PrintTab(fd, XTab); fprintf(fd, "Mesh {\n");  XTab++;// スキンワンメッシュ用
-	outputMeshX(FPath, FName, fd);// スキンワンメッシュ用 
+	outputMeshX(FPath, FName, fd);// スキンワンメッシュ用
 	outputSkinX(fd);// スキンワンメッシュ用
 	--XTab; PrintTab(fd, XTab); fprintf(fd, "}\n");// スキンワンメッシュ用
 #endif
 	--XTab; PrintTab(fd, XTab); fprintf(fd, "}\n");
 	outputFrameX(fd);
 	--XTab; PrintTab(fd, XTab); fprintf(fd, "}\n");
-	std::vector<std::string> strlist;
-	strlist.clear();
-	//outputAnimationSet(fd, m_MotionName);
-	char nameback[64]; strncpy(nameback, m_MotionName, sizeof(nameback) - 1); nameback[sizeof(nameback) - 1] = '\0';
-	// モーション名は先に収集する（LoadPCMotion / LoadNPCMotion は内部で
-	// m_motions を解放・再構築するため、リスト走査中に呼ぶと無効になる）
-	{
-		CModel* pModel = g_mPCFlag ? (CModel*)pPC : (CModel*)pNPC;
-		if (pModel) {
-			const CMotionFrame* pMotionFrame = (const CMotionFrame*)pModel->m_motions.Top();
-			while (pMotionFrame) {
-				char mName[6]; strncpy(mName, (const char*)pMotionFrame->m_Name, 3); mName[3] = '\0';
-				bool found = false;
-				for (size_t k = 0; k < strlist.size(); k++) {
-					if (strlist[k] == mName) { found = true; break; }
-				}
-				if (!found) strlist.push_back(mName);
-				pMotionFrame = (const CMotionFrame*)pMotionFrame->Next;
-			}
+
+	// モーションセットからモーション名（先頭3文字、重複なし）を収集して出力する
+	std::vector<std::string> names = m_model.GetMotionNamesFromSet(set);
+	for (size_t i = 0; i < names.size(); i++) {
+		CMotionElement motionArray[128];
+		if (!m_model.ApplyMotionFromSet(set, names[i].c_str(), motionArray)) {
+			fclose(fd);
+			return SetError(error, "Failed to apply motion: " + names[i]);
 		}
-	}
-	if (g_mPCFlag) {
-		for (size_t i = 0; i < strlist.size(); i++) {
-			char mName[6]; strcpy(mName, strlist[i].c_str());
-			pPC->SetMotionName(mName);
-			pPC->LoadPCMotion(g_mPCMotion);
-			outputAnimationSet(fd, mName);
-		}
-		pPC->SetMotionName(nameback);
-		pPC->LoadPCMotion(g_mPCMotion);
-	}
-	else {
-		for (size_t i = 0; i < strlist.size(); i++) {
-			char mName[6]; strcpy(mName, strlist[i].c_str());
-			pNPC->SetMotionName(mName);
-			pNPC->LoadNPCMotion();
-			outputAnimationSet(fd, mName);
-		}
-		pNPC->SetMotionName(nameback);
-		pNPC->LoadNPCMotion();
+		outputAnimationSet(fd, names[i].c_str(), motionArray);
 	}
 	fclose(fd);
-	strlist.clear();
 	return true;
 }
 
-bool CModel::outputConvMatrix(FILE* fd, D3DXMATRIX* iMatrix) {
+bool ModelExportContext::outputConvMatrix(FILE* fd, D3DXMATRIX* iMatrix) {
 	if (fd == NULL || iMatrix == NULL) return false;
 	D3DXVECTOR3	vec, tvec;
 
@@ -356,7 +276,7 @@ bool CModel::outputConvMatrix(FILE* fd, D3DXMATRIX* iMatrix) {
 	return true;
 }
 
-bool CModel::outputMatrix(FILE* fd, D3DXMATRIX* iMatrix) {
+bool ModelExportContext::outputMatrix(FILE* fd, D3DXMATRIX* iMatrix) {
 
 	if (fd == NULL || iMatrix == NULL) return false;
 	PrintTab(fd, XTab); fprintf(fd, "FrameTransformMatrix {\n"); XTab++;
@@ -365,7 +285,7 @@ bool CModel::outputMatrix(FILE* fd, D3DXMATRIX* iMatrix) {
 	return true;
 }
 
-bool CModel::outputMatrixSub(FILE* fd, D3DXMATRIX* iMatrix) {
+bool ModelExportContext::outputMatrixSub(FILE* fd, D3DXMATRIX* iMatrix) {
 
 	if (fd == NULL || iMatrix == NULL) return false;
 	PrintTab(fd, XTab); fprintf(fd, "%6.6f,%6.6f,%6.6f,%6.6f,%6.6f,%6.6f,%6.6f,%6.6f,%6.6f,%6.6f,%6.6f,%6.6f,%6.6f,%6.6f,%6.6f,%6.6f;;\n"
@@ -375,21 +295,17 @@ bool CModel::outputMatrixSub(FILE* fd, D3DXMATRIX* iMatrix) {
 }
 
 
-bool CModel::outputMeshX(char* FPath, char* FName, FILE* fd) {
-	char* ptr, fpath[256], texpath[256];
-
+bool ModelExportContext::outputMeshX(const std::string& FPath, const std::string& FName, FILE* fd) {
 	if (fd == NULL) return false;
-	strcpy(fpath, FPath);
-	if ((ptr = strrstr(fpath, FName))) *ptr = '\0';
-	CMaterial* pMaterial = (CMaterial*)m_Materials.Top();
+	const std::string fpath = ExportUtil::DirectoryPart(FPath);
+	CMaterial* pMaterial = (CMaterial*)m_model.m_Materials.Top();
 	while (pMaterial != NULL)
 	{
 		char texName[256];
-		//strcpy(texName, pMaterial->m_Name);
-		strcpynosp(texName, pMaterial->m_Name);
-		Trim(texName);
-		sprintf(texpath, "%s%s.png", fpath, texName);
-		SaveTextureToPNG(texpath, pMaterial->GetTextureData());
+		ExportUtil::strcpynosp(texName, pMaterial->m_Name);
+		ExportUtil::Trim(texName);
+		const std::string texpath = fpath + texName + ".png";
+		SaveTextureToPNG(texpath.c_str(), pMaterial->GetTextureData());
 		pMaterial = (CMaterial*)pMaterial->Next;
 
 	}
@@ -408,24 +324,22 @@ bool CModel::outputMeshX(char* FPath, char* FName, FILE* fd) {
 }
 
 
-bool CModel::outputMultiMeshX(char* FPath, char* FName, FILE* fd) {
+bool ModelExportContext::outputMultiMeshX(const std::string& FPath, const std::string& FName, FILE* fd) {
 	int partsNo = 1;
-	char* ptr, fpath[256], texpath[256];
 	D3DXMATRIX lmatrix;
 	D3DXMatrixIdentity(&lmatrix);
 
-	strcpy(fpath, FPath);
-	if ((ptr = strrstr(fpath, FName))) *ptr = '\0';
-	CMaterial* pMaterial = (CMaterial*)m_Materials.Top();
+	const std::string fpath = ExportUtil::DirectoryPart(FPath);
+	CMaterial* pMaterial = (CMaterial*)m_model.m_Materials.Top();
 	while (pMaterial != NULL)
 	{
-		char texName[256]; strcpynosp(texName, pMaterial->m_Name); Trim(texName);
-		sprintf(texpath, "%s%s.png", fpath, texName);
-		SaveTextureToPNG(texpath, pMaterial->GetTextureData());
+		char texName[256]; ExportUtil::strcpynosp(texName, pMaterial->m_Name); ExportUtil::Trim(texName);
+		const std::string texpath = fpath + texName + ".png";
+		SaveTextureToPNG(texpath.c_str(), pMaterial->GetTextureData());
 		pMaterial = (CMaterial*)pMaterial->Next;
 
 	}
-	CMesh* pMesh = (CMesh*)m_Meshs.Top();
+	CMesh* pMesh = (CMesh*)m_model.m_Meshs.Top();
 	while (pMesh != NULL) {
 		// 面数カウント
 		int dispCheck = pMesh->GetDispCheck();
@@ -451,13 +365,13 @@ bool CModel::outputMultiMeshX(char* FPath, char* FName, FILE* fd) {
 		//　マテリアル出力
 		fprintf(fd, " MeshMaterialList {\n");
 		pMesh->prtMaterialList(fd);
-		pMesh->prtMaterial(FPath, FName, fd);
+		pMesh->prtMaterial(const_cast<char*>(FPath.c_str()), const_cast<char*>(FName.c_str()), fd);
 		fprintf(fd, "}\n");
 		fprintf(fd, "   XSkinMeshHeader {\n");
 		fprintf(fd, "         2;\n");
 		fprintf(fd, "         2;\n");
 		int cntSkinWeights = 0;
-		for (int i = 0; i < m_nBone; i++) {
+		for (int i = 0; i < m_model.m_nBone; i++) {
 			int	 boneCnt = pMesh->cntBone2Ver(i);
 			if (boneCnt > 0) cntSkinWeights++;
 		}
@@ -465,7 +379,7 @@ bool CModel::outputMultiMeshX(char* FPath, char* FName, FILE* fd) {
 		fprintf(fd, "  }\n");
 		D3DXMATRIX iMatrix;
 		D3DXMatrixIdentity(&iMatrix);
-		for (int i = 0; i < m_nBone; i++) {
+		for (int i = 0; i < m_model.m_nBone; i++) {
 			int	 boneCnt = pMesh->cntBone2Ver(i);
 			if (boneCnt <= 0) continue;
 			fprintf(fd, " SkinWeights {\n");
@@ -473,7 +387,7 @@ bool CModel::outputMultiMeshX(char* FPath, char* FName, FILE* fd) {
 			fprintf(fd, "   %d;\n", boneCnt);
 			pMesh->prtBone2VerNo(fd, i);
 			pMesh->prtBone2VerWeight(fd, i);
-			iMatrix = m_Bones[i].m_mInvTrans;
+			iMatrix = m_model.m_Bones[i].m_mInvTrans;
 			outputMatrixSub(fd, &iMatrix);
 			fprintf(fd, " }\n");
 		}
@@ -485,13 +399,13 @@ bool CModel::outputMultiMeshX(char* FPath, char* FName, FILE* fd) {
 	return true;
 }
 
-bool CModel::outputSkinX(FILE* fd) {
+bool ModelExportContext::outputSkinX(FILE* fd) {
 	if (fd == NULL) return false;
 	PrintTab(fd, XTab); fprintf(fd, "XSkinMeshHeader {\n"); XTab++;
 	PrintTab(fd, XTab); fprintf(fd, "2;\n");
 	PrintTab(fd, XTab); fprintf(fd, "2;\n");
 	int cntSkinWeights = 0;
-	for (int i = 0; i < m_nBone; i++) {
+	for (int i = 0; i < m_model.m_nBone; i++) {
 		int	 boneCnt = countBone2Ver(i);
 		if (boneCnt > 0) cntSkinWeights++;
 	}
@@ -499,33 +413,33 @@ bool CModel::outputSkinX(FILE* fd) {
 	--XTab; PrintTab(fd, XTab); fprintf(fd, "}\n");
 	D3DXMATRIX iMatrix;
 	D3DXMatrixIdentity(&iMatrix);
-	for (int i = 0; i < m_nBone; i++) {
+	for (int i = 0; i < m_model.m_nBone; i++) {
 		int	 boneCnt = countBone2Ver(i);
 		if (boneCnt <= 0) continue;
 		PrintTab(fd, XTab); fprintf(fd, "SkinWeights {\n"); XTab++;
 		PrintTab(fd, XTab); fprintf(fd, "\"Bone%03d\";\n", i); XTab++;
 		PrintTab(fd, XTab); fprintf(fd, "%d;\n", boneCnt); XTab++;
 		outputSkinWeights(fd, i);
-		iMatrix = m_Bones[i].m_mInvTrans;
+		iMatrix = m_model.m_Bones[i].m_mInvTrans;
 		outputMatrixSub(fd, &iMatrix);
 		XTab -= 3; PrintTab(fd, XTab); fprintf(fd, "}\n");
 	}
 	return true;
 }
 
-bool CModel::outputSkinWeights(FILE* fd, int boneNo) {
+bool ModelExportContext::outputSkinWeights(FILE* fd, int boneNo) {
 	outputBone2VerNo(fd, boneNo);
 	outputBone2VerWeight(fd, boneNo);
 	return true;
 }
 
 
-bool CModel::outputFrameX(FILE* fd) {
+bool ModelExportContext::outputFrameX(FILE* fd) {
 	D3DXMATRIX iMatrix;
 	int cnt = 0;
 	if (fd == NULL) return false;
 	PrintTab(fd, XTab); fprintf(fd, "Frame Bone000 {\n"); XTab++;
-	iMatrix = m_Bones[0].m_mTransform;
+	iMatrix = m_model.m_Bones[0].m_mTransform;
 	//iMatrix = m_mRootTransform;
 	outputMatrix(fd, &iMatrix);
 	cnt = outputFrameXsub(fd, 0);
@@ -533,18 +447,18 @@ bool CModel::outputFrameX(FILE* fd) {
 	return true;
 }
 
-int CModel::outputFrameXsub(FILE* fd, int boneNo) {
+int ModelExportContext::outputFrameXsub(FILE* fd, int boneNo) {
 	int noChild = 0;
 	static int callCnt = 0;
 	D3DXMATRIX iMatrix;
 	D3DXMatrixIdentity(&iMatrix);
-	for (int i = boneNo + 1; i < m_nBone; i++) {
-		if (m_Bones[i].m_pParent != NULL &&
-			m_Bones[i].m_mParent == boneNo) {
+	for (int i = boneNo + 1; i < m_model.m_nBone; i++) {
+		if (m_model.m_Bones[i].m_pParent != NULL &&
+			m_model.m_Bones[i].m_mParent == boneNo) {
 			//int	 boneCnt = countBone2Ver(i);
 			//if (boneCnt > 0) {
 			PrintTab(fd, XTab); fprintf(fd, "Frame Bone%03d {\n", i); XTab++;
-			iMatrix = m_Bones[i].m_mTransform;
+			iMatrix = m_model.m_Bones[i].m_mTransform;
 			outputMatrix(fd, &iMatrix);
 			outputFrameXsub(fd, i);
 			--XTab; PrintTab(fd, XTab); fprintf(fd, "}\n");
@@ -561,26 +475,26 @@ int CModel::outputFrameXsub(FILE* fd, int boneNo) {
 	return callCnt;
 }
 
-bool CModel::outputAnimationSet(FILE* fd, char* nameMotion) {
+bool ModelExportContext::outputAnimationSet(FILE* fd, const char* nameMotion, CMotionElement* motionArray) {
 	if (fd == NULL) return false;
 	PrintTab(fd, XTab); fprintf(fd, "AnimationSet %s {\n", nameMotion); XTab++;
-	for (int i = 0; i < m_nBone; i++) {
-		outputAnimationX(fd, i);
+	for (int i = 0; i < m_model.m_nBone; i++) {
+		outputAnimationX(fd, i, motionArray);
 	}
 	--XTab; PrintTab(fd, XTab); fprintf(fd, "}\n");
 	return true;
 }
 
-bool CModel::outputAnimationX(FILE* fd, int boneNo) {
+bool ModelExportContext::outputAnimationX(FILE* fd, int boneNo, CMotionElement* motionArray) {
 
-	if (fd == NULL) return false;
+	if (fd == NULL || motionArray == NULL) return false;
 	D3DXMATRIX iMatrix;
 	int tboneNo = boneNo;
-	int keyNum = m_MotionArray[tboneNo].m_RotationKeyNum;
+	int keyNum = (int)motionArray[tboneNo].m_RotationKeyNum;
 	int tkeyNum = keyNum;
 	if (keyNum <= 0) {
 		tboneNo = 0;
-		tkeyNum = m_MotionArray[tboneNo].m_RotationKeyNum;
+		tkeyNum = (int)motionArray[tboneNo].m_RotationKeyNum;
 	}
 	PrintTab(fd, XTab); fprintf(fd, "Animation {\n"); XTab++;
 	PrintTab(fd, XTab); fprintf(fd, "{ Bone%03d }\n", boneNo);XTab++;
@@ -589,15 +503,15 @@ bool CModel::outputAnimationX(FILE* fd, int boneNo) {
 	PrintTab(fd, XTab); fprintf(fd, "%d;\n", tkeyNum); XTab++;
 	bool notfirst = false;
 	for (int i = 0; i < tkeyNum; i++) {
-		float fTime = (float)m_MotionArray[tboneNo].m_pRotationKeys[i].Time;
+		float fTime = (float)motionArray[tboneNo].m_pRotationKeys[i].Time;
 		if (keyNum > 0) {
 			D3DXMATRIX animMat;
-			m_MotionArray[tboneNo].GetAnimationMatrix(i, &m_Bones[tboneNo].m_mTransform, &animMat);
-			iMatrix = m_Bones[tboneNo].m_mTransform;
+			motionArray[tboneNo].GetAnimationMatrix(i, &m_model.m_Bones[tboneNo].m_mTransform, &animMat);
+			iMatrix = m_model.m_Bones[tboneNo].m_mTransform;
 			iMatrix *= animMat;
 		}
 		else {
-			iMatrix = m_Bones[boneNo].m_mTransform;
+			iMatrix = m_model.m_Bones[boneNo].m_mTransform;
 		}
 		if (notfirst)
 			fprintf(fd, ",\n");
@@ -614,11 +528,11 @@ bool CModel::outputAnimationX(FILE* fd, int boneNo) {
 	return true;
 }
 
-int CModel::totalVertex(void) {
-	int numVer = 0, numFace = 0;
+int ModelExportContext::totalVertex(void) {
+	int numVer = 0;
 
-	// 頂点数、面数カウント
-	CMesh* pMesh = (CMesh*)m_Meshs.Top();
+	// 頂点数カウント
+	CMesh* pMesh = (CMesh*)m_model.m_Meshs.Top();
 	while (pMesh != NULL)
 	{
 		numVer += pMesh->m_NumVertices;
@@ -627,11 +541,11 @@ int CModel::totalVertex(void) {
 	return numVer;
 }
 
-int CModel::totalFace(void) {
-	int numVer = 0, numFace = 0;
+int ModelExportContext::totalFace(void) {
+	int numFace = 0;
 
-	// 頂点数、面数カウント
-	CMesh* pMesh = (CMesh*)m_Meshs.Top();
+	// 面数カウント
+	CMesh* pMesh = (CMesh*)m_model.m_Meshs.Top();
 	while (pMesh != NULL)
 	{
 		int dispCheck = pMesh->GetDispCheck();
@@ -640,12 +554,12 @@ int CModel::totalFace(void) {
 		while (pStream != NULL) {
 			fCnt += pStream->GetFaceCount();
 			int	dispLevel = pStream->GetDispLevel();
-			if (g_mPCFlag == false || dispLevel == 0 || dispLevel >= dispCheck) {
+			if (m_model.IsPC() == false || dispLevel == 0 || dispLevel >= dispCheck) {
 				numFace += pStream->GetFaceCount();
 			}
 			pStream = (CStream*)pStream->Next;
 		}
-		if (pMesh->m_NumFaces != fCnt) {
+		if (pMesh->m_NumFaces != (unsigned long)fCnt) {
 			pMesh->m_NumFaces = fCnt;
 		}
 		pMesh = (CMesh*)pMesh->Next;
@@ -653,25 +567,25 @@ int CModel::totalFace(void) {
 	return numFace;
 }
 
-bool CModel::outputVertex(FILE* fd) {
-	int numVer = (int)m_weldedVertices.size();
+bool ModelExportContext::outputVertex(FILE* fd) {
+	int numVer = (int)m_model.m_weldedVertices.size();
 	//頂点数出力
 	PrintTab(fd, XTab); fprintf(fd, "%d;\n", numVer); XTab++;
 	// 頂点座標出力
 	bool notfirst = false;
-	for (size_t i = 0; i < m_weldedVertices.size(); i++) {
+	for (size_t i = 0; i < m_model.m_weldedVertices.size(); i++) {
 		if (notfirst)
 			fprintf(fd, ",\n");
 		else
 			notfirst = true;
-		PrintTab(fd, XTab); fprintf(fd, "%6.6f;%6.6f;%6.6f;", m_weldedVertices[i].p.x, m_weldedVertices[i].p.y, m_weldedVertices[i].p.z);
+		PrintTab(fd, XTab); fprintf(fd, "%6.6f;%6.6f;%6.6f;", m_model.m_weldedVertices[i].p.x, m_model.m_weldedVertices[i].p.y, m_model.m_weldedVertices[i].p.z);
 	}
 	fprintf(fd, ";\n");--XTab;
 	return true;
 }
 
 
-bool CModel::outputFace(FILE* fd) {
+bool ModelExportContext::outputFace(FILE* fd) {
 	int numVer = totalVertex();
 	int numFace = totalFace();
 	// 面数出力
@@ -679,7 +593,7 @@ bool CModel::outputFace(FILE* fd) {
 	// パッチ出力
 	int vCnt = 0, fCnt = 0;
 	bool notfirst = false;
-	CMesh* pMesh = (CMesh*)m_Meshs.Top();
+	CMesh* pMesh = (CMesh*)m_model.m_Meshs.Top();
 	while (pMesh != NULL) {
 		WORD* pI, * pIndex;
 		int				i1, i2, i3, t1, t2, t3;
@@ -690,7 +604,7 @@ bool CModel::outputFace(FILE* fd) {
 		CStream* pStream = (CStream*)pMesh->m_Streams.Top();
 		while (pStream != NULL) {
 			int	dispLevel = pStream->GetDispLevel();
-			if (g_mPCFlag && dispLevel != 0 && dispLevel < dispCheck) {
+			if (m_model.IsPC() && dispLevel != 0 && dispLevel < dispCheck) {
 				pStream = (CStream*)pStream->Next;
 				continue;
 			}
@@ -719,7 +633,7 @@ bool CModel::outputFace(FILE* fd) {
 						fprintf(fd, ",\n");
 					else
 						notfirst = true;
-					PrintTab(fd, XTab); fprintf(fd, "3;%d,%d,%d;", t1 + vCnt, t2 + vCnt, t3 + vCnt);
+					PrintTab(fd, XTab); fprintf(fd, "3;%d,%d,%d;", m_model.m_vertexRemap[t1 + vCnt], m_model.m_vertexRemap[t2 + vCnt], m_model.m_vertexRemap[t3 + vCnt]);
 					i1 = i2; i2 = i3;
 				}
 			}
@@ -736,7 +650,7 @@ bool CModel::outputFace(FILE* fd) {
 						fprintf(fd, ",\n");
 					else
 						notfirst = true;
-					PrintTab(fd, XTab); fprintf(fd, "3;%d,%d,%d;", m_vertexRemap[t1 + vCnt], m_vertexRemap[t2 + vCnt], m_vertexRemap[t3 + vCnt]);
+					PrintTab(fd, XTab); fprintf(fd, "3;%d,%d,%d;", m_model.m_vertexRemap[t1 + vCnt], m_model.m_vertexRemap[t2 + vCnt], m_model.m_vertexRemap[t3 + vCnt]);
 				}
 			}
 			fCnt += pStream->GetFaceCount();
@@ -746,35 +660,36 @@ bool CModel::outputFace(FILE* fd) {
 		vCnt += pMesh->m_NumVertices;
 		pMesh = (CMesh*)pMesh->Next;
 	}
+	(void)numVer; (void)fCnt;
 	fprintf(fd, ";\n"); --XTab;
 	return true;
 }
 
-bool CModel::outputNormal(FILE* fd) {
-	int numVer = m_weldedVertices.size();
+bool ModelExportContext::outputNormal(FILE* fd) {
+	int numVer = (int)m_model.m_weldedVertices.size();
 	// 法線数出力
 	PrintTab(fd, XTab); fprintf(fd, "%d;\n", numVer); XTab++;
 	// 法線ベクトル出力
 	bool notfirst = false;
-	for (size_t i = 0; i < m_weldedVertices.size(); i++) {
+	for (size_t i = 0; i < m_model.m_weldedVertices.size(); i++) {
 		if (notfirst)
 			fprintf(fd, ",\n");
 		else
 			notfirst = true;
-		PrintTab(fd, XTab); fprintf(fd, "%6.6f;%6.6f;%6.6f;", m_weldedVertices[i].n.x, m_weldedVertices[i].n.y, m_weldedVertices[i].n.z);
+		PrintTab(fd, XTab); fprintf(fd, "%6.6f;%6.6f;%6.6f;", m_model.m_weldedVertices[i].n.x, m_model.m_weldedVertices[i].n.y, m_model.m_weldedVertices[i].n.z);
 	}
 	fprintf(fd, ";\n"); --XTab;
 	return true;
 }
 
-bool CModel::outputNormalFace(FILE* fd) {
+bool ModelExportContext::outputNormalFace(FILE* fd) {
 	int numFace = totalFace();
 	// 面数出力
 	PrintTab(fd, XTab); fprintf(fd, "%d;\n", numFace); XTab++;
 	// パッチ出力
 	int vCnt = 0, fCnt = 0;
 	bool notfirst = false;
-	CMesh* pMesh = (CMesh*)m_Meshs.Top();
+	CMesh* pMesh = (CMesh*)m_model.m_Meshs.Top();
 	while (pMesh != NULL) {
 		WORD* pI, * pIndex;
 		int				i1, i2, i3, t1, t2, t3;
@@ -785,7 +700,7 @@ bool CModel::outputNormalFace(FILE* fd) {
 		CStream* pStream = (CStream*)pMesh->m_Streams.Top();
 		while (pStream != NULL) {
 			int	dispLevel = pStream->GetDispLevel();
-			if (g_mPCFlag && dispLevel != 0 && dispLevel < dispCheck) {
+			if (m_model.IsPC() && dispLevel != 0 && dispLevel < dispCheck) {
 				pStream = (CStream*)pStream->Next;
 				continue;
 			}
@@ -800,7 +715,7 @@ bool CModel::outputNormalFace(FILE* fd) {
 						if (pMesh->m_FlipFlag) { t1 = i1; t2 = i2; t3 = i3; } else { t1 = i3; t2 = i2; t3 = i1; }
 					}
 					if (notfirst) fprintf(fd, ",\n"); else notfirst = true;
-					PrintTab(fd, XTab); fprintf(fd, "3;%d,%d,%d;", m_vertexRemap[t1 + vCnt], m_vertexRemap[t2 + vCnt], m_vertexRemap[t3 + vCnt]);
+					PrintTab(fd, XTab); fprintf(fd, "3;%d,%d,%d;", m_model.m_vertexRemap[t1 + vCnt], m_model.m_vertexRemap[t2 + vCnt], m_model.m_vertexRemap[t3 + vCnt]);
 					i1 = i2; i2 = i3;
 				}
 			}
@@ -809,7 +724,7 @@ bool CModel::outputNormalFace(FILE* fd) {
 					i1 = *pI++; i2 = *pI++; i3 = *pI++;
 					if (pMesh->m_FlipFlag) { t1 = i1; t2 = i2; t3 = i3; } else { t1 = i3; t2 = i2; t3 = i1; }
 					if (notfirst) fprintf(fd, ",\n"); else notfirst = true;
-					PrintTab(fd, XTab); fprintf(fd, "3;%d,%d,%d;", m_vertexRemap[t1 + vCnt], m_vertexRemap[t2 + vCnt], m_vertexRemap[t3 + vCnt]);
+					PrintTab(fd, XTab); fprintf(fd, "3;%d,%d,%d;", m_model.m_vertexRemap[t1 + vCnt], m_model.m_vertexRemap[t2 + vCnt], m_model.m_vertexRemap[t3 + vCnt]);
 				}
 			}
 			fCnt += pStream->GetFaceCount();
@@ -818,12 +733,13 @@ bool CModel::outputNormalFace(FILE* fd) {
 		vCnt += pMesh->m_NumVertices;
 		pMesh = (CMesh*)pMesh->Next;
 	}
+	(void)fCnt;
 	fprintf(fd, ";\n"); --XTab;
 	return true;
 }
 
-bool CModel::outputTexCoord(FILE* fd) {
-	int numVer = m_weldedVertices.size();
+bool ModelExportContext::outputTexCoord(FILE* fd) {
+	int numVer = (int)m_model.m_weldedVertices.size();
 
 	// テクスチャu,v出力
 	PrintTab(fd, XTab); fprintf(fd, "MeshTextureCoords {\n"); XTab++;
@@ -831,14 +747,14 @@ bool CModel::outputTexCoord(FILE* fd) {
 	PrintTab(fd, XTab); fprintf(fd, "%d;\n", numVer); XTab++;
 	// テクスチャU,V出力
 	bool notfirst = false;
-	for (size_t i = 0; i < m_weldedVertices.size(); i++) {
+	for (size_t i = 0; i < m_model.m_weldedVertices.size(); i++) {
 		if (notfirst)
 			fprintf(fd, ",\n");
 		else
 			notfirst = true;
-		
-		float u = m_weldedVertices[i].u;
-		float v = m_weldedVertices[i].v;
+
+		float u = m_model.m_weldedVertices[i].u;
+		float v = m_model.m_weldedVertices[i].v;
 		if (u < 0.0f) u = 0.0f;
 		if (v < 0.0f) v = 0.0f;
 		if (u > 1.0f) u = 1.0f;
@@ -850,8 +766,8 @@ bool CModel::outputTexCoord(FILE* fd) {
 	return true;
 }
 
-bool CModel::outputVerDup(FILE* fd) {
-	int numVer = m_weldedVertices.size();
+bool ModelExportContext::outputVerDup(FILE* fd) {
+	int numVer = (int)m_model.m_weldedVertices.size();
 	// 頂点重複リスト
 	PrintTab(fd, XTab); fprintf(fd, " VertexDuplicationIndices {\n"); XTab++;
 	PrintTab(fd, XTab); fprintf(fd, " %d;\n", numVer);
@@ -865,18 +781,18 @@ bool CModel::outputVerDup(FILE* fd) {
 	return true;
 }
 
-bool CModel::outputMaterialList(char* FPath, char* FName, FILE* fd) {
+bool ModelExportContext::outputMaterialList(const std::string& FPath, const std::string& FName, FILE* fd) {
 	int numFace = totalFace();
 	int vCnt = 0, fCnt = 0;
 	// meshマテリアルリスト出力
 	PrintTab(fd, XTab); fprintf(fd, "MeshMaterialList {\n"); XTab++;
 	// マテリアル数出力
-	PrintTab(fd, XTab); fprintf(fd, "%d;\n", m_Materials.Count); XTab++;
+	PrintTab(fd, XTab); fprintf(fd, "%lu;\n", m_model.m_Materials.Count); XTab++;
 	// 面数出力
 	PrintTab(fd, XTab); fprintf(fd, " %d;\n", numFace); XTab++;
 	// マテリアル番号出力
 	bool notfirst = false;
-	CMesh* pMesh = (CMesh*)m_Meshs.Top();
+	CMesh* pMesh = (CMesh*)m_model.m_Meshs.Top();
 	while (pMesh != NULL) {
 		WORD* pI, * pIndex;
 		int				i1, i2, i3, t1, t2, t3;
@@ -887,7 +803,7 @@ bool CModel::outputMaterialList(char* FPath, char* FName, FILE* fd) {
 		CStream* pStream = (CStream*)pMesh->m_Streams.Top();
 		while (pStream != NULL) {
 			int	dispLevel = pStream->GetDispLevel();
-			if (g_mPCFlag && dispLevel != 0 && dispLevel < dispCheck) {
+			if (m_model.IsPC() && dispLevel != 0 && dispLevel < dispCheck) {
 				pStream = (CStream*)pStream->Next;
 				continue;
 			}
@@ -942,16 +858,18 @@ bool CModel::outputMaterialList(char* FPath, char* FName, FILE* fd) {
 		vCnt += pMesh->m_NumVertices;
 		pMesh = (CMesh*)pMesh->Next;
 	}
+	(void)fCnt; (void)vCnt;
 	fprintf(fd, ";\n");
 	outputMaterial(FPath, FName, fd);
 	XTab -= 3; PrintTab(fd, XTab); fprintf(fd, "}\n");
 	return true;
 }
 
-bool CModel::outputMaterial(char* FPath, char* FName, FILE* fd) {
+bool ModelExportContext::outputMaterial(const std::string& FPath, const std::string& FName, FILE* fd) {
+	(void)FPath; (void)FName;
 	// material出力
 	int count = 0;
-	CMaterial* pMaterial = (CMaterial*)m_Materials.Top();
+	CMaterial* pMaterial = (CMaterial*)m_model.m_Materials.Top();
 	while (pMaterial != NULL)
 	{
 		PrintTab(fd, XTab); fprintf(fd, "Material {\n"); XTab++;
@@ -960,23 +878,21 @@ bool CModel::outputMaterial(char* FPath, char* FName, FILE* fd) {
 		PrintTab(fd, XTab); fprintf(fd, "1.000;1.000;1.000;;\n");
 		PrintTab(fd, XTab); fprintf(fd, "0.000;0.000;0.000;;\n");
 		PrintTab(fd, XTab); fprintf(fd, "TextureFilename {\n"); XTab++;
-		//		fprintf(fd, " \"%s%02d.png\";\n", FName, count);
-		char texName[256]; strcpynosp(texName, pMaterial->m_Name); Trim(texName);
+		char texName[256]; ExportUtil::strcpynosp(texName, pMaterial->m_Name); ExportUtil::Trim(texName);
 		PrintTab(fd, XTab); fprintf(fd, "\"%s.png\";\n", texName);
 		--XTab; PrintTab(fd, XTab); fprintf(fd, "}\n");
 		--XTab; PrintTab(fd, XTab); fprintf(fd, "}\n");
-		//sprintf(texpath, "%s%02d.png", FPath, count);
-		//D3DXSaveTextureToFile(texpath, D3DXIFF_PNG, pMaterial->m_pTexture, NULL);
 		pMaterial = (CMaterial*)pMaterial->Next;
+		count++;
 	}
 	return true;
 }
 
-int CModel::countBone2Ver(int boneNo) {
+int ModelExportContext::countBone2Ver(int boneNo) {
 	int	 boneCnt = 0;
-	int numVer = m_weldedVertices.size();
+	int numVer = (int)m_model.m_weldedVertices.size();
 	for (int i = 0; i < numVer; i++) {
-		const WELDED_VERTEX& vtx = m_weldedVertices[i];
+		const WELDED_VERTEX& vtx = m_model.m_weldedVertices[i];
 		if ((vtx.weights[0] > 0.f && vtx.globalBones[0] == boneNo) ||
 			(vtx.weights[1] > 0.f && vtx.globalBones[1] == boneNo)) {
 			boneCnt++;
@@ -985,11 +901,11 @@ int CModel::countBone2Ver(int boneNo) {
 	return boneCnt;
 }
 
-bool CModel::outputBone2VerNo(FILE* fd, int boneNo) {
+bool ModelExportContext::outputBone2VerNo(FILE* fd, int boneNo) {
 	bool notfirst = false;
-	int numVer = m_weldedVertices.size();
+	int numVer = (int)m_model.m_weldedVertices.size();
 	for (int i = 0; i < numVer; i++) {
-		const WELDED_VERTEX& vtx = m_weldedVertices[i];
+		const WELDED_VERTEX& vtx = m_model.m_weldedVertices[i];
 		if (vtx.weights[0] > 0.f && vtx.globalBones[0] == boneNo) {
 			if (notfirst) fprintf(fd, ",\n"); else notfirst = true;
 			PrintTab(fd, XTab); fprintf(fd, "%5d", i);
@@ -1002,11 +918,11 @@ bool CModel::outputBone2VerNo(FILE* fd, int boneNo) {
 	return true;
 }
 
-bool CModel::outputBone2VerWeight(FILE* fd, int boneNo) {
+bool ModelExportContext::outputBone2VerWeight(FILE* fd, int boneNo) {
 	bool notfirst = false;
-	int numVer = m_weldedVertices.size();
+	int numVer = (int)m_model.m_weldedVertices.size();
 	for (int i = 0; i < numVer; i++) {
-		const WELDED_VERTEX& vtx = m_weldedVertices[i];
+		const WELDED_VERTEX& vtx = m_model.m_weldedVertices[i];
 		if (vtx.weights[0] > 0.f && vtx.globalBones[0] == boneNo) {
 			if (notfirst) fprintf(fd, ",\n"); else notfirst = true;
 			float weight = vtx.weights[0];
@@ -1031,21 +947,16 @@ bool CModel::outputBone2VerWeight(FILE* fd, int boneNo) {
 //
 //		データをMQOフォーマットで出力します
 //======================================================================
-bool CModel::saveMQO(char* FPath, char* FName)
+bool ModelExportContext::ExportMqo(const char* path, std::string* error)
 {
-	FILE* fd;
-	char* ptr, strmsg[256], path[256];
+	if (path == NULL || *path == '\0') return SetError(error, "Invalid export path");
 
-	if ((ptr = strstr(FPath, ".mqo"))) *ptr = '\0';
-	if ((ptr = strstr(FName, ".mqo"))) *ptr = '\0';
-	sprintf(path, "%s.mqo", FPath);
-	HANDLE hFile = CreateFile(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_ARCHIVE, NULL);
-	if (hFile != INVALID_HANDLE_VALUE) {
-		CloseHandle(hFile);
-		wsprintf(strmsg, "ファイル %s　を上書きしますか？", path);
-		if (MessageBox(NULL, strmsg, "セーブファイル上書き", MB_YESNO | MB_ICONQUESTION) == IDNO) return false;
-	}
-	if ((fd = fopen(path, "w")) == NULL) return false;
+	const std::string outPath = ExportUtil::EnsureExtension(std::string(path), ".mqo");
+	const std::string FPath = ExportUtil::StripExtension(outPath, ".mqo");
+	const std::string FName = ExportUtil::FileTitle(FPath);
+
+	FILE* fd = fopen(outPath.c_str(), "w");
+	if (fd == NULL) return SetError(error, "Cannot open output file: " + outPath);
 	fprintf(fd, "Metasequoia Document\nFormat Text Ver 1.0\n\nScene {\n");
 	fprintf(fd, "	pos 0.0000 0.0000 5000.0000\n");
 	fprintf(fd, "	lookat 0.0000 0.0000 0.0000\n");
@@ -1067,19 +978,19 @@ bool CModel::saveMQO(char* FPath, char* FName)
 //
 //		TextureデータをMQOフォーマットで出力します
 //======================================================================
-bool CModel::outputTex(char* FPath, char* FName, FILE* fd)
+bool ModelExportContext::outputTex(const std::string& FPath, const std::string& FName, FILE* fd)
 {
-	char	texpath[256];
 	int	count = 0;
 
 	if (fd == NULL) return false;
-	fprintf(fd, "%d {\n", m_Materials.Count);
-	CMaterial* pMaterial = (CMaterial*)m_Materials.Top();
+	fprintf(fd, "%lu {\n", m_model.m_Materials.Count);
+	CMaterial* pMaterial = (CMaterial*)m_model.m_Materials.Top();
 	while (pMaterial != NULL)
 	{
-		fprintf(fd, "    \"texture%s%02d\" col(1.000 1.000 1.000 1.000)", FName, count);
-		fprintf(fd, " dif(1.000) amb(0.250) emi(0.250) spc(0.000) power(5.00) tex(\"%s%02d.png\")\n", FName, count);
-		sprintf(texpath, "%s%02d.png", FPath, count);
+		char texpath[1024];
+		fprintf(fd, "    \"texture%s%02d\" col(1.000 1.000 1.000 1.000)", FName.c_str(), count);
+		fprintf(fd, " dif(1.000) amb(0.250) emi(0.250) spc(0.000) power(5.00) tex(\"%s%02d.png\")\n", FName.c_str(), count);
+		snprintf(texpath, sizeof(texpath), "%s%02d.png", FPath.c_str(), count);
 		SaveTextureToPNG(texpath, pMaterial->GetTextureData());
 		pMaterial = (CMaterial*)pMaterial->Next;
 		count++;
@@ -1093,13 +1004,14 @@ bool CModel::outputTex(char* FPath, char* FName, FILE* fd)
 //		メッシュカウント
 //
 //		パーツ番号を持つメッシュデータをカウントする
+//
 //======================================================================
-int CModel::countParts(int partsNo)
+int ModelExportContext::countParts(int partsNo)
 {
 	int numParts = 0;
 
 	if (partsNo < 1 || partsNo>6) return false;
-	CMesh* pMesh = (CMesh*)m_Meshs.Top();
+	CMesh* pMesh = (CMesh*)m_model.m_Meshs.Top();
 	while (pMesh != NULL)
 	{
 		if (pMesh->m_PartsNo != partsNo) {
@@ -1116,8 +1028,9 @@ int CModel::countParts(int partsNo)
 //		メッシュ出力
 //
 //		メッシュデータをMQOフォーマットで出力します
+//
 //======================================================================
-bool CModel::outputMesh(FILE* fd)
+bool ModelExportContext::outputMesh(FILE* fd)
 {
 	char objname[6][32] = {
 		"sdef:Face","sdef:Head","sdef:Body", "sdef:Hand", "sdef:Leg", "sdef:Foot" };
@@ -1184,14 +1097,15 @@ bool CModel::outputMesh(FILE* fd)
 //		Vertex及びFace出力
 //
 //		Vertex及びFaceをMQOフォーマットで出力します
+//
 //======================================================================
-bool CModel::outputVerFace(FILE* fd, int partsNo, int type)
+bool ModelExportContext::outputVerFace(FILE* fd, int partsNo, int type)
 {
 	int verNum = 0, faceNum = 0, vCnt, fCnt;
 
 	if (fd == NULL) return false;
 	if (partsNo < 1 || partsNo>6) return false;
-	CMesh* pMesh = (CMesh*)m_Meshs.Top();
+	CMesh* pMesh = (CMesh*)m_model.m_Meshs.Top();
 	while (pMesh != NULL)
 	{
 		if (pMesh->m_PartsNo != partsNo) {
@@ -1209,7 +1123,7 @@ bool CModel::outputVerFace(FILE* fd, int partsNo, int type)
 	}
 	vCnt = 0;
 	fprintf(fd, "vertex %d {\n", verNum);
-	pMesh = (CMesh*)m_Meshs.Top();
+	pMesh = (CMesh*)m_model.m_Meshs.Top();
 	while (pMesh != NULL)
 	{
 		if (pMesh->m_PartsNo != partsNo) {
@@ -1233,8 +1147,8 @@ bool CModel::outputVerFace(FILE* fd, int partsNo, int type)
 			// MQO 出力は旧来のバインドポーズ基準（DynamicTransform を経由しないため、
 			// DynamicTransform 相当のルート変換 m_mRootTransform(MirrorY) を明示的に掛ける）。
 			// 現在ポーズの出力はフェーズ3の Export API で置き換える。
-			mat1 = m_Bones[pMesh->m_pBoneTbl[indx1]].m_mInvTrans * m_Bones[pMesh->m_pBoneTbl[indx1]].m_mWorld * m_mRootTransform * pV1->b1;
-			mat2 = m_Bones[pMesh->m_pBoneTbl[indx2]].m_mInvTrans * m_Bones[pMesh->m_pBoneTbl[indx2]].m_mWorld * m_mRootTransform * pV2->b1;
+			mat1 = m_model.m_Bones[pMesh->m_pBoneTbl[indx1]].m_mInvTrans * m_model.m_Bones[pMesh->m_pBoneTbl[indx1]].m_mWorld * m_model.m_mRootTransform * pV1->b1;
+			mat2 = m_model.m_Bones[pMesh->m_pBoneTbl[indx2]].m_mInvTrans * m_model.m_Bones[pMesh->m_pBoneTbl[indx2]].m_mWorld * m_model.m_mRootTransform * pV2->b1;
 			mat = mat1 + mat2;
 			D3DXVECTOR4 pos(pV1->p.x, pV1->p.y, pV1->p.z,1.0);
 			D3DXVec4Transform(&pos, &pos, &mat);
@@ -1249,7 +1163,7 @@ bool CModel::outputVerFace(FILE* fd, int partsNo, int type)
 	fprintf(fd, "\t}\n");
 	fCnt = vCnt = 0;
 	fprintf(fd, "face %d {\n", faceNum);
-	pMesh = (CMesh*)m_Meshs.Top();
+	pMesh = (CMesh*)m_model.m_Meshs.Top();
 	while (pMesh != NULL)
 	{
 		if (pMesh->m_PartsNo != partsNo) {
@@ -1318,6 +1232,7 @@ bool CModel::outputVerFace(FILE* fd, int partsNo, int type)
 		//fCnt += pMesh->m_NumFaces;
 		pMesh = (CMesh*)pMesh->Next;
 	}
+	(void)fCnt;
 	fprintf(fd, "\t}\n");
 	return true;
 }

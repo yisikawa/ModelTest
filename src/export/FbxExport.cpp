@@ -11,6 +11,7 @@
 #include "ewhm/DxMath.h"
 #include "Model.h"
 #include "FbxExport.h"
+#include "ExportInternal.h"
 
 // FBX SDK のリンク依存をこのモジュールに閉じ込める（静的ライブラリの Link 設定はホストへ伝播しないため）
 #pragma comment(lib, "libfbxsdk.lib")
@@ -24,8 +25,7 @@ extern class CPC*  pPC;
 extern class CNPC* pNPC;
 extern int     g_mPCMotion;
 
-// SaveFile.cpp の PNG 保存ヘルパー（X 出力と共用）
-void SaveTextureToPNG(const char* path, const CPUTextureData& tex);
+// SaveTextureToPNG は ExportTexture.cpp（ExportInternal.h で宣言）のものを使用する。
 
 // Model_Common.cpp の共通ヘルパー
 int Trim(char *s);
@@ -244,7 +244,8 @@ bool ModelFbxExporter::outputFBXVertex(FbxMesh * pfbxMesh)
 	uvElement->SetMappingMode(FbxGeometryElement::eByControlPoint); // 頂点ごとにUVを設定
 	uvElement->SetReferenceMode(FbxGeometryElement::eDirect); // UVを直接指定
 
-	m_model.OptimizeVertices(true);
+	ModelExportContext exportCtx(m_model);
+	exportCtx.OptimizeVertices(true);
 
 	pfbxMesh->InitControlPoints((int)m_model.m_weldedVertices.size());
 	for (size_t i = 0; i < m_model.m_weldedVertices.size(); i++) {
@@ -263,8 +264,9 @@ bool ModelFbxExporter::outputFBXVertex(FbxMesh * pfbxMesh)
 bool ModelFbxExporter::outputFBXFace(FbxMesh* pfbxMesh, FbxLayerElementMaterial* pMaterialElement)
 {
 
-	int numVer = m_model.totalVertex();
-	int numFace = m_model.totalFace();
+	ModelExportContext exportCtx(m_model);
+	int numVer = exportCtx.totalVertex();
+	int numFace = exportCtx.totalFace();
 	// パッチ出力
 	int vCnt = 0, fCnt = 0;
 	CMesh* pMesh = (CMesh*)m_model.m_Meshs.Top();
@@ -573,7 +575,8 @@ bool ModelFbxExporter::outputFBXBone(FbxNode* pRootNode,FbxScene* pScene,FbxMesh
 		}
 		bindPose->Add(pCBoneNode, pCBoneNode->EvaluateGlobalTransform());
 		// 子ボーンのクラスタ
-		if (m_model.countBone2Ver(i) <= 0) continue;
+		ModelExportContext exportCtx(m_model);
+		if (exportCtx.countBone2Ver(i) <= 0) continue;
 		t = D3DXMat2Trans(m_model.m_Bones[i].m_mInvTrans); s = D3DXMat2Scale(m_model.m_Bones[i].m_mInvTrans);
 		D3DXQuaternionRotationMatrix(&q, &m_model.m_Bones[i].m_mInvTrans); qq.Set(q.x, q.y, q.z, q.w);
 		fMat.SetTQS(FbxVector4(t.x, t.y, t.z), qq, FbxVector4(s.x, s.y, s.z));

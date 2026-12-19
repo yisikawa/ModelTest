@@ -22,6 +22,7 @@ class CMesh;
 class CBone;
 class CMotionFrame;
 class CModel;
+class ModelExportContext;
 #pragma pack(push,2)
 
 typedef struct{
@@ -281,6 +282,7 @@ typedef class CMesh : public CListBase
 {
 	friend class CModel;
 	friend class ModelFbxExporter;
+	friend class ModelExportContext;
 	friend class ewhm::ModelAsset;
 
 protected:
@@ -356,6 +358,7 @@ typedef class CMotionElement : public CListBase
 {
 	friend class CModel;
 	friend class ModelFbxExporter;
+	friend class ModelExportContext;
 
 protected:
 	// モーションデータ
@@ -419,6 +422,7 @@ typedef class CBone : public CListBase
 {
 	friend class CModel;
 	friend class ModelFbxExporter;
+	friend class ModelExportContext;
 
 protected:
 	CBone					*m_pParent;
@@ -538,6 +542,7 @@ struct CModelPoseState {
 typedef class CModel : public CData
 {
 	friend class ModelFbxExporter;
+	friend class ModelExportContext;
 	friend class ewhm::ModelAsset;
 protected:
 	char					m_MotionName[64];
@@ -587,37 +592,6 @@ public:
 	virtual void	DynamicTransform(void);
 	virtual bool	GetBoneWorldAABB( D3DXVECTOR3 &vMin, D3DXVECTOR3 &vMax );
 	virtual void	RotateZero( D3DXMATRIX *mat );
-	virtual bool	saveMQO(char *FPath, char *FName);
-	virtual int		totalVertex(void);
-	virtual int		totalFace(void);
-	virtual int		countBone2Ver(int boneNo);
-	virtual void	OptimizeVertices(bool enable);
-	virtual bool	outputBone2VerNo(FILE *fd, int boneNo);
-	virtual bool	outputBone2VerWeight(FILE *fd, int boneNo);
-	virtual bool	saveX(char *FPath, char *FName);
-	virtual bool	outputConvMatrix(FILE *fd, D3DXMATRIX *iMatrix);
-	virtual bool	outputMatrix(FILE *fd, D3DXMATRIX *iMatrix);
-	virtual bool	outputMatrixSub(FILE *fd, D3DXMATRIX *iMatrix);
-	virtual bool	outputMeshX(char *FPath, char *FName, FILE *fd);
-	virtual bool	outputMultiMeshX(char *FPath, char *Fname, FILE *fd);
-	virtual bool	outputVertex(FILE *fd);
-	virtual bool	outputFace(FILE* fd);
-	virtual bool	outputNormal(FILE *fd);
-	virtual bool	outputNormalFace(FILE *fd);
-	virtual bool	outputTexCoord(FILE *fd);
-	virtual bool	outputVerDup(FILE *fd);
-	virtual bool	outputMaterialList(char *FPath, char *FName, FILE *fd);
-	virtual bool	outputMaterial(char *FPath, char *FName, FILE *fd);
-	virtual bool	outputSkinX(FILE *fd);
-	virtual bool	outputSkinWeights(FILE *fd, int boneNo);
-	virtual bool    outputFrameX(FILE *fd);
-	virtual int     outputFrameXsub(FILE *fd,int boneNo); 
-	virtual bool    outputAnimationSet(FILE *fd,char *nameMotion);
-	virtual bool    outputAnimationX(FILE *fd,int boneNo);
-	virtual bool	outputTex(char *FPath, char *FName, FILE *fd);
-	virtual bool	outputMesh( FILE *fd);
-	virtual bool    outputVerFace( FILE *fd, int partsNo, int type );
-	virtual int		countParts( int partsNo );
 	virtual bool    ConvertMesh(void);
 } CModel, *LPCModel;
 

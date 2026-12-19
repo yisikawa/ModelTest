@@ -415,6 +415,23 @@ static void PlayNpcMotion( const std::string& name )
 	}
 }
 
+// 出力パスに拡張子が含まれていなければ補う（Export API 側の補正と同じ規則）
+static std::string EnsureExportPath( const char* path, const char* ext )
+{
+	std::string p = path ? path : "";
+	if ( !p.empty() && p.find( ext ) == std::string::npos ) p += ext;
+	return p;
+}
+
+// 上書き確認（出力先が存在する場合のみ MessageBox を表示）
+static bool ConfirmExportOverwrite( const std::string& targetPath )
+{
+	if ( GetFileAttributesA( targetPath.c_str() ) == INVALID_FILE_ATTRIBUTES ) return true;
+	char msg[600];
+	wsprintf( msg, "ファイル %s　を上書きしますか？", targetPath.c_str() );
+	return MessageBox( NULL, msg, "セーブファイル上書き", MB_YESNO | MB_ICONQUESTION ) != IDNO;
+}
+
 // 旧 Export（SaveFile / FbxExport）は CModel の m_motions / m_MotionArray を参照するため、
 // 書き出し直前に現在のモーション種類・選択を旧経路へ同期する。
 static void SyncLegacyMotionsForExport()
@@ -1443,9 +1460,16 @@ static short	x1=-1,y1=-1,x2,y2;
 			if (LOWORD(wParam) == ID_MNU_SAVE) {
 				if (g_mPCFlag) {
 					if (GetSaveFileName(&sfn)) {
-						if (!pPC->saveMQO(szFPath, szFName)) {
+						const std::string outPath = EnsureExportPath(szFPath, ".mqo");
+						if (!g_pcAsset) {
 							wsprintf(strmsg, "ファイル %s　は正しく処理できませんでした", szFPath);
 							MessageBox(NULL, strmsg, "セーブファイルオープン", MB_OK | MB_ICONINFORMATION);
+						} else if (ConfirmExportOverwrite(outPath)) {
+							ewhm::Result r = ewhm::ExportMqo(*g_pcAsset, szFPath);
+							if (!r.ok) {
+								wsprintf(strmsg, "ファイル %s　は正しく処理できませんでした", szFPath);
+								MessageBox(NULL, strmsg, "セーブファイルオープン", MB_OK | MB_ICONINFORMATION);
+							}
 						}
 					}
 				}
@@ -1476,22 +1500,25 @@ static short	x1=-1,y1=-1,x2,y2;
 				}
 			}
 			else if (LOWORD(wParam) == ID_MNU_SAVEX) {
-				if (g_mPCFlag) {
-					if (GetSaveFileName(&sfx)) {
-						SyncLegacyMotionsForExport();
-						if (!pPC || !pPC->saveX(szFPathx, szFNamex)) {
-							wsprintf(strmsg, "ファイル %s　は正しく処理できませんでした", szFPathx);
-							MessageBox(NULL, strmsg, "セーブファイルオープン", MB_OK | MB_ICONINFORMATION);
+				if (GetSaveFileName(&sfx)) {
+					std::shared_ptr<ewhm::ModelAsset> asset = g_mPCFlag ? g_pcAsset : g_npcAsset;
+					ewhm::MotionSet set = g_mPCFlag ? g_pcMotionSet : ewhm::MotionSet::Default;
+					const std::string outPath = EnsureExportPath(szFPathx, ".x");
+					bool showFailure = false;
+					if (!asset) {
+						showFailure = true;
+					} else if (ConfirmExportOverwrite(outPath)) {
+						ewhm::Result mr = asset->EnsureMotionSet(set);
+						if (!mr.ok) {
+							showFailure = true;
+						} else {
+							ewhm::Result r = ewhm::ExportX(*asset, szFPathx, set);
+							if (!r.ok) showFailure = true;
 						}
 					}
-				}
-				else {
-					if (GetSaveFileName(&sfx)) {
-						SyncLegacyMotionsForExport();
-						if (!pNPC || !pNPC->saveX(szFPathx, szFNamex)) {
-							wsprintf(strmsg, "ファイル %s　は正しく処理できませんでした", szFPathx);
-							MessageBox(NULL, strmsg, "セーブファイルオープン", MB_OK | MB_ICONINFORMATION);
-						}
+					if (showFailure) {
+						wsprintf(strmsg, "ファイル %s　は正しく処理できませんでした", szFPathx);
+						MessageBox(NULL, strmsg, "セーブファイルオープン", MB_OK | MB_ICONINFORMATION);
 					}
 				}
 			} else if( LOWORD(wParam) == ID_MNU_SAVE4VIEW ) {
