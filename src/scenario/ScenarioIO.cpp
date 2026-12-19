@@ -451,7 +451,7 @@ bool ValidateCueForSave( const Cue& cue, int index, const std::set<std::string>&
     }
 
     if ( cue.action == "play" ) {
-        if ( cue.motion.empty() ) return Fail( error, At( ctx, "motion" ) + ": must not be empty" );
+        // motion は LoadFile の ParseCue と同じく任意の文字列（空文字列を含む）を受け付ける
         if ( !RequireFiniteForSave( static_cast<double>( cue.speed ), At( ctx, "speed" ), error ) ) return false;
     } else if ( cue.action == "stop" ) {
         // 追加フィールドなし
