@@ -24,6 +24,7 @@
 #define IDC_CHECK1                      1044
 #define IDC_CHECK2                      1045
 #define IDC_CHECK3                      1059
+#define IDC_CHECK4                      1060
 #define IDC_COMBO8                      1046
 #define IDC_COMBO9                      1047
 #define IDC_RADIO1                      1048
@@ -59,7 +60,7 @@
 #ifndef APSTUDIO_READONLY_SYMBOLS
 #define _APS_NEXT_RESOURCE_VALUE        111
 #define _APS_NEXT_COMMAND_VALUE         40272
-#define _APS_NEXT_CONTROL_VALUE         1049
+#define _APS_NEXT_CONTROL_VALUE         1061
 #define _APS_NEXT_SYMED_VALUE           101
 #endif
 #endif

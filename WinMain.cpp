@@ -42,6 +42,7 @@ char	g_meshPath[512] = "";
 char	g_texPath[512] = "";
 bool	g_mDispToon = true,g_mDispToon2 = true,g_mDispBone = false;
 bool	g_mDispBackFace = false;	// ポリゴン両面表示（true: CULL_NONE＋裏面法線反転）
+bool	g_mDispBoth = false;		// PC と NPC を同時に表示する
 //								hum m   hum f   el m    el f    tar m   tar f   M       G
 int		g_mShlBoneTbl[8][2]={ {64,78},{60,45},{ 0, 0},{ 0, 0},{ 0, 0},{ 0, 0},{ 0, 0},{ 0, 0}};
 int		g_mDispBoneNo=1,g_mShlBoneNoR=g_mShlBoneTbl[0][0],g_mShlBoneNoL=g_mShlBoneTbl[0][1];
@@ -366,6 +367,35 @@ static void PlayNpcMotion( const std::string& name )
 	}
 }
 
+// 表示状態を g_mDispBoth / g_mPCFlag から反映する。
+// 同時表示時は 2 体が並んで見えるように X 方向へ配置する。
+static void ApplyInstanceVisibility()
+{
+	const bool both = g_mDispBoth && g_pcInst && g_npcInst;
+	if ( g_pcInst ) {
+		g_pcInst->SetVisible( both || g_mPCFlag );
+		g_pcInst->transform.pos.x = both ? 0.75f : 0.0f;
+		g_pcInst->transform.pos.z = 0.0f;
+	}
+	if ( g_npcInst ) {
+		g_npcInst->SetVisible( both || !g_mPCFlag );
+		g_npcInst->transform.pos.x = both ? -0.75f : 0.0f;
+		g_npcInst->transform.pos.z = both ? -0.6f : 0.0f;
+	}
+}
+
+// 一時停止状態を再生プレイヤーへ反映する。同時表示時は双方を対象にする。
+static void ApplyPauseSpeedToPlayers()
+{
+	const float spd = g_animPaused ? 0.0f : 1.0f;
+	if ( g_mDispBoth ) {
+		if ( g_pcInst ) g_pcInst->animation().SetSpeed( spd );
+		if ( g_npcInst ) g_npcInst->animation().SetSpeed( spd );
+	} else if ( ewhm::AnimationPlayer* anim = GetActivePlayer() ) {
+		anim->SetSpeed( spd );
+	}
+}
+
 // 出力パス末尾に拡張子が無ければ補う（Export API 側の補正と同じ規則・大文字小文字を区別しない）
 static std::string EnsureExportPath( const char* path, const char* ext )
 {
@@ -529,8 +559,7 @@ int __stdcall WinMain( HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show )
 	g_pcInst  = &g_scene.AddInstance( g_pcAsset, {} );
 	g_npcInst = g_npcAsset ? &g_scene.AddInstance( g_npcAsset, {} ) : nullptr;
 	// 初期状態は PC 表示（g_mPCFlag は WM_INITDIALOG で true）
-	g_pcInst->SetVisible( true );
-	if ( g_npcInst ) g_npcInst->SetVisible( false );
+	ApplyInstanceVisibility();
 
 	// モーションコンボ構築と初期モーション再生（"idl" が無ければ先頭）
 	g_pcMotionSet = ewhm::MotionSet::Default;
@@ -864,6 +893,8 @@ LRESULT CALLBACK Dlg2Proc(HWND in_hWnd, UINT in_Message,WPARAM in_wParam, LPARAM
 			g_mDispToon = false;
             SendMessage(GetDlgItem(in_hWnd, IDC_CHECK3), BM_SETCHECK, (WPARAM)0, 0L);
 			g_mDispBackFace = false;
+			SendMessage(GetDlgItem(in_hWnd, IDC_CHECK4), BM_SETCHECK, (WPARAM)0, 0L);
+			g_mDispBoth = false;
 			//SendMessage(GetDlgItem(in_hWnd, IDC_SPIN1), UDM_SETBUDDY, (WPARAM)GetDlgItem(in_hWnd, IDC_EDIT1), 0);     // 対応するEditBox指定
 			//SendMessage(GetDlgItem(in_hWnd, IDC_SPIN1), UDM_SETRANGE, (WPARAM)1, (LPARAM)128);              // 範囲指定
 			//SendMessage(GetDlgItem(in_hWnd, IDC_SPIN1), UDM_SETPOS, 0, (LPARAM)1);       // 初期値の指定
@@ -1062,16 +1093,14 @@ LRESULT CALLBACK Dlg2Proc(HWND in_hWnd, UINT in_Message,WPARAM in_wParam, LPARAM
 					if( IsDlgButtonChecked(in_hWnd, IDC_RADIO8) == BST_CHECKED) {
 						if (g_pcInst) {
 							g_mPCFlag = true;
-							g_pcInst->SetVisible(true);
 							g_pcInst->animation().SetSpeed(g_animPaused ? 0.0f : 1.0f);
-							if (g_npcInst) g_npcInst->SetVisible(false);
 						} else if (g_npcInst) {
 							// PC が無い場合は NPC 表示を維持する
 							g_mPCFlag = false;
 							SendMessage(GetDlgItem(in_hWnd, IDC_RADIO8), BM_SETCHECK, BST_UNCHECKED, 0L);
 							SendMessage(GetDlgItem(in_hWnd, IDC_RADIO9), BM_SETCHECK, BST_CHECKED, 0L);
-							g_npcInst->SetVisible(true);
 						}
+						ApplyInstanceVisibility();
 						UpdateAnimControlState(in_hWnd);
 					}
 					break;
@@ -1079,16 +1108,23 @@ LRESULT CALLBACK Dlg2Proc(HWND in_hWnd, UINT in_Message,WPARAM in_wParam, LPARAM
 					if( IsDlgButtonChecked(in_hWnd, IDC_RADIO9) == BST_CHECKED) {
 						if (g_npcInst) {
 							g_mPCFlag = false;
-							g_npcInst->SetVisible(true);
 							g_npcInst->animation().SetSpeed(g_animPaused ? 0.0f : 1.0f);
-							if (g_pcInst) g_pcInst->SetVisible(false);
 						} else if (g_pcInst) {
 							// NPC 未読込の場合は PC 表示を維持し、ラジオを PC に戻す
 							g_mPCFlag = true;
 							SendMessage(GetDlgItem(in_hWnd, IDC_RADIO9), BM_SETCHECK, BST_UNCHECKED, 0L);
 							SendMessage(GetDlgItem(in_hWnd, IDC_RADIO8), BM_SETCHECK, BST_CHECKED, 0L);
-							g_pcInst->SetVisible(true);
 						}
+						ApplyInstanceVisibility();
+						UpdateAnimControlState(in_hWnd);
+					}
+					break;
+				case IDC_CHECK4:
+					// PC と NPC を同時表示する（PC/NPC ラジオは再生コントロールの対象選択として維持）
+					if( HIWORD(in_wParam) == BN_CLICKED ) {
+						g_mDispBoth = (IsDlgButtonChecked(in_hWnd, IDC_CHECK4) == BST_CHECKED);
+						ApplyInstanceVisibility();
+						ApplyPauseSpeedToPlayers();
 						UpdateAnimControlState(in_hWnd);
 					}
 					break;
@@ -1130,39 +1166,37 @@ LRESULT CALLBACK Dlg2Proc(HWND in_hWnd, UINT in_Message,WPARAM in_wParam, LPARAM
 					break;
 				case IDC_BTN_ANIM_PLAY:
 					g_animPaused = !g_animPaused;
-					if (ewhm::AnimationPlayer* anim = GetActivePlayer()) {
-						anim->SetSpeed(g_animPaused ? 0.0f : 1.0f);
-					}
+					ApplyPauseSpeedToPlayers();
 					UpdateAnimControlState(in_hWnd);
 					break;
 				case IDC_BTN_ANIM_PREV:
 					g_animPaused = true;
+					ApplyPauseSpeedToPlayers();
 					if (ewhm::AnimationPlayer* anim = GetActivePlayer()) {
-						anim->SetSpeed(0.0f);
 						anim->Seek(anim->GetTime() - 1.0 / 30.0);
 					}
 					UpdateAnimControlState(in_hWnd);
 					break;
 				case IDC_BTN_ANIM_NEXT:
 					g_animPaused = true;
+					ApplyPauseSpeedToPlayers();
 					if (ewhm::AnimationPlayer* anim = GetActivePlayer()) {
-						anim->SetSpeed(0.0f);
 						anim->Seek(anim->GetTime() + 1.0 / 30.0);
 					}
 					UpdateAnimControlState(in_hWnd);
 					break;
 				case IDC_BTN_ANIM_FIRST:
 					g_animPaused = true;
+					ApplyPauseSpeedToPlayers();
 					if (ewhm::AnimationPlayer* anim = GetActivePlayer()) {
-						anim->SetSpeed(0.0f);
 						anim->Seek(0.0);
 					}
 					UpdateAnimControlState(in_hWnd);
 					break;
 				case IDC_BTN_ANIM_LAST:
 					g_animPaused = true;
+					ApplyPauseSpeedToPlayers();
 					if (ewhm::AnimationPlayer* anim = GetActivePlayer()) {
-						anim->SetSpeed(0.0f);
 						double dur = anim->GetDuration();
 						// 旧 maxT - 1 内部単位相当（loop 時は末尾手前で留まる）
 						double t = dur > 1.0 / 3000.0 ? dur - 1.0 / 3000.0 : 0.0;
