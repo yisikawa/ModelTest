@@ -403,3 +403,12 @@ ewhm::Result r3 = ewhm::ExportX( *asset, "out\\model.x", ewhm::MotionSet::Defaul
 - `samples/ScenarioSample` と `samples/scenario.json` で複数モデルの同時表示とシナリオ再生を検証できます。
 
 詳細な設計は [設計書](superpowers/specs/2026-12-18-ewhm-library-redesign-design.md) を参照してください。
+
+## API リファレンス
+
+モジュールごとの API 仕様は以下を参照してください。
+
+- [EwhM_Core API リファレンス](api/EwhM_Core.md)
+- [EwhM_Scenario API リファレンス](api/EwhM_Scenario.md)
+- [EwhM_Export API リファレンス](api/EwhM_Export.md)
+- [API リファレンス一覧](api/README.md)
