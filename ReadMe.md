@@ -54,6 +54,7 @@
   - **4面図保存**: バインドポーズ・正射影投影で正面・背面・左側面・右側面を 1024×1024 PNG として保存。
 - **シナリオ再生**: JSON で記述したシナリオに沿って複数モデルを動作させられます（`EwhM_Scenario`、検証用ホスト `samples/ScenarioSample`）。詳細は [docs/ewhm-library-usage.md](docs/ewhm-library-usage.md) を参照してください。
 - **ライブラリ構成**: モデルデータ・シナリオ・エクスポートを DLL（`EwhM_Core` / `EwhM_Scenario` / `EwhM_Export`）に分離し、公開 API を `include/ewhm/` に提供しています。
+- **API リファレンス**: モジュールごとの API 仕様は [docs/api/README.md](docs/api/README.md)（[EwhM_Core](docs/api/EwhM_Core.md) / [EwhM_Scenario](docs/api/EwhM_Scenario.md) / [EwhM_Export](docs/api/EwhM_Export.md)）を参照してください。
 - **頂点最適化**: エクスポート時の頂点ウェルディング・最適化。
 
 ## セーブメニュー
@@ -152,6 +153,7 @@ samples/ScenarioSample/  検証用の最小ホストアプリ（AppRenderer を�
 samples/scenario.json    サンプルシナリオ
 List/                    各種族・NPC の装備／モーションリスト（.lst）
 docs/ewhm-library-usage.md  ライブラリの使用方法
+docs/api/                DLL ごとの API リファレンス（EwhM_Core.md、EwhM_Scenario.md、EwhM_Export.md）
 ```
 
 - `src/app/shaders/skinning_vs.hlsl`: スキニング頂点シェーダー（リニアブレンドスキニング、輪郭線用マクロ含む）。
