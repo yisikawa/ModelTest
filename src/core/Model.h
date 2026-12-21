@@ -6,6 +6,7 @@
 //======================================================================
 #include <windows.h>
 #include "ewhm/ewhm.h"
+#include "ewhm/Export.h"
 #include <vector>
 #include <unordered_map>
 
@@ -158,7 +159,7 @@ typedef struct {
 //======================================================================
 // リスト用基底クラス
 //======================================================================
-typedef class CListBase
+typedef class EWHM_CORE_INTERNAL_API CListBase
 {
 	friend class CList;
 
@@ -182,7 +183,7 @@ CListBase, *LPCListBase;
 //==========================================================================
 // リスト管理クラス
 //==========================================================================
-typedef class CList
+typedef class EWHM_CORE_INTERNAL_API CList
 {
 protected:
 	LPCListBase		ListTop;
@@ -210,7 +211,7 @@ CList, *LPCList;
 //======================================================================
 // ストリームタイプクラス
 //======================================================================
-typedef class CStream : public CListBase
+typedef class EWHM_CORE_INTERNAL_API CStream : public CListBase
 {
 protected:
 	unsigned long		m_IndexStart;
@@ -247,7 +248,7 @@ struct CPUTextureData {
 //======================================================================
 // マテリアルクラス
 //======================================================================
-typedef class CMaterial : public CListBase
+typedef class EWHM_CORE_INTERNAL_API CMaterial : public CListBase
 {
 protected:
 	struct MaterialData {
@@ -278,7 +279,7 @@ CMaterial, LPCMaterial;
 //======================================================================
 // メッシュクラス
 //======================================================================
-typedef class CMesh : public CListBase
+typedef class EWHM_CORE_INTERNAL_API CMesh : public CListBase
 {
 	friend class CModel;
 	friend class ModelFbxExporter;
@@ -354,7 +355,7 @@ CMesh, *LPCMesh;
 //======================================================================
 // モーション要素クラス
 //======================================================================
-typedef class CMotionElement : public CListBase
+typedef class EWHM_CORE_INTERNAL_API CMotionElement : public CListBase
 {
 	friend class CModel;
 	friend class ModelFbxExporter;
@@ -397,7 +398,7 @@ CMotionElement, LPCMotionElement;
 //======================================================================
 // モーションフレームクラス
 //======================================================================
-typedef class CMotionFrame : public CListBase
+typedef class EWHM_CORE_INTERNAL_API CMotionFrame : public CListBase
 {
 	friend class CModel;
 
@@ -418,7 +419,7 @@ CMotionFrame, LPCMotionFrame;
 //======================================================================
 // ボーンクラス
 //======================================================================
-typedef class CBone : public CListBase
+typedef class EWHM_CORE_INTERNAL_API CBone : public CListBase
 {
 	friend class CModel;
 	friend class ModelFbxExporter;
@@ -456,7 +457,7 @@ CBone, *LPCBone;
 //======================================================================
 // ベースデータクラス
 //======================================================================
-typedef class CData : public CListBase
+typedef class EWHM_CORE_INTERNAL_API CData : public CListBase
 {
 protected:
 	float						m_Time;
@@ -539,7 +540,7 @@ struct CModelPoseState {
 	~CModelPoseState();
 };
 
-typedef class CModel : public CData
+typedef class EWHM_CORE_INTERNAL_API CModel : public CData
 {
 	friend class ModelFbxExporter;
 	friend class ModelExportContext;
@@ -598,7 +599,7 @@ public:
 //======================================================================
 // PCクラス
 //======================================================================
-typedef class CPC : public CModel
+typedef class EWHM_CORE_INTERNAL_API CPC : public CModel
 {
 protected:
 	int			m_mInfoBody;			// Info 0x19番目
@@ -675,7 +676,7 @@ CPC,*LPCPC;
 //======================================================================
 // NPCクラス
 //======================================================================
-typedef class CNPC : public CModel
+typedef class EWHM_CORE_INTERNAL_API CNPC : public CModel
 {
 protected:
 	int			m_mBody;	// 種族

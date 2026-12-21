@@ -23,21 +23,28 @@ EwhM（ModelTest）のモデルデータ・アニメーション・シナリオ�
 
 | モジュール | 種別 | 役割 | 依存 |
 |---|---|---|---|
-| `EwhM_Core` | 静的 lib | モデルデータ、DAT 読込・パス解決、`.lst` 解析、ボーン/アニメーション評価、描画用データの提供、数学、設定 | Windows SDK、DirectXMath のみ（GPU・UI・FBX 非依存） |
-| `EwhM_Scenario` | 静的 lib | シナリオデータ、JSON 読み書き、タイムライン実行 | Core |
-| `EwhM_Export` | 静的 lib | FBX / MQO / X 出力、テクスチャ PNG | Core、FBX SDK、DirectXTex |
+| `EwhM_Core` | DLL | モデルデータ、DAT 読込・パス解決、`.lst` 解析、ボーン/アニメーション評価、描画用データの提供、数学、設定 | Windows SDK、DirectXMath のみ（GPU・UI・FBX 非依存） |
+| `EwhM_Scenario` | DLL | シナリオデータ、JSON 読み書き、タイムライン実行 | Core |
+| `EwhM_Export` | DLL | FBX / MQO / X 出力、テクスチャ PNG | Core、FBX SDK、DirectXTex |
 | `ModelTest` | exe | Win32 UI、DX11 レンダラ（参照実装）、4面図 PNG | 上記すべて、d3d11、DirectXTex |
 
 - 公開ヘッダは `include/ewhm/` に集約されます。内部クラス（`CModel` など）は公開されず、描画用データは読み取り専用のビュー構造体で提供されます。
 - **ライブラリは描画 API に依存しません。** 描画に必要なデータ（頂点・インデックス・スキン行列・テクスチャ画素・サブセット情報）を提供し、描画そのものはホストアプリの責務です。
 - FBX SDK / DirectXTex は `EwhM_Export` に閉じ込められているため、エクスポートを使わないホストはリンク不要です。
-- 使用するには `include/ewhm/` をインクルードパスに追加し、必要な静的 lib をリンクします。
+- 使用するには次の手順で DLL を利用します。
+  - `include/ewhm/` をインクルードパスに追加する。
+  - 使用するモジュールの import lib（`bin\<Platform>\<Configuration>\EwhM_*.lib`）をリンクする。
+  - `bin\<Platform>\<Configuration>\EwhM_*.dll` を exe と同じフォルダに配置する。
+  - `EwhM_Export` を使う場合は `libfbxsdk.dll` も exe と同じフォルダに置く。
+- ホストは同一の MSVC v143・C++17・`/MD`（Debug は `/MDd`）・同じ構成（Debug/Release、Win32/x64）でビルドします（CRT や構成が一致しないと DLL 境界を越える `std::string` / `std::vector` / `std::function` などが正しく受け渡しできません）。
+- `src/core/` の内部ヘッダ（`Model.h` / `InternalAccess.h`）は include しないでください。公開 API は `include/ewhm/` のヘッダのみで提供されます。
 - 言語標準は C++17 です。
 
 ### ディレクトリ構成
 
 ```
-include/ewhm/       公開ヘッダ（ewhm.h、Scenario.h、DxMath.h）
+include/ewhm/       公開ヘッダ（ewhm.h、Scenario.h、DxMath.h、Export.h）
+bin/<Platform>/<Configuration>/  DLL と import lib の出力先（EwhM_*.dll / EwhM_*.lib）
 src/core/           モデルデータ・ローダ・パス解決・アニメーション評価・描画用データ（EwhM_Core）
 src/scenario/       シナリオデータ・JSON・ランナー（EwhM_Scenario）
 src/export/         FBX/MQO/X エクスポート・テクスチャ PNG（EwhM_Export）
@@ -396,3 +403,12 @@ ewhm::Result r3 = ewhm::ExportX( *asset, "out\\model.x", ewhm::MotionSet::Defaul
 - `samples/ScenarioSample` と `samples/scenario.json` で複数モデルの同時表示とシナリオ再生を検証できます。
 
 詳細な設計は [設計書](superpowers/specs/2026-12-18-ewhm-library-redesign-design.md) を参照してください。
+
+## API リファレンス
+
+モジュールごとの API 仕様は以下を参照してください。
+
+- [EwhM_Core API リファレンス](api/EwhM_Core.md)
+- [EwhM_Scenario API リファレンス](api/EwhM_Scenario.md)
+- [EwhM_Export API リファレンス](api/EwhM_Export.md)
+- [API リファレンス一覧](api/README.md)

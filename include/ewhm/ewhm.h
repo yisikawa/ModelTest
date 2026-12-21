@@ -8,6 +8,7 @@
 #include <string_view>
 #include <vector>
 #include "DxMath.h"
+#include "Export.h"
 
 struct InternalAccess;
 
@@ -33,8 +34,8 @@ struct Result {
 // ---- 識別子・設定 ----
 // DAT 番号: ROM 種別 * 0x10000 + ディレクトリ * 0x80 + ファイル番号
 using Dno = uint32_t;
-bool        ParseDno( std::string_view text, Dno* out );   // "ROM-dir-file" 形式
-std::string FormatDno( Dno dno );
+EWHM_CORE_API bool        ParseDno( std::string_view text, Dno* out );   // "ROM-dir-file" 形式
+EWHM_CORE_API std::string FormatDno( Dno dno );
 
 struct Transform {
     D3DXVECTOR3 pos{ 0.f, 0.f, 0.f };
@@ -95,7 +96,7 @@ struct TextureView {
     size_t         size;
 };
 
-class ModelAsset {
+class EWHM_CORE_API ModelAsset {
 public:
     ~ModelAsset();
     static std::shared_ptr<ModelAsset> LoadPC( const EngineConfig&, const PcLoadout&, Result* );
@@ -130,7 +131,7 @@ struct PlayOptions {
     float     speed = 1.0f;   // 1.0 = 現行アプリの再生速度
 };
 
-class AnimationPlayer {
+class EWHM_CORE_API AnimationPlayer {
 public:
     ~AnimationPlayer();
     bool Play( std::string_view motionName, const PlayOptions& = {} );
@@ -150,7 +151,7 @@ private:
     friend class Scene;
 };
 
-class ModelInstance {
+class EWHM_CORE_API ModelInstance {
 public:
     ~ModelInstance();
     Transform transform;
@@ -170,7 +171,7 @@ private:
     friend class AnimationPlayer;
 };
 
-class Scene {
+class EWHM_CORE_API Scene {
 public:
     Scene();
     ~Scene();
@@ -213,7 +214,7 @@ struct Cue {
     std::optional<float>       scale;
 };
 
-class Scenario {
+class EWHM_SCENARIO_API Scenario {
 public:
     std::vector<ActorDef> actors;
     std::vector<Cue>      cues;
@@ -235,7 +236,7 @@ public:
 // - Scene は ScenarioRunner より長く生存すること（デストラクタが所有インスタンスを Scene から除去する）。
 // - GetScenario() で actors / cues を編集した場合は、Update / Play / Seek の前に Reset()（または Reload）すること。
 //   actors の変更は Reset() で反映され、cues の変更は Reset() / Seek() で並びが再構築される。
-class ScenarioRunner {
+class EWHM_SCENARIO_API ScenarioRunner {
 public:
     // 既定（nullptr）は ModelAsset::LoadPC / LoadNPC を EngineConfig で呼ぶ
     using AssetResolver = std::function<std::shared_ptr<ModelAsset>( const ActorDef&, const EngineConfig&, Result* )>;
@@ -270,8 +271,8 @@ struct FbxExportOptions {
 };
 // path は出力先パス。拡張子 (.mqo / .x / .fbx) が無ければ補って出力する。上書き確認・ASCII 出力の確認はホストの責務。
 // アニメーションを出力するには、対応する MotionSet の読込済みが必要。
-Result ExportFbx( const ModelAsset&, const char* path, const FbxExportOptions& = {} );
-Result ExportMqo( const ModelAsset&, const char* path );
-Result ExportX( const ModelAsset&, const char* path, MotionSet motionSet = MotionSet::Default );
+EWHM_EXPORT_API Result ExportFbx( const ModelAsset&, const char* path, const FbxExportOptions& = {} );
+EWHM_EXPORT_API Result ExportMqo( const ModelAsset&, const char* path );
+EWHM_EXPORT_API Result ExportX( const ModelAsset&, const char* path, MotionSet motionSet = MotionSet::Default );
 
 } // namespace ewhm
