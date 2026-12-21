@@ -53,7 +53,7 @@
   - テクスチャ PNG は CPU 側のテクスチャデータから出力します（描画環境不要）。
   - **4面図保存**: バインドポーズ・正射影投影で正面・背面・左側面・右側面を 1024×1024 PNG として保存。
 - **シナリオ再生**: JSON で記述したシナリオに沿って複数モデルを動作させられます（`EwhM_Scenario`、検証用ホスト `samples/ScenarioSample`）。詳細は [docs/ewhm-library-usage.md](docs/ewhm-library-usage.md) を参照してください。
-- **ライブラリ構成**: モデルデータ・シナリオ・エクスポートを静的ライブラリ（`EwhM_Core` / `EwhM_Scenario` / `EwhM_Export`）に分離し、公開 API を `include/ewhm/` に提供しています。
+- **ライブラリ構成**: モデルデータ・シナリオ・エクスポートを DLL（`EwhM_Core` / `EwhM_Scenario` / `EwhM_Export`）に分離し、公開 API を `include/ewhm/` に提供しています。
 - **頂点最適化**: エクスポート時の頂点ウェルディング・最適化。
 
 ## セーブメニュー
@@ -99,7 +99,7 @@
 ### 開発環境
 
 - **Visual Studio 2022**: プロジェクトは `ModelTest.sln` および `.vcxproj` 形式で管理されています（MSVC v143、C++17）。
-- **ソリューション構成**: `EwhM_Core` / `EwhM_Scenario` / `EwhM_Export`（静的ライブラリ）、`ModelTest`（アプリ）、`ScenarioSample`（検証用ホスト）。
+- **ソリューション構成**: `EwhM_Core` / `EwhM_Scenario` / `EwhM_Export`（DLL）、`ModelTest`（アプリ）、`ScenarioSample`（検証用ホスト）。
 - **DirectX 11 SDK**: Windows SDK に含まれます（DirectX SDK (June 2010) には依存しません）。
 - **DirectXTex**: テクスチャ処理・PNG 保存に使用（NuGet パッケージ）。
 - **FBX SDK**: FBX 形式の入出力機能に必要です（FBX SDK 2020.2.1 を使用）。
@@ -115,8 +115,10 @@
 - `.ini` と `List/` はリポジトリルートから読み込まれます（`List/` には各種族や NPC の装備・モーション情報の `.lst` が格納されています）。
 - FFXI のインストール先はレジストリ `HKLM\SOFTWARE\PlayOnline\InstallFolder` から取得します。
 - シェーダー（`src/app/shaders/*.hlsl`）と `toon_ramp.bmp` は、カレントディレクトリ、カレントディレクトリ配下の `src/app/shaders/`、実行ファイルディレクトリ、実行ファイルから 1〜4 階層上の `src/app/shaders/` の順で解決されます。
-- `libfbxsdk.dll` は実行ファイルから読み込める場所（実行ファイルと同じフォルダや PATH）に配置してください。
+- `libfbxsdk.dll` は従来どおり実行ファイルから読み込める場所（実行ファイルと同じフォルダや PATH）に配置してください（`EwhM_Export.dll` が使用します）。
 - 検証用の最小ホスト `ScenarioSample` もリポジトリルートから起動できます（例: `.\samples\bin\x64\Release\ScenarioSample.exe`）。`samples/scenario.json` を再生し、`R` / `F5` でリロード、`Space` で一時停止、`←` / `→` でシークできます。
+- ライブラリ（`EwhM_Core` / `EwhM_Scenario` / `EwhM_Export`）は DLL としてビルドされます。DLL と import lib は `bin\<Platform>\<Configuration>\` に出力され、`ModelTest` / `ScenarioSample` のビルド時に exe と同じフォルダへコピーされます。
+- 別の C++ ホストから使う場合は `include/ewhm/` と `bin\<Platform>\<Configuration>\` の import lib（`.lib`）を参照し、DLL（`.dll`）を exe と同じフォルダに置きます。ホストは同一の MSVC v143・C++17・`/MD`（Debug は `/MDd`）・同じ構成（Debug/Release、Win32/x64）でビルドしてください。`src/core/` の内部ヘッダ（`Model.h` / `InternalAccess.h`）は include しないでください。
 
 ## 設定ファイル (.ini)
 
@@ -138,7 +140,8 @@ TEX_PATH = Z:\DataFBX\FFXI\
 ## プロジェクト構造
 
 ```
-include/ewhm/            公開ヘッダ（ewhm.h、Scenario.h、DxMath.h）
+include/ewhm/            公開ヘッダ（ewhm.h、Scenario.h、DxMath.h、Export.h）
+bin/                     DLL と import lib の出力先（bin\<Platform>\<Configuration>\）
 src/core/                モデルデータ・ローダ・パス解決・アニメーション評価・公開 API 実装（EwhM_Core）
 src/scenario/            シナリオデータ・JSON 入出力・ScenarioRunner（EwhM_Scenario）
 src/export/              FBX / MQO / X エクスポート・テクスチャ PNG（EwhM_Export）
