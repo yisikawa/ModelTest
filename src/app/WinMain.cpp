@@ -214,6 +214,28 @@ static ewhm::AnimationPlayer* GetActivePlayer( AppState& app )
 	return inst ? &inst->animation() : nullptr;
 }
 
+// 再生コントロールの対象プレイヤーを集める。同時表示時は両方、それ以外はアクティブ側。
+static void GetSliderTargetPlayers( AppState& app, std::vector<ewhm::AnimationPlayer*>& out )
+{
+	out.clear();
+	if ( app.dispBoth ) {
+		if ( app.pcInst )  out.push_back( &app.pcInst->animation() );
+		if ( app.npcInst ) out.push_back( &app.npcInst->animation() );
+	} else if ( ewhm::AnimationPlayer* anim = GetActivePlayer( app ) ) {
+		out.push_back( anim );
+	}
+}
+
+// 対象プレイヤーすべてを指定秒へシークする
+static void SeekAllTargets( AppState& app, double seconds )
+{
+	std::vector<ewhm::AnimationPlayer*> targets;
+	GetSliderTargetPlayers( app, targets );
+	for ( ewhm::AnimationPlayer* anim : targets ) {
+		anim->Seek( seconds );
+	}
+}
+
 // eyeMat = matS * matX * matY; eye = TransformNormal(eyebase, eyeMat) + at（旧 WinMain と同じ式）
 static void UpdateAppCameraEye( AppState& app )
 {
@@ -938,8 +960,10 @@ bool ChangeInventory( HWND in_hWnd, const char* execDir, char* RaceName )
 
  //　種族、装備等　イベント処理
 static void UpdateAnimControlState( AppState& app, HWND hWnd ) {
-	ewhm::AnimationPlayer* anim = GetActivePlayer( app );
-	if (!anim) return;
+	std::vector<ewhm::AnimationPlayer*> targets;
+	GetSliderTargetPlayers( app, targets );
+	if (targets.empty()) return;
+	ewhm::AnimationPlayer* anim = targets.front();
 	// 内部単位（秒×3000）相当で旧表示を維持
 	double maxT = anim->GetDuration() * 3000.0;
 	double curT = anim->GetTime() * 3000.0;
@@ -950,7 +974,9 @@ static void UpdateAnimControlState( AppState& app, HWND hWnd ) {
 		if (viewT < 0.0) viewT = 0.0;
 		if (viewT > (double)sliderMax) viewT = (double)sliderMax;
 	}
-	SetWindowText(GetDlgItem(hWnd, IDC_BTN_ANIM_PLAY), app.animPaused ? "Play" : "Pause");
+	const char* targetLabel = app.dispBoth ? "対象: PC + NPC" : (app.pcActive ? "対象: PC" : "対象: NPC");
+	SetWindowText(GetDlgItem(hWnd, IDC_STATIC_ANIM_TARGET), targetLabel);
+	SetWindowText(GetDlgItem(hWnd, IDC_BTN_PAUSE_ALL), app.animPaused ? "再開" : "一時停止");
 	SendDlgItemMessage(hWnd, IDC_SLIDER_ANIM, TBM_SETRANGE, TRUE, MAKELPARAM(0, sliderMax));
 	SendDlgItemMessage(hWnd, IDC_SLIDER_ANIM, TBM_SETPOS,   TRUE, (LPARAM)(int)viewT);
 	char buf[64];
@@ -1312,7 +1338,7 @@ LRESULT CALLBACK Dlg2Proc( HWND in_hWnd, UINT in_Message, WPARAM in_wParam, LPAR
 						SetDlgItemText(in_hWnd,IDC_EDIT2,(LPCTSTR)ComboString);
 					}
 					break;
-				case IDC_BTN_ANIM_PLAY:
+				case IDC_BTN_PAUSE_ALL:
 					app->animPaused = !app->animPaused;
 					ApplyPauseSpeedToPlayers( *app );
 					UpdateAnimControlState( *app, in_hWnd );
@@ -1325,9 +1351,7 @@ LRESULT CALLBACK Dlg2Proc( HWND in_hWnd, UINT in_Message, WPARAM in_wParam, LPAR
 		case WM_HSCROLL:
 			if ((HWND)in_lParam == GetDlgItem(in_hWnd, IDC_SLIDER_ANIM)) {
 				int pos = (int)SendMessage((HWND)in_lParam, TBM_GETPOS, 0, 0);
-				if (ewhm::AnimationPlayer* anim = GetActivePlayer( *app )) {
-					anim->Seek(pos / 3000.0);
-				}
+				SeekAllTargets( *app, pos / 3000.0 );
 				UpdateAnimControlState( *app, in_hWnd );
 			}
 			return 0;
