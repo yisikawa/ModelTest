@@ -226,13 +226,27 @@ static void GetSliderTargetPlayers( AppState& app, std::vector<ewhm::AnimationPl
 	}
 }
 
-// 対象プレイヤーすべてを指定秒へシークする
+// 対象プレイヤーすべてを指定秒へシークする。
+// ループ再生のプレイヤーは Seek 時に fmod で折り返すため、各プレイヤーの尺でクランプしてから渡す。
 static void SeekAllTargets( AppState& app, double seconds )
 {
 	std::vector<ewhm::AnimationPlayer*> targets;
 	GetSliderTargetPlayers( app, targets );
 	for ( ewhm::AnimationPlayer* anim : targets ) {
-		anim->Seek( seconds );
+		const double duration = anim->GetDuration();
+		const double clamped = seconds < duration ? seconds : duration;	// windows.h の min マクロ回避
+		anim->Seek( clamped );
+	}
+}
+
+// 同時表示チェックは PC / NPC の両インスタンスが揃っている場合のみ有効にする
+static void UpdateBothCheckEnabled( AppState& app, HWND dlg )
+{
+	const BOOL canBoth = ( app.pcInst && app.npcInst ) ? TRUE : FALSE;
+	EnableWindow( GetDlgItem( dlg, IDC_CHECK4 ), canBoth );
+	if ( !canBoth ) {
+		app.dispBoth = false;
+		SendDlgItemMessage( dlg, IDC_CHECK4, BM_SETCHECK, (WPARAM)BST_UNCHECKED, 0L );
 	}
 }
 
@@ -718,6 +732,7 @@ int __stdcall WinMain( HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show )
 
 	app.pcInst  = &app.scene.AddInstance( app.pcAsset, {} );
 	app.npcInst = app.npcAsset ? &app.scene.AddInstance( app.npcAsset, {} ) : nullptr;
+	UpdateBothCheckEnabled( app, hDlg2 );
 	// 初期状態は PC 表示（pcActive は WM_INITDIALOG で true）
 	ApplyInstanceVisibility( app );
 
@@ -963,7 +978,9 @@ static void UpdateAnimControlState( AppState& app, HWND hWnd ) {
 	std::vector<ewhm::AnimationPlayer*> targets;
 	GetSliderTargetPlayers( app, targets );
 	if (targets.empty()) return;
-	ewhm::AnimationPlayer* anim = targets.front();
+	// 範囲・時刻表示はアクティブなキャラの尺を基準にする（対象外なら先頭へフォールバック）
+	ewhm::AnimationPlayer* anim = GetActivePlayer( app );
+	if (!anim) anim = targets.front();
 	// 内部単位（秒×3000）相当で旧表示を維持
 	double maxT = anim->GetDuration() * 3000.0;
 	double curT = anim->GetTime() * 3000.0;
@@ -1064,6 +1081,7 @@ LRESULT CALLBACK Dlg2Proc( HWND in_hWnd, UINT in_Message, WPARAM in_wParam, LPAR
 			app->dispBackFace = false;
 			SendMessage(GetDlgItem(in_hWnd, IDC_CHECK4), BM_SETCHECK, (WPARAM)0, 0L);
 			app->dispBoth = false;
+			EnableWindow(GetDlgItem(in_hWnd, IDC_CHECK4), FALSE);	// アセット生成後に UpdateBothCheckEnabled で有効化
 			//SendMessage(GetDlgItem(in_hWnd, IDC_SPIN1), UDM_SETBUDDY, (WPARAM)GetDlgItem(in_hWnd, IDC_EDIT1), 0);     // 対応するEditBox指定
 			//SendMessage(GetDlgItem(in_hWnd, IDC_SPIN1), UDM_SETRANGE, (WPARAM)1, (LPARAM)128);              // 範囲指定
 			//SendMessage(GetDlgItem(in_hWnd, IDC_SPIN1), UDM_SETPOS, 0, (LPARAM)1);       // 初期値の指定

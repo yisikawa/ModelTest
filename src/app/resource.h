@@ -25,7 +25,6 @@
 #define IDC_CHECK4                      1060
 #define IDC_COMBO8                      1046
 #define IDC_COMBO9                      1047
-#define IDC_BTN_ANIM_PLAY               1054
 #define IDC_SLIDER_ANIM                 1057
 #define IDC_STATIC_ANIM_TIME            1058
 #define IDC_TAB_MAIN                    1061
