@@ -275,7 +275,8 @@ static void InitAppRendererState( AppState& app )
 static void PlayPcMotion( AppState& app, const std::string& name, bool schedule = false )
 {
 	if ( !app.pcInst || name.empty() ) return;
-	if ( app.pcInst->animation().Play( name, ewhm::PlayOptions{ app.pcMotionSet, true, 1.0f, schedule } ) ) {
+	const ewhm::MotionSet set = schedule ? app.pcScheduleSet : app.pcMotionSet;
+	if ( app.pcInst->animation().Play( name, ewhm::PlayOptions{ set, true, 1.0f, schedule } ) ) {
 		if ( app.animPaused ) app.pcInst->animation().SetSpeed( 0.0f );
 	}
 }
@@ -369,7 +370,7 @@ static void UpdateActionCount( HWND dlg, int countId, int count )
 	SetWindowText( GetDlgItem( dlg, countId ), buf );
 }
 
-// PC タブの Action コンボ・件数・Schedule 行の有効状態を現在の app.pcMotionSet に合わせて更新する
+// PC タブの Action コンボ・件数・Schedule 行の有効状態を現在の pcMotionSet / pcScheduleSet に合わせて更新する
 static void UpdatePcActionCombos( AppState& app, HWND dlg )
 {
 	if ( !app.pcAsset ) {
@@ -717,10 +718,8 @@ int __stdcall WinMain( HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show )
 	UpdatePcActionCombos( app, hDlg2 );
 	UpdateNpcActionCombos( app, hDlg2 );
 	// 初期ラジオ選択は初期再生（モーション）に合わせて Motion 行にする
-	if ( !GetComboText( hDlg2, IDC_COMBO8 ).empty() )
-		CheckRadioButton( hDlg2, IDC_RADIO_SCHEDULE_PC, IDC_RADIO_MOTION_PC, IDC_RADIO_MOTION_PC );
-	if ( !GetComboText( hDlg2, IDC_COMBO9 ).empty() )
-		CheckRadioButton( hDlg2, IDC_RADIO_SCHEDULE_NPC, IDC_RADIO_MOTION_NPC, IDC_RADIO_MOTION_NPC );
+	CheckRadioButton( hDlg2, IDC_RADIO_SCHEDULE_PC, IDC_RADIO_MOTION_PC, IDC_RADIO_MOTION_PC );
+	CheckRadioButton( hDlg2, IDC_RADIO_SCHEDULE_NPC, IDC_RADIO_MOTION_NPC, IDC_RADIO_MOTION_NPC );
 	UpdateAnimControlState( app, hDlg2 );
 
 	//============================================================
