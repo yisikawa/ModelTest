@@ -15,6 +15,7 @@
 #include <memory>
 
 #pragma comment(lib,"comdlg32.lib")
+#include <commctrl.h>
 #include <shlobj.h>
 #pragma comment(lib,"shell32.lib")
 
@@ -312,6 +313,77 @@ static void ApplyPauseSpeedToPlayers( AppState& app )
 		if ( app.npcInst ) app.npcInst->animation().SetSpeed( spd );
 	} else if ( ewhm::AnimationPlayer* anim = GetActivePlayer( app ) ) {
 		anim->SetSpeed( spd );
+	}
+}
+
+// タブページ
+enum TabPage { TAB_PC = 0, TAB_NPC = 1, TAB_DISPLAY = 2 };
+
+static const int kTabPcControls[] = {
+	IDC_GRP_PC_EQUIP,
+	IDC_STATIC_PC_RACE, IDC_STATIC_PC_FACE, IDC_STATIC_PC_HEAD, IDC_STATIC_PC_BODY,
+	IDC_STATIC_PC_HANDS, IDC_STATIC_PC_LEGS, IDC_STATIC_PC_FEET,
+	IDC_COMBO1, IDC_COMBO2, IDC_COMBO3, IDC_COMBO4, IDC_COMBO5, IDC_COMBO6, IDC_COMBO7,
+	IDC_GRP_PC_WEAPON,
+	IDC_STATIC_PC_WEAPON_R, IDC_STATIC_PC_WEAPON_L, IDC_STATIC_PC_WEAPON_RANGED,
+	IDC_COMBO10, IDC_COMBO11, IDC_COMBO12,
+	IDC_GRP_PC_ACTION,
+	IDC_COMBO_SCHEDULESET, IDC_COMBO_MOTIONSET,
+	IDC_RADIO_SCHEDULE_PC, IDC_COMBO_SCHED_PC, IDC_STATIC_SCHED_COUNT_PC, IDC_BTN_SCHED_PLAY_PC,
+	IDC_RADIO_MOTION_PC, IDC_COMBO8, IDC_STATIC_MOTION_COUNT_PC, IDC_BTN_MOTION_PLAY_PC,
+};
+
+static const int kTabNpcControls[] = {
+	IDC_GRP_NPC_BODY, IDC_STATIC_NPC_BODY, IDC_COMBO31,
+	IDC_GRP_NPC_ACTION,
+	IDC_RADIO_SCHEDULE_NPC, IDC_COMBO_SCHED_NPC, IDC_STATIC_SCHED_COUNT_NPC, IDC_BTN_SCHED_PLAY_NPC,
+	IDC_RADIO_MOTION_NPC, IDC_COMBO9, IDC_STATIC_MOTION_COUNT_NPC, IDC_BTN_MOTION_PLAY_NPC,
+};
+
+static const int kTabDisplayControls[] = {
+	IDC_GRP_DISPLAY,
+	IDC_CHECK4, IDC_CHECK1, IDC_CHECK2, IDC_CHECK3,
+	IDC_GRP_PLAYBACK,
+	IDC_STATIC_ANIM_TARGET, IDC_BTN_PAUSE_ALL, IDC_SLIDER_ANIM, IDC_STATIC_ANIM_TIME,
+};
+
+// 対象ページのコントロールのみ表示し、タブに応じて pcActive を更新する
+static void ShowTabPage( AppState& app, HWND dlg, int page )
+{
+	if ( page < TAB_PC || page > TAB_DISPLAY ) return;
+	const int* pages[]   = { kTabPcControls, kTabNpcControls, kTabDisplayControls };
+	const size_t counts[] = {
+		sizeof(kTabPcControls) / sizeof(kTabPcControls[0]),
+		sizeof(kTabNpcControls) / sizeof(kTabNpcControls[0]),
+		sizeof(kTabDisplayControls) / sizeof(kTabDisplayControls[0]),
+	};
+	for ( int p = TAB_PC; p <= TAB_DISPLAY; ++p ) {
+		for ( size_t i = 0; i < counts[p]; ++i ) {
+			HWND ctl = GetDlgItem( dlg, pages[p][i] );
+			if ( ctl ) ShowWindow( ctl, p == page ? SW_SHOW : SW_HIDE );
+		}
+	}
+	// 該当インスタンスが無い場合は存在する側の表示を維持する
+	if ( page == TAB_PC ) {
+		app.pcActive = ( app.pcInst != nullptr ) || ( app.npcInst == nullptr );
+	} else if ( page == TAB_NPC ) {
+		app.pcActive = ( app.npcInst == nullptr ) && ( app.pcInst != nullptr );
+	}
+	ApplyInstanceVisibility( app );
+	ApplyPauseSpeedToPlayers( app );
+	UpdateAnimControlState( app, dlg );
+}
+
+static void InitMainTabs( HWND dlg )
+{
+	HWND tab = GetDlgItem( dlg, IDC_TAB_MAIN );
+	if ( !tab ) return;
+	static const char* const kTitles[] = { "PC", "NPC", "表示" };
+	for ( int i = 0; i < 3; ++i ) {
+		TCITEM tie = {};
+		tie.mask = TCIF_TEXT;
+		tie.pszText = const_cast<char*>( kTitles[i] );
+		TabCtrl_InsertItem( tab, i, &tie );
 	}
 }
 
@@ -825,8 +897,9 @@ LRESULT CALLBACK Dlg2Proc( HWND in_hWnd, UINT in_Message, WPARAM in_wParam, LPAR
 			GetWindowText(GetDlgItem(in_hWnd, IDC_COMBO1), ComboString, sizeof(ComboString));
 			sscanf(ComboString,"%d-%d-%d,%s",&dum1,&dum2,&dum3,RaceName);
 			ChangeInventory( in_hWnd, app->execDir.c_str(), RaceName );
- 			SendMessage(GetDlgItem(in_hWnd, IDC_RADIO8), BM_SETCHECK, (WPARAM)1, 0L);
-			app->pcActive = true;
+			// ラジオの初期選択は Schedule 行
+			SendMessage(GetDlgItem(in_hWnd, IDC_RADIO_SCHEDULE_PC), BM_SETCHECK, BST_CHECKED, 0L);
+			SendMessage(GetDlgItem(in_hWnd, IDC_RADIO_SCHEDULE_NPC), BM_SETCHECK, BST_CHECKED, 0L);
 			sprintf(ListName,"%s\\List\\NPC_ROM1.lst", app->execDir.c_str() );
 			if ((fd = fopen(ListName, "r")) == NULL) return false;
 			strcpy(ComboString,"1-");
@@ -919,6 +992,8 @@ LRESULT CALLBACK Dlg2Proc( HWND in_hWnd, UINT in_Message, WPARAM in_wParam, LPAR
 			}
 			SendMessage(GetDlgItem(in_hWnd, IDC_COMBO31), CB_SETCURSEL, (WPARAM)0, 0L);
 			SetTimer(in_hWnd, IDC_TIMER_ANIM, 100, NULL);
+			InitMainTabs(in_hWnd);
+			ShowTabPage(*app, in_hWnd, TAB_PC);
 			break;
 		case WM_TIMER:
 			if (in_wParam == IDC_TIMER_ANIM)
@@ -972,62 +1047,8 @@ LRESULT CALLBACK Dlg2Proc( HWND in_hWnd, UINT in_Message, WPARAM in_wParam, LPAR
 						SetFocus(GetDlgItem(in_hWnd, IDC_COMBO31));
 					}
 					break;
-				case IDC_RADIO1:
-				case IDC_RADIO2:
-				case IDC_RADIO3:
-				case IDC_RADIO4: {
-					ewhm::MotionSet newSet = app->pcMotionSet;
-					if (IsDlgButtonChecked(in_hWnd, IDC_RADIO1) == BST_CHECKED) {
-						newSet = ewhm::MotionSet::Default;
-					} else if (IsDlgButtonChecked(in_hWnd, IDC_RADIO2) == BST_CHECKED) {
-						newSet = ewhm::MotionSet::Battle;
-					} else if (IsDlgButtonChecked(in_hWnd, IDC_RADIO3) == BST_CHECKED) {
-						newSet = ewhm::MotionSet::Emote;
-					} else if (IsDlgButtonChecked(in_hWnd, IDC_RADIO4) == BST_CHECKED) {
-						newSet = ewhm::MotionSet::WeaponSkill;
-					}
-					app->pcMotionSet = newSet;
-					if (app->pcAsset) {
-						app->pcAsset->EnsureMotionSet(app->pcMotionSet);
-						std::vector<std::string> names = app->pcAsset->GetMotionNames(app->pcMotionSet);
-						std::string sel = RebuildMotionCombo(in_hWnd, IDC_COMBO8, names, std::string());
-						if (!sel.empty()) PlayPcMotion( *app, sel );
-					}
-					UpdateAnimControlState( *app, in_hWnd );
-					break;
-				}
-				case IDC_RADIO8:
-					if( IsDlgButtonChecked(in_hWnd, IDC_RADIO8) == BST_CHECKED) {
-						if (app->pcInst) {
-							app->pcActive = true;
-							app->pcInst->animation().SetSpeed(app->animPaused ? 0.0f : 1.0f);
-						} else if (app->npcInst) {
-							// PC が無い場合は NPC 表示を維持する
-							app->pcActive = false;
-							SendMessage(GetDlgItem(in_hWnd, IDC_RADIO8), BM_SETCHECK, BST_UNCHECKED, 0L);
-							SendMessage(GetDlgItem(in_hWnd, IDC_RADIO9), BM_SETCHECK, BST_CHECKED, 0L);
-						}
-						ApplyInstanceVisibility( *app );
-						UpdateAnimControlState( *app, in_hWnd );
-					}
-					break;
-				case IDC_RADIO9:
-					if( IsDlgButtonChecked(in_hWnd, IDC_RADIO9) == BST_CHECKED) {
-						if (app->npcInst) {
-							app->pcActive = false;
-							app->npcInst->animation().SetSpeed(app->animPaused ? 0.0f : 1.0f);
-						} else if (app->pcInst) {
-							// NPC 未読込の場合は PC 表示を維持し、ラジオを PC に戻す
-							app->pcActive = true;
-							SendMessage(GetDlgItem(in_hWnd, IDC_RADIO9), BM_SETCHECK, BST_UNCHECKED, 0L);
-							SendMessage(GetDlgItem(in_hWnd, IDC_RADIO8), BM_SETCHECK, BST_CHECKED, 0L);
-						}
-						ApplyInstanceVisibility( *app );
-						UpdateAnimControlState( *app, in_hWnd );
-					}
-					break;
 				case IDC_CHECK4:
-					// PC と NPC を同時表示する（PC/NPC ラジオは再生コントロールの対象選択として維持）
+					// PC と NPC を同時表示する（再生コントロールの対象は pcActive が維持する）
 					if( HIWORD(in_wParam) == BN_CLICKED ) {
 						app->dispBoth = (IsDlgButtonChecked(in_hWnd, IDC_CHECK4) == BST_CHECKED);
 						ApplyInstanceVisibility( *app );
@@ -1075,41 +1096,6 @@ LRESULT CALLBACK Dlg2Proc( HWND in_hWnd, UINT in_Message, WPARAM in_wParam, LPAR
 					ApplyPauseSpeedToPlayers( *app );
 					UpdateAnimControlState( *app, in_hWnd );
 					break;
-				case IDC_BTN_ANIM_PREV:
-					app->animPaused = true;
-					ApplyPauseSpeedToPlayers( *app );
-					if (ewhm::AnimationPlayer* anim = GetActivePlayer( *app )) {
-						anim->Seek(anim->GetTime() - 1.0 / 30.0);
-					}
-					UpdateAnimControlState( *app, in_hWnd );
-					break;
-				case IDC_BTN_ANIM_NEXT:
-					app->animPaused = true;
-					ApplyPauseSpeedToPlayers( *app );
-					if (ewhm::AnimationPlayer* anim = GetActivePlayer( *app )) {
-						anim->Seek(anim->GetTime() + 1.0 / 30.0);
-					}
-					UpdateAnimControlState( *app, in_hWnd );
-					break;
-				case IDC_BTN_ANIM_FIRST:
-					app->animPaused = true;
-					ApplyPauseSpeedToPlayers( *app );
-					if (ewhm::AnimationPlayer* anim = GetActivePlayer( *app )) {
-						anim->Seek(0.0);
-					}
-					UpdateAnimControlState( *app, in_hWnd );
-					break;
-				case IDC_BTN_ANIM_LAST:
-					app->animPaused = true;
-					ApplyPauseSpeedToPlayers( *app );
-					if (ewhm::AnimationPlayer* anim = GetActivePlayer( *app )) {
-						double dur = anim->GetDuration();
-						// 旧 maxT - 1 内部単位相当（loop 時は末尾手前で留まる）
-						double t = dur > 1.0 / 3000.0 ? dur - 1.0 / 3000.0 : 0.0;
-						anim->Seek(t);
-					}
-					UpdateAnimControlState( *app, in_hWnd );
-					break;
 				case IDOK:
 					ShowWindow(in_hWnd,SW_HIDE);
 					break;
@@ -1124,6 +1110,12 @@ LRESULT CALLBACK Dlg2Proc( HWND in_hWnd, UINT in_Message, WPARAM in_wParam, LPAR
 				UpdateAnimControlState( *app, in_hWnd );
 			}
 			return 0;
+		case WM_NOTIFY:
+			if (in_lParam && ((NMHDR*)in_lParam)->idFrom == IDC_TAB_MAIN && ((NMHDR*)in_lParam)->code == TCN_SELCHANGE) {
+				int sel = TabCtrl_GetCurSel(GetDlgItem(in_hWnd, IDC_TAB_MAIN));
+				ShowTabPage(*app, in_hWnd, sel);
+			}
+			break;
 		case WM_CLOSE:
 			ShowWindow(in_hWnd,SW_HIDE);
 			break;
