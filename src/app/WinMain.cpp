@@ -39,6 +39,7 @@ struct AppState {
     ewhm::PcLoadout pcLoadout;
     ewhm::NpcDef npcDef;
     ewhm::MotionSet pcMotionSet = ewhm::MotionSet::Default;
+    ewhm::MotionSet pcScheduleSet = ewhm::MotionSet::Default;
     app::AppRenderer renderer;
     bool rendererReady = false;
     bool animPaused = false;
@@ -383,12 +384,17 @@ static void UpdatePcActionCombos( AppState& app, HWND dlg )
 		return;
 	}
 
+	SendMessage( GetDlgItem( dlg, IDC_COMBO_SCHEDULESET ), CB_SETCURSEL,
+	             (WPARAM)ComboSelFromMotionSet( app.pcScheduleSet ), 0L );
+	SendMessage( GetDlgItem( dlg, IDC_COMBO_MOTIONSET ), CB_SETCURSEL,
+	             (WPARAM)ComboSelFromMotionSet( app.pcMotionSet ), 0L );
+
 	const std::string desiredMotion = GetComboText( dlg, IDC_COMBO8 );
 	const std::string desiredSched  = GetComboText( dlg, IDC_COMBO_SCHED_PC );
 	app.pcAsset->EnsureMotionSet( app.pcMotionSet );	// 失敗は無視
-	app.pcAsset->EnsureScheduleSet( app.pcMotionSet );	// 失敗は無視
+	app.pcAsset->EnsureScheduleSet( app.pcScheduleSet );	// 失敗は無視
 	std::vector<std::string> motions = app.pcAsset->GetMotionNames( app.pcMotionSet );
-	std::vector<std::string> scheds  = app.pcAsset->GetScheduleNames( app.pcMotionSet );
+	std::vector<std::string> scheds  = app.pcAsset->GetScheduleNames( app.pcScheduleSet );
 	RebuildMotionCombo( dlg, IDC_COMBO8, motions, desiredMotion );
 	RebuildScheduleCombo( dlg, IDC_COMBO_SCHED_PC, scheds, desiredSched );
 	UpdateActionCount( dlg, IDC_STATIC_MOTION_COUNT_PC, (int)motions.size() );
@@ -710,11 +716,11 @@ int __stdcall WinMain( HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show )
 	// （WM_INITDIALOG 時点ではアセット未生成のため）
 	UpdatePcActionCombos( app, hDlg2 );
 	UpdateNpcActionCombos( app, hDlg2 );
-	// 初期ラジオ選択は Schedule 行（スケジュールが 0 件なら Update 側で Motion 行のまま）
-	if ( IsWindowEnabled( GetDlgItem( hDlg2, IDC_RADIO_SCHEDULE_PC ) ) )
-		CheckRadioButton( hDlg2, IDC_RADIO_SCHEDULE_PC, IDC_RADIO_MOTION_PC, IDC_RADIO_SCHEDULE_PC );
-	if ( IsWindowEnabled( GetDlgItem( hDlg2, IDC_RADIO_SCHEDULE_NPC ) ) )
-		CheckRadioButton( hDlg2, IDC_RADIO_SCHEDULE_NPC, IDC_RADIO_MOTION_NPC, IDC_RADIO_SCHEDULE_NPC );
+	// 初期ラジオ選択は初期再生（モーション）に合わせて Motion 行にする
+	if ( !GetComboText( hDlg2, IDC_COMBO8 ).empty() )
+		CheckRadioButton( hDlg2, IDC_RADIO_SCHEDULE_PC, IDC_RADIO_MOTION_PC, IDC_RADIO_MOTION_PC );
+	if ( !GetComboText( hDlg2, IDC_COMBO9 ).empty() )
+		CheckRadioButton( hDlg2, IDC_RADIO_SCHEDULE_NPC, IDC_RADIO_MOTION_NPC, IDC_RADIO_MOTION_NPC );
 	UpdateAnimControlState( app, hDlg2 );
 
 	//============================================================
@@ -1181,15 +1187,22 @@ LRESULT CALLBACK Dlg2Proc( HWND in_hWnd, UINT in_Message, WPARAM in_wParam, LPAR
 					}
 					break;
 				case IDC_COMBO_SCHEDULESET:
+					if (HIWORD(in_wParam) == CBN_SELCHANGE) {
+						// PC のスケジュール種別（左コンボ: pcScheduleSet のみ更新）
+						const int setSel = (int)SendMessage(GetDlgItem(in_hWnd, IDC_COMBO_SCHEDULESET), CB_GETCURSEL, 0, 0L);
+						app->pcScheduleSet = MotionSetFromComboSel(setSel);
+						UpdatePcActionCombos(*app, in_hWnd);
+						const bool schedule = (IsDlgButtonChecked(in_hWnd, IDC_RADIO_SCHEDULE_PC) == BST_CHECKED);
+						if (!GetComboText(in_hWnd, schedule ? IDC_COMBO_SCHED_PC : IDC_COMBO8).empty())
+							PlayPcItem(*app, schedule);
+						UpdateAnimControlState(*app, in_hWnd);
+					}
+					break;
 				case IDC_COMBO_MOTIONSET:
 					if (HIWORD(in_wParam) == CBN_SELCHANGE) {
-						// PC のモーション種別（左: スケジュール種別 / 右: モーション種別）
-						const int comboId = (LOWORD(in_wParam) == IDC_COMBO_SCHEDULESET) ? IDC_COMBO_SCHEDULESET : IDC_COMBO_MOTIONSET;
-						const int setSel = (int)SendMessage(GetDlgItem(in_hWnd, comboId), CB_GETCURSEL, 0, 0L);
+						// PC のモーション種別（右コンボ: pcMotionSet のみ更新）
+						const int setSel = (int)SendMessage(GetDlgItem(in_hWnd, IDC_COMBO_MOTIONSET), CB_GETCURSEL, 0, 0L);
 						app->pcMotionSet = MotionSetFromComboSel(setSel);
-						const int syncSel = ComboSelFromMotionSet(app->pcMotionSet);
-						SendMessage(GetDlgItem(in_hWnd, IDC_COMBO_SCHEDULESET), CB_SETCURSEL, (WPARAM)syncSel, 0L);
-						SendMessage(GetDlgItem(in_hWnd, IDC_COMBO_MOTIONSET), CB_SETCURSEL, (WPARAM)syncSel, 0L);
 						UpdatePcActionCombos(*app, in_hWnd);
 						const bool schedule = (IsDlgButtonChecked(in_hWnd, IDC_RADIO_SCHEDULE_PC) == BST_CHECKED);
 						if (!GetComboText(in_hWnd, schedule ? IDC_COMBO_SCHED_PC : IDC_COMBO8).empty())
