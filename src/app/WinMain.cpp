@@ -233,8 +233,10 @@ static void SeekAllTargets( AppState& app, double seconds )
 	std::vector<ewhm::AnimationPlayer*> targets;
 	GetSliderTargetPlayers( app, targets );
 	for ( ewhm::AnimationPlayer* anim : targets ) {
+		// 尺ちょうどはループ再生で先頭へ戻るため、1 ティック(1/3000 秒)手前を上限にする
 		const double duration = anim->GetDuration();
-		const double clamped = seconds < duration ? seconds : duration;	// windows.h の min マクロ回避
+		const double limit = duration > 1.0 / 3000.0 ? duration - 1.0 / 3000.0 : 0.0;
+		const double clamped = seconds < limit ? seconds : limit;	// windows.h の min マクロ回避
 		anim->Seek( clamped );
 	}
 }
