@@ -94,6 +94,12 @@ double MaxFinalTime( CMotionElement* array )
 	return maxTime;
 }
 
+// スケジュール [07] を展開して得たモーションキュー（時刻は内部単位 = 秒×3000）
+struct ScheduleCue {
+	double      timeInternal = 0.0;
+	std::string motionName;      // ApplyMotionFromSet に渡す 3 文字モーション名
+};
+
 } // namespace
 
 namespace ewhm {
@@ -373,6 +379,10 @@ struct AnimationPlayer::Impl {
 	bool schedule = false;
 	bool playing = false;
 	double durationInternal = 0.0;
+	// スケジュール再生用（schedule == true のとき有効）
+	std::vector<ScheduleCue> cues;      // 時刻昇順
+	double scheduleTimeInternal = 0.0;  // スケジュールの現在時刻（内部単位）
+	int activeCue = -1;                 // 適用中のキュー番号
 };
 
 //----------------------------------------------------------------------
@@ -484,6 +494,102 @@ bool ModelInstance::GetBoneBounds( D3DXVECTOR3* outMin, D3DXVECTOR3* outMax ) co
 	return true;
 }
 
+namespace {
+
+// スケジュール [07] の命令列を再帰展開してモーションキューを構築する。
+//   - op 0x57 / op 0x03 の 4 文字名が 0x07 スケジュールに完全一致すれば入れ子として展開する
+//     （入れ子は親の delay 進行と並行に同じ時刻から走る。EffectTest のサブタイムラインと同じ）
+//   - op 0x03 / op 0x05 の 4 文字名がロード済みモーションに一致すればキューを追加する
+//   - その他の命令（エフェクト／サウンド等）はスキップし、delay だけを時間に反映する
+//   - 時刻は命令の delay（60fps フレーム）を累積する：命令は加算前の時刻に発火する
+void ExpandScheduleCues( const CModel& model, MotionSet set, const ModelSchedule& sched,
+                         double startInternal, int depth, int* budget,
+                         std::vector<ScheduleCue>& cues, double& maxEndInternal )
+{
+	const int kMaxScheduleDepth = 8;
+	double t = startInternal;
+	for ( const ModelScheduleInst& in : sched.insts ) {
+		if ( *budget <= 0 ) break;
+		--(*budget);
+		if ( in.op == 0x00 ) break;
+
+		const bool nestedRef = ( in.op == 0x57 || in.op == 0x03 );
+		const bool motionRef = ( in.op == 0x03 || in.op == 0x05 );
+		if ( nestedRef ) {
+			const ModelSchedule* nested = model.FindScheduleFromSet( set, in.name );
+			if ( nested != NULL ) {
+				if ( depth < kMaxScheduleDepth )
+					ExpandScheduleCues( model, set, *nested, t, depth + 1, budget, cues, maxEndInternal );
+			} else if ( motionRef ) {
+				std::string key;
+				if ( model.ResolveScheduleMotionFromSet( set, in.name, &key ) )
+					cues.push_back( ScheduleCue{ t, key } );
+			}
+		} else if ( motionRef ) {
+			std::string key;
+			if ( model.ResolveScheduleMotionFromSet( set, in.name, &key ) )
+				cues.push_back( ScheduleCue{ t, key } );
+		}
+		t += (double)in.delay * ( kInternalUnitsPerSecond / 60.0 );
+	}
+	if ( t > maxEndInternal ) maxEndInternal = t;
+}
+
+// スケジュール名（4 文字完全一致）からキューと尺を構築する。
+// モーションキューが 1 つも解決できなければ false（空のポーズで成功扱いにしない）。
+bool BuildSchedulePlayback( const CModel& model, MotionSet set, const std::string& scheduleName,
+                            std::vector<ScheduleCue>* cues, double* durationInternal )
+{
+	const ModelSchedule* sched = model.FindScheduleFromSet( set, scheduleName.c_str() );
+	if ( sched == NULL ) return false;
+
+	cues->clear();
+	double maxEnd = 0.0;
+	int budget = 100000;
+	ExpandScheduleCues( model, set, *sched, 0.0, 0, &budget, *cues, maxEnd );
+	if ( cues->empty() ) return false;
+
+	std::stable_sort( cues->begin(), cues->end(),
+		[]( const ScheduleCue& a, const ScheduleCue& b ) { return a.timeInternal < b.timeInternal; } );
+
+	// 尺 = max(タイムライン総時間, 各キューの時刻 + そのモーション尺)
+	double dur = maxEnd;
+	for ( const ScheduleCue& c : *cues ) {
+		double motionDur = (double)model.GetMotionFinalTimeFromSet( set, c.motionName.c_str() );
+		if ( c.timeInternal + motionDur > dur ) dur = c.timeInternal + motionDur;
+	}
+	*durationInternal = dur;
+	return true;
+}
+
+// 指定時刻で適用すべき最新キューを返す。最初のキューより前なら先頭キューを適用する。
+int FindCueAt( const std::vector<ScheduleCue>& cues, double scheduleTimeInternal )
+{
+	if ( cues.empty() ) return -1;
+	int idx = -1;
+	for ( size_t i = 0; i < cues.size(); ++i ) {
+		if ( cues[i].timeInternal <= scheduleTimeInternal ) idx = (int)i;
+		else break;
+	}
+	if ( idx < 0 ) idx = 0;
+	return idx;
+}
+
+// キューに対応するモーションをアクティブ配列へ適用し、モーション内時刻を設定する
+bool ApplyScheduleCue( CModelPoseState& state, CModel* model, MotionSet set,
+                       const std::vector<ScheduleCue>& cues, int cueIndex, double scheduleTimeInternal )
+{
+	if ( model == nullptr || cueIndex < 0 || cueIndex >= (int)cues.size() ) return false;
+	if ( !model->ApplyMotionFromSet( set, cues[cueIndex].motionName.c_str(), state.m_motionArray ) )
+		return false;
+	double motionInternal = scheduleTimeInternal - cues[cueIndex].timeInternal;
+	if ( motionInternal < 0.0 ) motionInternal = 0.0;
+	state.m_timeInternal = (float)motionInternal;
+	return true;
+}
+
+} // namespace
+
 //----------------------------------------------------------------------
 // AnimationPlayer 実装
 //----------------------------------------------------------------------
@@ -496,19 +602,54 @@ bool AnimationPlayer::Play( std::string_view motionName, const PlayOptions& opt 
 	ModelInstance::Impl* o = m_impl->owner;
 	if ( !o->asset ) return false;
 
-	Result ensure = opt.schedule ? o->asset->EnsureScheduleSet( opt.set )
-	                             : o->asset->EnsureMotionSet( opt.set );
+	std::string name( motionName );
+
+	if ( opt.schedule ) {
+		Result ensure = o->asset->EnsureScheduleSet( opt.set );
+		if ( !ensure.ok ) return false;
+		CModel* model = o->Model();
+		if ( !model ) return false;
+
+		// スケジュール名（4 文字完全一致）を展開し、モーションキューが 1 つも無ければ失敗扱い
+		std::vector<ScheduleCue> cues;
+		double durationInternal = 0.0;
+		if ( !BuildSchedulePlayback( *model, opt.set, name, &cues, &durationInternal ) )
+			return false;
+
+		// 再生状態・ポーズは検証後に更新する
+		for ( int i = 0; i < 128; i++ ) o->state.m_motionArray[i].InitData();
+		m_impl->set = opt.set;
+		m_impl->motionName = name;
+		m_impl->loop = opt.loop;
+		m_impl->speed = opt.speed;
+		m_impl->schedule = true;
+		m_impl->cues = std::move( cues );
+		m_impl->durationInternal = durationInternal;
+		m_impl->scheduleTimeInternal = 0.0;
+		m_impl->activeCue = FindCueAt( m_impl->cues, 0.0 );
+		if ( !ApplyScheduleCue( o->state, model, m_impl->set, m_impl->cues, m_impl->activeCue, 0.0 ) ) {
+			m_impl->playing = false;
+			m_impl->schedule = false;
+			m_impl->cues.clear();
+			m_impl->scheduleTimeInternal = 0.0;
+			m_impl->activeCue = -1;
+			return false;
+		}
+		m_impl->playing = true;
+		model->EvaluatePose( o->state );
+		o->RecomputeSkin( *model );
+		return true;
+	}
+
+	Result ensure = o->asset->EnsureMotionSet( opt.set );
 	if ( !ensure.ok ) return false;
 
 	CModel* model = o->Model();
 	if ( !model ) return false;
 
-	std::string name( motionName );
 	// モーションが存在することを先に確認し、無い場合は再生状態・ポーズを変更しない
 	std::string key = name.substr( 0, 3 );
-	const std::vector<std::string> names = opt.schedule
-		? model->GetScheduleNamesFromSet( opt.set )
-		: model->GetMotionNamesFromSet( opt.set );
+	const std::vector<std::string> names = model->GetMotionNamesFromSet( opt.set );
 	bool exists = false;
 	for ( const std::string& n : names ) {
 		if ( n == key ) { exists = true; break; }
@@ -516,18 +657,19 @@ bool AnimationPlayer::Play( std::string_view motionName, const PlayOptions& opt 
 	if ( !exists ) return false;
 
 	for ( int i = 0; i < 128; i++ ) o->state.m_motionArray[i].InitData();
-	const bool applied = opt.schedule
-		? model->ApplyScheduleFromSet( opt.set, name.c_str(), o->state.m_motionArray )
-		: model->ApplyMotionFromSet( opt.set, name.c_str(), o->state.m_motionArray );
+	const bool applied = model->ApplyMotionFromSet( opt.set, name.c_str(), o->state.m_motionArray );
 	if ( !applied ) return false;
 
 	m_impl->set = opt.set;
 	m_impl->motionName = name;
 	m_impl->loop = opt.loop;
 	m_impl->speed = opt.speed;
-	m_impl->schedule = opt.schedule;
+	m_impl->schedule = false;
 	m_impl->durationInternal = MaxFinalTime( o->state.m_motionArray );
 	m_impl->playing = true;
+	m_impl->cues.clear();
+	m_impl->scheduleTimeInternal = 0.0;
+	m_impl->activeCue = -1;
 
 	o->state.m_timeInternal = 0.f;
 	model->EvaluatePose( o->state );
@@ -546,6 +688,23 @@ void AnimationPlayer::Seek( double seconds )
 	ModelInstance::Impl* o = m_impl->owner;
 	double internal = NormalizeTime( seconds * kInternalUnitsPerSecond,
 	                                 m_impl->durationInternal, m_impl->loop );
+	if ( m_impl->schedule ) {
+		if ( m_impl->cues.empty() ) return;
+		m_impl->scheduleTimeInternal = internal;
+		const int cue = FindCueAt( m_impl->cues, internal );
+		if ( cue < 0 ) return;
+		if ( cue != m_impl->activeCue ) {
+			CModel* model = o->Model();
+			if ( !ApplyScheduleCue( o->state, model, m_impl->set, m_impl->cues, cue, internal ) ) return;
+			m_impl->activeCue = cue;
+		} else {
+			double motionInternal = internal - m_impl->cues[cue].timeInternal;
+			if ( motionInternal < 0.0 ) motionInternal = 0.0;
+			o->state.m_timeInternal = (float)motionInternal;
+		}
+		o->UpdatePose();
+		return;
+	}
 	o->state.m_timeInternal = (float)internal;
 	o->UpdatePose();
 }
@@ -554,6 +713,27 @@ void AnimationPlayer::Advance( double dt )
 {
 	if ( !m_impl || !m_impl->owner || !m_impl->playing ) return;
 	ModelInstance::Impl* o = m_impl->owner;
+	if ( m_impl->schedule ) {
+		double sched = m_impl->scheduleTimeInternal + dt * kInternalUnitsPerSecond * (double)m_impl->speed;
+		sched = NormalizeTime( sched, m_impl->durationInternal, m_impl->loop );
+		m_impl->scheduleTimeInternal = sched;
+		const int cue = FindCueAt( m_impl->cues, sched );
+		if ( cue < 0 ) return;
+		const bool cueChanged = ( cue != m_impl->activeCue );
+		if ( cueChanged ) {
+			CModel* model = o->Model();
+			if ( !ApplyScheduleCue( o->state, model, m_impl->set, m_impl->cues, cue, sched ) ) return;
+			m_impl->activeCue = cue;
+		}
+		double motionInternal = sched - m_impl->cues[cue].timeInternal;
+		if ( motionInternal < 0.0 ) motionInternal = 0.0;
+		const float newTime = (float)motionInternal;
+		if ( cueChanged || newTime != o->state.m_timeInternal ) {
+			o->state.m_timeInternal = newTime;
+			o->UpdatePose();
+		}
+		return;
+	}
 	double internal = (double)o->state.m_timeInternal + dt * kInternalUnitsPerSecond * (double)m_impl->speed;
 	internal = NormalizeTime( internal, m_impl->durationInternal, m_impl->loop );
 	const float newTime = (float)internal;
@@ -571,6 +751,8 @@ void AnimationPlayer::SetSpeed( float speed )
 double AnimationPlayer::GetTime() const
 {
 	if ( !m_impl || !m_impl->owner ) return 0.0;
+	if ( m_impl->schedule )
+		return m_impl->scheduleTimeInternal / kInternalUnitsPerSecond;
 	return (double)m_impl->owner->state.m_timeInternal / kInternalUnitsPerSecond;
 }
 
@@ -637,7 +819,8 @@ void Scene::ReplaceAsset( ModelInstance& instance, std::shared_ptr<ModelAsset> n
 	const float oldSpeed = oldp.speed;
 	const bool oldSchedule = oldp.schedule;
 	const bool oldPlaying = oldp.playing;
-	const double oldInternal = (double)mi.state.m_timeInternal;
+	const double oldInternal = oldSchedule ? oldp.scheduleTimeInternal
+	                                       : (double)mi.state.m_timeInternal;
 
 	// アセット差し替え（transform / visible は維持）
 	mi.asset = std::move( newAsset );
@@ -645,14 +828,33 @@ void Scene::ReplaceAsset( ModelInstance& instance, std::shared_ptr<ModelAsset> n
 
 	bool restored = false;
 	if ( model && mi.asset && !oldName.empty() ) {
-		Result ensure = oldSchedule ? mi.asset->EnsureScheduleSet( oldSet )
-		                            : mi.asset->EnsureMotionSet( oldSet );
-		if ( ensure.ok ) {
+		if ( oldSchedule ) {
+			if ( mi.asset->EnsureScheduleSet( oldSet ).ok ) {
+				std::vector<ScheduleCue> cues;
+				double duration = 0.0;
+				if ( BuildSchedulePlayback( *model, oldSet, oldName, &cues, &duration ) ) {
+					const double internal = NormalizeTime( oldInternal, duration, oldLoop );
+					const int cue = FindCueAt( cues, internal );
+					oldp.set = oldSet;
+					oldp.motionName = oldName;
+					oldp.loop = oldLoop;
+					oldp.speed = oldSpeed;
+					oldp.schedule = true;
+					oldp.playing = oldPlaying;
+					oldp.durationInternal = duration;
+					oldp.cues = std::move( cues );
+					oldp.scheduleTimeInternal = internal;
+					oldp.activeCue = cue;
+					if ( ApplyScheduleCue( mi.state, model, oldp.set, oldp.cues, cue, internal ) ) {
+						model->EvaluatePose( mi.state );
+						mi.RecomputeSkin( *model );
+						restored = true;
+					}
+				}
+			}
+		} else if ( mi.asset->EnsureMotionSet( oldSet ).ok ) {
 			for ( int i = 0; i < 128; i++ ) mi.state.m_motionArray[i].InitData();
-			const bool applied = oldSchedule
-				? model->ApplyScheduleFromSet( oldSet, oldName.c_str(), mi.state.m_motionArray )
-				: model->ApplyMotionFromSet( oldSet, oldName.c_str(), mi.state.m_motionArray );
-			if ( applied ) {
+			if ( model->ApplyMotionFromSet( oldSet, oldName.c_str(), mi.state.m_motionArray ) ) {
 				const double duration = MaxFinalTime( mi.state.m_motionArray );
 				const double internal = NormalizeTime( oldInternal, duration, oldLoop );
 
@@ -660,9 +862,12 @@ void Scene::ReplaceAsset( ModelInstance& instance, std::shared_ptr<ModelAsset> n
 				oldp.motionName = oldName;
 				oldp.loop = oldLoop;
 				oldp.speed = oldSpeed;
-				oldp.schedule = oldSchedule;
+				oldp.schedule = false;
 				oldp.playing = oldPlaying;
 				oldp.durationInternal = duration;
+				oldp.cues.clear();
+				oldp.scheduleTimeInternal = 0.0;
+				oldp.activeCue = -1;
 
 				mi.state.m_timeInternal = (float)internal;
 				model->EvaluatePose( mi.state );
@@ -680,6 +885,9 @@ void Scene::ReplaceAsset( ModelInstance& instance, std::shared_ptr<ModelAsset> n
 		oldp.playing = false;
 		oldp.durationInternal = 0.0;
 		oldp.motionName.clear();
+		oldp.cues.clear();
+		oldp.scheduleTimeInternal = 0.0;
+		oldp.activeCue = -1;
 		mi.state.m_timeInternal = 0.f;
 		mi.ResetBindPose();
 	}

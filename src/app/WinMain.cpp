@@ -310,21 +310,23 @@ static void InitAppRendererState( AppState& app )
 	app.renderer.options.doubleSided = app.dispBackFace;
 }
 
-static void PlayPcMotion( AppState& app, const std::string& name, bool schedule = false )
+static bool PlayPcMotion( AppState& app, const std::string& name, bool schedule = false )
 {
-	if ( !app.pcInst || name.empty() ) return;
+	if ( !app.pcInst || name.empty() ) return false;
 	const ewhm::MotionSet set = schedule ? app.pcScheduleSet : app.pcMotionSet;
-	if ( app.pcInst->animation().Play( name, ewhm::PlayOptions{ set, true, 1.0f, schedule } ) ) {
-		if ( app.animPaused ) app.pcInst->animation().SetSpeed( 0.0f );
-	}
+	if ( !app.pcInst->animation().Play( name, ewhm::PlayOptions{ set, true, 1.0f, schedule } ) )
+		return false;
+	if ( app.animPaused ) app.pcInst->animation().SetSpeed( 0.0f );
+	return true;
 }
 
-static void PlayNpcMotion( AppState& app, const std::string& name, bool schedule = false )
+static bool PlayNpcMotion( AppState& app, const std::string& name, bool schedule = false )
 {
-	if ( !app.npcInst || name.empty() ) return;
-	if ( app.npcInst->animation().Play( name, ewhm::PlayOptions{ ewhm::MotionSet::Default, true, 1.0f, schedule } ) ) {
-		if ( app.animPaused ) app.npcInst->animation().SetSpeed( 0.0f );
-	}
+	if ( !app.npcInst || name.empty() ) return false;
+	if ( !app.npcInst->animation().Play( name, ewhm::PlayOptions{ ewhm::MotionSet::Default, true, 1.0f, schedule } ) )
+		return false;
+	if ( app.animPaused ) app.npcInst->animation().SetSpeed( 0.0f );
+	return true;
 }
 
 // 表示状態を dispBoth / pcActive から反映する。
@@ -483,13 +485,16 @@ static void UpdateNpcActionCombos( AppState& app, HWND dlg )
 	}
 }
 
-// 選択中の行（Schedule / Motion）の項目を再生し、一時停止を解除して再開する
+// 選択中の行（Schedule / Motion）の項目を再生し、一時停止を解除して再開する。
+// 再生に失敗した場合は一時停止状態を変更せず、ラジオも切り替えない。
 static void PlayPcItem( AppState& app, bool schedule )
 {
 	if ( !app.dialog ) return;
 	const std::string name = GetComboText( app.dialog, schedule ? IDC_COMBO_SCHED_PC : IDC_COMBO8 );
 	if ( name.empty() ) return;
-	PlayPcMotion( app, name, schedule );
+	if ( !PlayPcMotion( app, name, schedule ) ) return;
+	CheckRadioButton( app.dialog, IDC_RADIO_SCHEDULE_PC, IDC_RADIO_MOTION_PC,
+	                  schedule ? IDC_RADIO_SCHEDULE_PC : IDC_RADIO_MOTION_PC );
 	app.animPaused = false;
 	ApplyPauseSpeedToPlayers( app );
 	UpdateAnimControlState( app, app.dialog );
@@ -500,7 +505,9 @@ static void PlayNpcItem( AppState& app, bool schedule )
 	if ( !app.dialog ) return;
 	const std::string name = GetComboText( app.dialog, schedule ? IDC_COMBO_SCHED_NPC : IDC_COMBO9 );
 	if ( name.empty() ) return;
-	PlayNpcMotion( app, name, schedule );
+	if ( !PlayNpcMotion( app, name, schedule ) ) return;
+	CheckRadioButton( app.dialog, IDC_RADIO_SCHEDULE_NPC, IDC_RADIO_MOTION_NPC,
+	                  schedule ? IDC_RADIO_SCHEDULE_NPC : IDC_RADIO_MOTION_NPC );
 	app.animPaused = false;
 	ApplyPauseSpeedToPlayers( app );
 	UpdateAnimControlState( app, app.dialog );
@@ -1008,7 +1015,9 @@ static void ReloadPcAsset( AppState& app, HWND dlg )
 {
 	if ( !app.pcInst ) return;
 	LoadPcLoadoutFromUI( dlg, app.pcLoadout );
-	std::string desired = GetComboText( dlg, IDC_COMBO8 );
+	const std::string desiredMotion = GetComboText( dlg, IDC_COMBO8 );
+	const std::string desiredSched  = GetComboText( dlg, IDC_COMBO_SCHED_PC );
+	const bool wantSchedule = ( IsDlgButtonChecked( dlg, IDC_RADIO_SCHEDULE_PC ) == BST_CHECKED );
 
 	ewhm::Result res;
 	std::shared_ptr<ewhm::ModelAsset> newAsset = ewhm::ModelAsset::LoadPC( app.engineConfig, app.pcLoadout, &res );
@@ -1017,16 +1026,28 @@ static void ReloadPcAsset( AppState& app, HWND dlg )
 		MessageBox( dlg, msg.c_str(), "モデル読み込みエラー", MB_OK | MB_ICONWARNING );
 		return;	// 旧アセットを維持
 	}
-	newAsset->EnsureMotionSet( app.pcMotionSet );	// 失敗は無視
+	newAsset->EnsureMotionSet( app.pcMotionSet );		// 失敗は無視
+	newAsset->EnsureScheduleSet( app.pcScheduleSet );	// 失敗は無視
 	app.scene.ReplaceAsset( *app.pcInst, newAsset );
 	app.pcAsset = newAsset;
 
 	UpdatePcActionCombos( app, dlg );
-	std::string sel = GetComboText( dlg, IDC_COMBO8 );
-	if ( !sel.empty() ) {
-		if ( sel != desired || !app.pcInst->animation().IsPlaying() ) {
-			// ReplaceAsset が現在のモーションを維持できなかった場合は先頭を再生
-			PlayPcMotion( app, sel );
+
+	// ラジオが Schedule で、新アセットにもスケジュールがあるならスケジュールを維持／再生する
+	const bool schedSelected = ( IsDlgButtonChecked( dlg, IDC_RADIO_SCHEDULE_PC ) == BST_CHECKED );
+	const std::string selSched = schedSelected ? GetComboText( dlg, IDC_COMBO_SCHED_PC ) : std::string();
+	if ( wantSchedule && schedSelected && !selSched.empty() ) {
+		if ( selSched != desiredSched || !app.pcInst->animation().IsPlaying() ) {
+			// ReplaceAsset が現在のスケジュールを維持できなかった場合は選択中のスケジュールを再生
+			PlayPcMotion( app, selSched, true );
+		}
+	} else {
+		const std::string sel = GetComboText( dlg, IDC_COMBO8 );
+		if ( !sel.empty() ) {
+			if ( sel != desiredMotion || !app.pcInst->animation().IsPlaying() ) {
+				// ReplaceAsset が現在のモーションを維持できなかった場合は先頭を再生
+				PlayPcMotion( app, sel );
+			}
 		}
 	}
 	UpdateAnimControlState( app, dlg );
@@ -1037,7 +1058,9 @@ static void ReloadNpcAsset( AppState& app, HWND dlg )
 {
 	if ( !app.npcInst ) return;
 	app.npcDef.body = ReadComboDno( dlg, IDC_COMBO31 );
-	std::string desired = GetComboText( dlg, IDC_COMBO9 );
+	const std::string desiredMotion = GetComboText( dlg, IDC_COMBO9 );
+	const std::string desiredSched  = GetComboText( dlg, IDC_COMBO_SCHED_NPC );
+	const bool wantSchedule = ( IsDlgButtonChecked( dlg, IDC_RADIO_SCHEDULE_NPC ) == BST_CHECKED );
 
 	ewhm::Result res;
 	std::shared_ptr<ewhm::ModelAsset> newAsset = ewhm::ModelAsset::LoadNPC( app.engineConfig, app.npcDef, &res );
@@ -1046,15 +1069,26 @@ static void ReloadNpcAsset( AppState& app, HWND dlg )
 		MessageBox( dlg, msg.c_str(), "モデル読み込みエラー", MB_OK | MB_ICONWARNING );
 		return;	// 旧アセットを維持
 	}
-	newAsset->EnsureMotionSet( ewhm::MotionSet::Default );	// 失敗は無視
+	newAsset->EnsureMotionSet( ewhm::MotionSet::Default );		// 失敗は無視
+	newAsset->EnsureScheduleSet( ewhm::MotionSet::Default );	// 失敗は無視
 	app.scene.ReplaceAsset( *app.npcInst, newAsset );
 	app.npcAsset = newAsset;
 
 	UpdateNpcActionCombos( app, dlg );
-	std::string sel = GetComboText( dlg, IDC_COMBO9 );
-	if ( !sel.empty() ) {
-		if ( sel != desired || !app.npcInst->animation().IsPlaying() ) {
-			PlayNpcMotion( app, sel );
+
+	// ラジオが Schedule で、新アセットにもスケジュールがあるならスケジュールを維持／再生する
+	const bool schedSelected = ( IsDlgButtonChecked( dlg, IDC_RADIO_SCHEDULE_NPC ) == BST_CHECKED );
+	const std::string selSched = schedSelected ? GetComboText( dlg, IDC_COMBO_SCHED_NPC ) : std::string();
+	if ( wantSchedule && schedSelected && !selSched.empty() ) {
+		if ( selSched != desiredSched || !app.npcInst->animation().IsPlaying() ) {
+			PlayNpcMotion( app, selSched, true );
+		}
+	} else {
+		const std::string sel = GetComboText( dlg, IDC_COMBO9 );
+		if ( !sel.empty() ) {
+			if ( sel != desiredMotion || !app.npcInst->animation().IsPlaying() ) {
+				PlayNpcMotion( app, sel );
+			}
 		}
 	}
 	UpdateAnimControlState( app, dlg );

@@ -9,6 +9,7 @@
 #include "ewhm/Export.h"
 #include <vector>
 #include <unordered_map>
+#include <string>
 
 
 //======================================================================
@@ -417,6 +418,23 @@ public:
 CMotionFrame, LPCMotionFrame;
 
 //======================================================================
+// スケジュール [07]（命令ストリーム）
+//   モデル DAT の 0x07 チャンクはモーション [2B] と異なり、+0x50 から始まる
+//   命令列（op / delay / param / 4 文字名）を保持する。
+//======================================================================
+struct ModelScheduleInst {
+	unsigned char	op = 0;
+	unsigned short	delay = 0;		// 60fps フレーム
+	unsigned short	param = 0;
+	char			name[5] = {};	// 4 文字名 + NUL（サイズ 8 バイト命令は空）
+};
+
+struct ModelSchedule {
+	char			name[5] = {};	// 4 文字名 + NUL（チャンク先頭の 4 バイト）
+	std::vector<ModelScheduleInst> insts;
+};
+
+//======================================================================
 // ボーンクラス
 //======================================================================
 typedef class EWHM_CORE_INTERNAL_API CBone : public CListBase
@@ -559,7 +577,7 @@ public:
 	CList					m_motions;
 	CList					m_motionSets[4];	// 0 Default, 1 Battle, 2 Emote, 3 WeaponSkill
 	bool					m_motionSetLoaded[4] = { false, false, false, false };
-	CList					m_schedules[4];		// スケジュール [07]（モーションセットと同インデックス）
+	std::vector<ModelSchedule> m_schedules[4];	// スケジュール [07]（モーションセットと同インデックス）
 	bool					m_scheduleSetLoaded[4] = { false, false, false, false };
 	int						m_nMesh, m_nBone;
 	CBone					m_Bones[128];
@@ -578,7 +596,7 @@ public:
 	virtual HRESULT LoadMeshFromFile( char *filename, unsigned long FVF, int PartsNo );
 	virtual	int		LoadInfoFromFile( char *FileName, int Offset );
 	virtual HRESULT LoadMotionFromFile( char *filename );
-	virtual HRESULT LoadMotionFromFileTo( char *filename, CList& dest, CList* scheduleDest = NULL );
+	virtual HRESULT LoadMotionFromFileTo( char *filename, CList& dest, std::vector<ModelSchedule>* scheduleDest = NULL );
 	virtual bool	SetMotion3FromList( int Type, char *MotionName );
 	virtual bool	SetMotion4FromList( int Type, char *MotionName );
 	// モーション種類別ライブラリ
@@ -587,7 +605,12 @@ public:
 	virtual std::vector<std::string> GetMotionNamesFromSet( ewhm::MotionSet set ) const;
 	// スケジュール [07] ライブラリ（モーションセットと同インデックス）
 	virtual bool	EnsureScheduleSetLoaded( ewhm::MotionSet set );
-	virtual bool	ApplyScheduleFromSet( ewhm::MotionSet set, const char* scheduleName, CMotionElement* motionArray );
+	// 4 文字完全一致でスケジュール定義を検索する
+	virtual const ModelSchedule* FindScheduleFromSet( ewhm::MotionSet set, const char* scheduleName4 ) const;
+	// スケジュール命令の 4 文字名をロード済みモーションへ解決する（4 文字完全一致または 3 文字前方一致）
+	virtual bool	ResolveScheduleMotionFromSet( ewhm::MotionSet set, const char* name4, std::string* motionKey ) const;
+	// 3 文字モーション名に一致するフレーム群の最大終了時刻（内部単位）
+	virtual float	GetMotionFinalTimeFromSet( ewhm::MotionSet set, const char* motionKey ) const;
 	virtual std::vector<std::string> GetScheduleNamesFromSet( ewhm::MotionSet set ) const;
 	// インスタンスポーズ評価（アセットのボーン/モーションを変更しない）
 	virtual void	EvaluatePose( CModelPoseState& st ) const;
@@ -632,12 +655,12 @@ public:
 	virtual ~CPC();
 	virtual	bool	LoadPCParts( void );
 	virtual	bool	LoadPCMotion( int motionType );
-	virtual	bool	LoadPCMotionTo( int motionType, CList& dest, CList* scheduleDest = NULL );
+	virtual	bool	LoadPCMotionTo( int motionType, CList& dest, std::vector<ModelSchedule>* scheduleDest = NULL );
 	virtual	bool	EnsureMotionSetLoaded( ewhm::MotionSet set ) override;
 	virtual	bool	EnsureScheduleSetLoaded( ewhm::MotionSet set ) override;
 	virtual	bool	Get8010Flag( void );
 	virtual	bool	LoadDefaultMotion( void );
-	virtual	bool	LoadDefaultMotionTo( CList& dest, CList* scheduleDest = NULL );
+	virtual	bool	LoadDefaultMotionTo( CList& dest, std::vector<ModelSchedule>* scheduleDest = NULL );
 	virtual	void	SetInventoryInit(void);
 	virtual	bool	SetInventory( int Tag, int Data );
 	virtual bool	LoadInventory( char *FileName );
@@ -695,7 +718,7 @@ public:
 	virtual	int		GetBody(void) { return m_mBody; }
 	virtual	void	SetBody( int mBody ) { m_mBody	=	mBody; }
 	virtual bool	LoadNPCMotion();
-	virtual bool	LoadNPCMotionTo( CList& dest, CList* scheduleDest = NULL );
+	virtual bool	LoadNPCMotionTo( CList& dest, std::vector<ModelSchedule>* scheduleDest = NULL );
 	virtual bool	EnsureMotionSetLoaded( ewhm::MotionSet set ) override;
 	virtual bool	EnsureScheduleSetLoaded( ewhm::MotionSet set ) override;
 } CNPC,*LPCNPC;
