@@ -559,6 +559,8 @@ public:
 	CList					m_motions;
 	CList					m_motionSets[4];	// 0 Default, 1 Battle, 2 Emote, 3 WeaponSkill
 	bool					m_motionSetLoaded[4] = { false, false, false, false };
+	CList					m_schedules[4];		// スケジュール [07]（モーションセットと同インデックス）
+	bool					m_scheduleSetLoaded[4] = { false, false, false, false };
 	int						m_nMesh, m_nBone;
 	CBone					m_Bones[128];
 	CMotionElement			m_MotionArray[128];
@@ -576,13 +578,17 @@ public:
 	virtual HRESULT LoadMeshFromFile( char *filename, unsigned long FVF, int PartsNo );
 	virtual	int		LoadInfoFromFile( char *FileName, int Offset );
 	virtual HRESULT LoadMotionFromFile( char *filename );
-	virtual HRESULT LoadMotionFromFileTo( char *filename, CList& dest );
+	virtual HRESULT LoadMotionFromFileTo( char *filename, CList& dest, CList* scheduleDest = NULL );
 	virtual bool	SetMotion3FromList( int Type, char *MotionName );
 	virtual bool	SetMotion4FromList( int Type, char *MotionName );
 	// モーション種類別ライブラリ
 	virtual bool	EnsureMotionSetLoaded( ewhm::MotionSet set );
 	virtual bool	ApplyMotionFromSet( ewhm::MotionSet set, const char* motionName, CMotionElement* motionArray );
 	virtual std::vector<std::string> GetMotionNamesFromSet( ewhm::MotionSet set ) const;
+	// スケジュール [07] ライブラリ（モーションセットと同インデックス）
+	virtual bool	EnsureScheduleSetLoaded( ewhm::MotionSet set );
+	virtual bool	ApplyScheduleFromSet( ewhm::MotionSet set, const char* scheduleName, CMotionElement* motionArray );
+	virtual std::vector<std::string> GetScheduleNamesFromSet( ewhm::MotionSet set ) const;
 	// インスタンスポーズ評価（アセットのボーン/モーションを変更しない）
 	virtual void	EvaluatePose( CModelPoseState& st ) const;
 	virtual void	ComputeBindPose( CModelPoseState& st ) const;
@@ -626,11 +632,12 @@ public:
 	virtual ~CPC();
 	virtual	bool	LoadPCParts( void );
 	virtual	bool	LoadPCMotion( int motionType );
-	virtual	bool	LoadPCMotionTo( int motionType, CList& dest );
+	virtual	bool	LoadPCMotionTo( int motionType, CList& dest, CList* scheduleDest = NULL );
 	virtual	bool	EnsureMotionSetLoaded( ewhm::MotionSet set ) override;
+	virtual	bool	EnsureScheduleSetLoaded( ewhm::MotionSet set ) override;
 	virtual	bool	Get8010Flag( void );
 	virtual	bool	LoadDefaultMotion( void );
-	virtual	bool	LoadDefaultMotionTo( CList& dest );
+	virtual	bool	LoadDefaultMotionTo( CList& dest, CList* scheduleDest = NULL );
 	virtual	void	SetInventoryInit(void);
 	virtual	bool	SetInventory( int Tag, int Data );
 	virtual bool	LoadInventory( char *FileName );
@@ -688,6 +695,7 @@ public:
 	virtual	int		GetBody(void) { return m_mBody; }
 	virtual	void	SetBody( int mBody ) { m_mBody	=	mBody; }
 	virtual bool	LoadNPCMotion();
-	virtual bool	LoadNPCMotionTo( CList& dest );
+	virtual bool	LoadNPCMotionTo( CList& dest, CList* scheduleDest = NULL );
 	virtual bool	EnsureMotionSetLoaded( ewhm::MotionSet set ) override;
+	virtual bool	EnsureScheduleSetLoaded( ewhm::MotionSet set ) override;
 } CNPC,*LPCNPC;

@@ -249,6 +249,35 @@ std::vector<std::string> ModelAsset::GetMotionNames( MotionSet set ) const
 	return m_impl->model->GetMotionNamesFromSet( set );
 }
 
+Result ModelAsset::EnsureScheduleSet( MotionSet set )
+{
+	Result r;
+	if ( !m_impl || !m_impl->model ) {
+		r.ok = false;
+		r.message = "ModelAsset is empty";
+		return r;
+	}
+	if ( !m_impl->isPC && set != MotionSet::Default ) {
+		r.ok = false;
+		r.message = "NPC models only support the Default motion set";
+		return r;
+	}
+	if ( !m_impl->model->EnsureScheduleSetLoaded( set ) ) {
+		r.ok = false;
+		r.message = "Failed to load schedule set";
+		return r;
+	}
+	r.ok = true;
+	return r;
+}
+
+std::vector<std::string> ModelAsset::GetScheduleNames( MotionSet set ) const
+{
+	if ( !m_impl || !m_impl->model ) return {};
+	if ( !const_cast<ModelAsset*>( this )->EnsureScheduleSet( set ).ok ) return {};
+	return m_impl->model->GetScheduleNamesFromSet( set );
+}
+
 int ModelAsset::GetBoneCount() const
 {
 	return ( m_impl && m_impl->model ) ? m_impl->model->m_nBone : 0;
@@ -341,6 +370,7 @@ struct AnimationPlayer::Impl {
 	std::string motionName;
 	bool loop = false;
 	float speed = 1.0f;
+	bool schedule = false;
 	bool playing = false;
 	double durationInternal = 0.0;
 };
@@ -466,7 +496,8 @@ bool AnimationPlayer::Play( std::string_view motionName, const PlayOptions& opt 
 	ModelInstance::Impl* o = m_impl->owner;
 	if ( !o->asset ) return false;
 
-	Result ensure = o->asset->EnsureMotionSet( opt.set );
+	Result ensure = opt.schedule ? o->asset->EnsureScheduleSet( opt.set )
+	                             : o->asset->EnsureMotionSet( opt.set );
 	if ( !ensure.ok ) return false;
 
 	CModel* model = o->Model();
@@ -475,20 +506,26 @@ bool AnimationPlayer::Play( std::string_view motionName, const PlayOptions& opt 
 	std::string name( motionName );
 	// モーションが存在することを先に確認し、無い場合は再生状態・ポーズを変更しない
 	std::string key = name.substr( 0, 3 );
+	const std::vector<std::string> names = opt.schedule
+		? model->GetScheduleNamesFromSet( opt.set )
+		: model->GetMotionNamesFromSet( opt.set );
 	bool exists = false;
-	for ( const std::string& n : model->GetMotionNamesFromSet( opt.set ) ) {
+	for ( const std::string& n : names ) {
 		if ( n == key ) { exists = true; break; }
 	}
 	if ( !exists ) return false;
 
 	for ( int i = 0; i < 128; i++ ) o->state.m_motionArray[i].InitData();
-	if ( !model->ApplyMotionFromSet( opt.set, name.c_str(), o->state.m_motionArray ) )
-		return false;
+	const bool applied = opt.schedule
+		? model->ApplyScheduleFromSet( opt.set, name.c_str(), o->state.m_motionArray )
+		: model->ApplyMotionFromSet( opt.set, name.c_str(), o->state.m_motionArray );
+	if ( !applied ) return false;
 
 	m_impl->set = opt.set;
 	m_impl->motionName = name;
 	m_impl->loop = opt.loop;
 	m_impl->speed = opt.speed;
+	m_impl->schedule = opt.schedule;
 	m_impl->durationInternal = MaxFinalTime( o->state.m_motionArray );
 	m_impl->playing = true;
 
@@ -598,6 +635,7 @@ void Scene::ReplaceAsset( ModelInstance& instance, std::shared_ptr<ModelAsset> n
 	const std::string oldName = oldp.motionName;
 	const bool oldLoop = oldp.loop;
 	const float oldSpeed = oldp.speed;
+	const bool oldSchedule = oldp.schedule;
 	const bool oldPlaying = oldp.playing;
 	const double oldInternal = (double)mi.state.m_timeInternal;
 
@@ -607,10 +645,14 @@ void Scene::ReplaceAsset( ModelInstance& instance, std::shared_ptr<ModelAsset> n
 
 	bool restored = false;
 	if ( model && mi.asset && !oldName.empty() ) {
-		Result ensure = mi.asset->EnsureMotionSet( oldSet );
+		Result ensure = oldSchedule ? mi.asset->EnsureScheduleSet( oldSet )
+		                            : mi.asset->EnsureMotionSet( oldSet );
 		if ( ensure.ok ) {
 			for ( int i = 0; i < 128; i++ ) mi.state.m_motionArray[i].InitData();
-			if ( model->ApplyMotionFromSet( oldSet, oldName.c_str(), mi.state.m_motionArray ) ) {
+			const bool applied = oldSchedule
+				? model->ApplyScheduleFromSet( oldSet, oldName.c_str(), mi.state.m_motionArray )
+				: model->ApplyMotionFromSet( oldSet, oldName.c_str(), mi.state.m_motionArray );
+			if ( applied ) {
 				const double duration = MaxFinalTime( mi.state.m_motionArray );
 				const double internal = NormalizeTime( oldInternal, duration, oldLoop );
 
@@ -618,6 +660,7 @@ void Scene::ReplaceAsset( ModelInstance& instance, std::shared_ptr<ModelAsset> n
 				oldp.motionName = oldName;
 				oldp.loop = oldLoop;
 				oldp.speed = oldSpeed;
+				oldp.schedule = oldSchedule;
 				oldp.playing = oldPlaying;
 				oldp.durationInternal = duration;
 
@@ -633,6 +676,7 @@ void Scene::ReplaceAsset( ModelInstance& instance, std::shared_ptr<ModelAsset> n
 		oldp.set = MotionSet::Default;
 		oldp.loop = false;
 		oldp.speed = 1.0f;
+		oldp.schedule = false;
 		oldp.playing = false;
 		oldp.durationInternal = 0.0;
 		oldp.motionName.clear();
