@@ -1,4 +1,4 @@
-//{{NO_DEPENDENCIES}}
+﻿//{{NO_DEPENDENCIES}}
 // Microsoft Visual C++ generated include file.
 // Used by resource.rc
 //
@@ -64,6 +64,10 @@
 #define IDC_STATIC_NPC_BODY             1095
 #define IDC_GRP_DISPLAY                 1096
 #define IDC_GRP_PLAYBACK                1097
+#define IDC_BTN_STOP_PC                 1098
+#define IDC_BTN_RESET_PC                1099
+#define IDC_BTN_STOP_NPC                1100
+#define IDC_BTN_RESET_NPC               1101
 #define IDC_TIMER_ANIM                  1
 #define ID_MNU_EXIT                     40003
 #define ID_MNU_INVENT                   40147
@@ -86,7 +90,7 @@
 #ifndef APSTUDIO_READONLY_SYMBOLS
 #define _APS_NEXT_RESOURCE_VALUE        111
 #define _APS_NEXT_COMMAND_VALUE         40272
-#define _APS_NEXT_CONTROL_VALUE         1098
+#define _APS_NEXT_CONTROL_VALUE         1102
 #define _APS_NEXT_SYMED_VALUE           101
 #endif
 #endif

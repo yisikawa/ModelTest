@@ -1,4 +1,4 @@
-//======================================================================
+﻿//======================================================================
 // INCLUDE
 //======================================================================
 #define _CRT_SECURE_NO_WARNINGS
@@ -46,7 +46,7 @@ struct AppState {
 
     bool dispToon = true;
     bool dispToon2 = true;
-    bool dispBackFace = false;
+    bool dispBackFace = true;
     bool dispBoth = false;
     bool pcActive = true;       // true: PC をアクティブ表示 / false: NPC
 
@@ -336,13 +336,13 @@ static void ApplyInstanceVisibility( AppState& app )
 	const bool both = app.dispBoth && app.pcInst && app.npcInst;
 	if ( app.pcInst ) {
 		app.pcInst->SetVisible( both || app.pcActive );
-		app.pcInst->transform.pos.x = both ? 0.75f : 0.0f;
+		app.pcInst->transform.pos.x = both ? 1.125f : 0.0f;
 		app.pcInst->transform.pos.z = 0.0f;
 	}
 	if ( app.npcInst ) {
 		app.npcInst->SetVisible( both || !app.pcActive );
-		app.npcInst->transform.pos.x = both ? -0.75f : 0.0f;
-		app.npcInst->transform.pos.z = both ? -0.6f : 0.0f;
+		app.npcInst->transform.pos.x = both ? -1.125f : 0.0f;
+		app.npcInst->transform.pos.z = 0.0f;
 	}
 }
 
@@ -528,6 +528,7 @@ static const int kTabPcControls[] = {
 	IDC_COMBO_SCHEDULESET, IDC_COMBO_MOTIONSET,
 	IDC_RADIO_SCHEDULE_PC, IDC_COMBO_SCHED_PC, IDC_STATIC_SCHED_COUNT_PC, IDC_BTN_SCHED_PLAY_PC,
 	IDC_RADIO_MOTION_PC, IDC_COMBO8, IDC_STATIC_MOTION_COUNT_PC, IDC_BTN_MOTION_PLAY_PC,
+	IDC_BTN_STOP_PC, IDC_BTN_RESET_PC,
 };
 
 static const int kTabNpcControls[] = {
@@ -535,6 +536,7 @@ static const int kTabNpcControls[] = {
 	IDC_GRP_NPC_ACTION,
 	IDC_RADIO_SCHEDULE_NPC, IDC_COMBO_SCHED_NPC, IDC_STATIC_SCHED_COUNT_NPC, IDC_BTN_SCHED_PLAY_NPC,
 	IDC_RADIO_MOTION_NPC, IDC_COMBO9, IDC_STATIC_MOTION_COUNT_NPC, IDC_BTN_MOTION_PLAY_NPC,
+	IDC_BTN_STOP_NPC, IDC_BTN_RESET_NPC,
 };
 
 static const int kTabDisplayControls[] = {
@@ -1113,8 +1115,8 @@ LRESULT CALLBACK Dlg2Proc( HWND in_hWnd, UINT in_Message, WPARAM in_wParam, LPAR
 			app->dispToon2 = false;
             SendMessage(GetDlgItem(in_hWnd, IDC_CHECK2), BM_SETCHECK, (WPARAM)0, 0L);
 			app->dispToon = false;
-            SendMessage(GetDlgItem(in_hWnd, IDC_CHECK3), BM_SETCHECK, (WPARAM)0, 0L);
-			app->dispBackFace = false;
+            SendMessage(GetDlgItem(in_hWnd, IDC_CHECK3), BM_SETCHECK, (WPARAM)1, 0L);
+			app->dispBackFace = true;
 			SendMessage(GetDlgItem(in_hWnd, IDC_CHECK4), BM_SETCHECK, (WPARAM)0, 0L);
 			app->dispBoth = false;
 			EnableWindow(GetDlgItem(in_hWnd, IDC_CHECK4), FALSE);	// アセット生成後に UpdateBothCheckEnabled で有効化
@@ -1292,7 +1294,8 @@ LRESULT CALLBACK Dlg2Proc( HWND in_hWnd, UINT in_Message, WPARAM in_wParam, LPAR
 				case IDC_RADIO_SCHEDULE_PC:
 				case IDC_RADIO_MOTION_PC:
 					if (HIWORD(in_wParam) == BN_CLICKED) {
-						PlayPcItem(*app, IsDlgButtonChecked(in_hWnd, IDC_RADIO_SCHEDULE_PC) == BST_CHECKED);
+						// 通知元のラジオで再生行を判定する（クリック時のチェック状態に依存しない）
+						PlayPcItem(*app, LOWORD(in_wParam) == IDC_RADIO_SCHEDULE_PC);
 					}
 					break;
 				case IDC_BTN_SCHED_PLAY_PC:
@@ -1300,6 +1303,19 @@ LRESULT CALLBACK Dlg2Proc( HWND in_hWnd, UINT in_Message, WPARAM in_wParam, LPAR
 					break;
 				case IDC_BTN_MOTION_PLAY_PC:
 					if (HIWORD(in_wParam) == BN_CLICKED) PlayPcItem(*app, false);
+					break;
+				case IDC_BTN_STOP_PC:
+					if (HIWORD(in_wParam) == BN_CLICKED) {
+						app->animPaused = true;
+						ApplyPauseSpeedToPlayers(*app);
+						UpdateAnimControlState(*app, in_hWnd);
+					}
+					break;
+				case IDC_BTN_RESET_PC:
+					if (HIWORD(in_wParam) == BN_CLICKED) {
+						if (app->pcInst) app->pcInst->animation().Seek(0.0);
+						UpdateAnimControlState(*app, in_hWnd);
+					}
 					break;
 				case IDC_COMBO8:
 					if (HIWORD(in_wParam) == CBN_SELCHANGE) {
@@ -1318,7 +1334,8 @@ LRESULT CALLBACK Dlg2Proc( HWND in_hWnd, UINT in_Message, WPARAM in_wParam, LPAR
 				case IDC_RADIO_SCHEDULE_NPC:
 				case IDC_RADIO_MOTION_NPC:
 					if (HIWORD(in_wParam) == BN_CLICKED) {
-						PlayNpcItem(*app, IsDlgButtonChecked(in_hWnd, IDC_RADIO_SCHEDULE_NPC) == BST_CHECKED);
+						// 通知元のラジオで再生行を判定する（クリック時のチェック状態に依存しない）
+						PlayNpcItem(*app, LOWORD(in_wParam) == IDC_RADIO_SCHEDULE_NPC);
 					}
 					break;
 				case IDC_BTN_SCHED_PLAY_NPC:
@@ -1326,6 +1343,19 @@ LRESULT CALLBACK Dlg2Proc( HWND in_hWnd, UINT in_Message, WPARAM in_wParam, LPAR
 					break;
 				case IDC_BTN_MOTION_PLAY_NPC:
 					if (HIWORD(in_wParam) == BN_CLICKED) PlayNpcItem(*app, false);
+					break;
+				case IDC_BTN_STOP_NPC:
+					if (HIWORD(in_wParam) == BN_CLICKED) {
+						app->animPaused = true;
+						ApplyPauseSpeedToPlayers(*app);
+						UpdateAnimControlState(*app, in_hWnd);
+					}
+					break;
+				case IDC_BTN_RESET_NPC:
+					if (HIWORD(in_wParam) == BN_CLICKED) {
+						if (app->npcInst) app->npcInst->animation().Seek(0.0);
+						UpdateAnimControlState(*app, in_hWnd);
+					}
 					break;
 				case IDC_COMBO9:
 					if (HIWORD(in_wParam) == CBN_SELCHANGE) {
