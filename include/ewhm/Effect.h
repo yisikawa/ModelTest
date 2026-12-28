@@ -23,6 +23,20 @@ struct EffectEntryInfo {
     std::string name;       // 表示名
 };
 
+// One entry of the pre-generated schedule effect catalog
+// (model base DAT + 4-char schedule name).
+struct ScheduleEffectEntryInfo {
+    std::string baseDat;            // ffxiDir 相対のモデルベース DAT パス
+    std::string schedule;           // 4 文字の Schedule 名
+    bool effectPlayable = false;    // 可視エフェクト内容があるか
+    int durationMs = 0;
+    int frames = 0;
+    int textureCount = 0;
+    std::string subChunks;          // "NAME@REL_DAT" のカンマ区切り
+    std::string sourceDat;          // 空なら baseDat。スケジュールチャンクを読む DAT（例: ROM\10\0.DAT）
+    std::string displayName;        // 表示名（UTF-8）
+};
+
 // Handle identifying an active effect instance. Always > 0; 0 is invalid.
 using EffectHandle = int;
 
@@ -54,6 +68,31 @@ public:
     EffectCategoryInfo GetCategory(int index) const;
     int GetEffectCount() const;
     EffectEntryInfo GetEffect(int index) const;
+
+    // ---- Schedule effect catalog (independent of the effect list) ----
+    // Catalog files are UTF-8 TSV generated offline (see EffectScheduleGen).
+    // LoadScheduleEffectList replaces the catalog (empty on failure).
+    // AppendScheduleEffectList appends to it; fails without changing the
+    // existing catalog if the file cannot be read or has no valid entries.
+    Result LoadScheduleEffectList(const char* listPath);
+    Result AppendScheduleEffectList(const char* listPath);
+    int GetScheduleEffectCount() const;
+    ScheduleEffectEntryInfo GetScheduleEffect(int index) const;
+    // Compares baseDat with '/' treated as '\' and case-insensitive; schedule
+    // must match all 4 characters exactly. Returns -1 when not found.
+    int FindScheduleEffect(const char* baseDatRelPath, const char* schedule4) const;
+
+    // ---- Model schedule effect playback (PC / NPC slots) ----
+    // Plays the schedule effect of a model base DAT in the PC or NPC slot
+    // (one slot each). Independent of the effect-tab instances: not listed by
+    // GetActiveEffects / GetSchedules, and not stopped by RemoveAllEffects or
+    // SetTargetScheduleDat. Starting replaces the previous effect in the same
+    // slot. targetIsPc selects which slot receives the effect.
+    // Fails without touching the slot when the catalog has no playable entry.
+    Result StartScheduleEffect(const char* baseDatRelPath, const char* schedule4, bool targetIsPc);
+    // Stops the PC or NPC slot (effect destruction stops its sounds). Safe to
+    // call when not initialized or when nothing is playing.
+    void StopScheduleEffect(bool targetIsPc);
 
     // ---- Multiple effect instances (up to kMaxActiveEffects) ----
     // schedule が空なら既定選択（main -> tgt*/trg*/trs*/tar* -> 先頭）。

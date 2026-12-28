@@ -14,6 +14,7 @@ bool Utf8ToAnsi(const char* src, char* dst, int cbDst);
 
 using ewhm_effect_internal::EffectCategoryRec;
 using ewhm_effect_internal::EffectEntryRec;
+using ewhm_effect_internal::ScheduleEffectEntryRec;
 using ewhm_effect_internal::StepScheduler;
 
 static int g_failures = 0;
@@ -209,6 +210,51 @@ static bool TestParseEffectListUtf8()
     return true;
 }
 
+static bool TestParseScheduleEffectList()
+{
+    // BOM, '#' comment, CRLF/LF fields, empty subChunks, broken lines without
+    // enough tabs, and a display name containing a comma.
+    const std::string text =
+        "\xEF\xBB\xBF# comment\r\n"
+        "ROM\\27\\82.DAT\tshwh\t1\t1000\t60\t2\thwmg@ROM\\27\\82.DAT,stwh@ROM\\0\\0.DAT\tヒューム♂ shwh\r\n"
+        "ROM\\27\\82.DAT\tswht\t0\t0\t0\t0\t\tヒューム♂ swht\r\n"
+        "\r\n"
+        "broken line without tabs\r\n"
+        "ROM\\31\\6.DAT\tatk0\t1\t500\t30\t1\tvswy@ROM\\31\\6.DAT\tNPC atk0, extra\r\n"
+        "ROM\\27\\82.DAT\tati0\t1\t700\t42\t0\tskaz@ROM\\10\\0.DAT\tROM\\10\\0.DAT\tヒューム♂ ati0\r\n";
+
+    std::vector<ScheduleEffectEntryRec> entries;
+    if (!ewhm_effect_internal::ParseScheduleEffectListText(text, entries)) return false;
+    if (entries.size() != 4) return false;
+
+    if (entries[0].baseDat != "ROM\\27\\82.DAT" || entries[0].schedule != "shwh" ||
+        entries[0].effectPlayable != true || entries[0].durationMs != 1000 ||
+        entries[0].frames != 60 || entries[0].textureCount != 2 ||
+        entries[0].subChunks != "hwmg@ROM\\27\\82.DAT,stwh@ROM\\0\\0.DAT" ||
+        entries[0].displayName != "ヒューム♂ shwh") return false;
+
+    if (entries[1].baseDat != "ROM\\27\\82.DAT" || entries[1].schedule != "swht" ||
+        entries[1].effectPlayable != false || entries[1].durationMs != 0 ||
+        entries[1].frames != 0 || entries[1].textureCount != 0 ||
+        entries[1].subChunks != "" || entries[1].displayName != "ヒューム♂ swht") return false;
+
+    if (entries[2].baseDat != "ROM\\31\\6.DAT" || entries[2].schedule != "atk0" ||
+        entries[2].effectPlayable != true || entries[2].durationMs != 500 ||
+        entries[2].frames != 30 || entries[2].textureCount != 1 ||
+        entries[2].subChunks != "vswy@ROM\\31\\6.DAT" ||
+        entries[2].sourceDat != "" ||
+        entries[2].displayName != "NPC atk0, extra") return false;
+
+    // 9-column format: sourceDat precedes displayName.
+    if (entries[3].baseDat != "ROM\\27\\82.DAT" || entries[3].schedule != "ati0" ||
+        entries[3].effectPlayable != true || entries[3].durationMs != 700 ||
+        entries[3].frames != 42 || entries[3].textureCount != 0 ||
+        entries[3].subChunks != "skaz@ROM\\10\\0.DAT" ||
+        entries[3].sourceDat != "ROM\\10\\0.DAT" ||
+        entries[3].displayName != "ヒューム♂ ati0") return false;
+    return true;
+}
+
 static bool TestStepScheduler()
 {
     StepScheduler s;
@@ -325,6 +371,7 @@ int main()
     RunTest("test_parse_effect_list_rules", TestParseEffectListRules);
     RunTest("test_parse_effect_list_limits", TestParseEffectListLimits);
     RunTest("test_parse_effect_list_utf8", TestParseEffectListUtf8);
+    RunTest("test_parse_schedule_effect_list", TestParseScheduleEffectList);
     RunTest("test_step_scheduler", TestStepScheduler);
     RunTest("test_step_scheduler_details", TestStepSchedulerDetails);
     RunTest("test_path_helpers", TestPathHelpers);

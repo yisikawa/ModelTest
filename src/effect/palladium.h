@@ -522,6 +522,7 @@ struct Effect
     float           startTimeSec = 0.0f;
     bool            targetScheduleEnabled = false;
     bool            targetUsesPc = false; // 0x3C target-schedule subtree draws with the PC matrix
+    bool            targetScheduleOwnFile = false; // 0x3C resolves from e->file, ctx = e->fileContext
     float           remainingTime = 0.0f;
     bool            done = false;
     AltanaTransformRoot* transformRoot = NULL;

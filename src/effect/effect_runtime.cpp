@@ -1255,6 +1255,7 @@ static Effect* CreateSubSchedule(Effect* world, BYTE* chunk,
     sub->startTimeSec = world->remainingTime;
     sub->transformRoot = world->transformRoot;
     sub->targetUsesPc = world->targetUsesPc;
+    sub->targetScheduleOwnFile = world->targetScheduleOwnFile;
     SetupMainChunk(sub, chunk);
     world->subEffects.push_back(sub);
     return sub;
@@ -1284,6 +1285,16 @@ static BYTE* ResolveSubChunk(Effect* e, DWORD id, int op,
         return (BYTE*)dat;
     }
     if (op == 0x3C) {
+        // Model schedule effect: resolve from the effect's own base DAT first,
+        // then the shared DAT (FindChunkFallback).
+        if (e->targetScheduleOwnFile) {
+            FFXIFile* used = NULL;
+            DATHEAD* dat = FindChunkFallback(e->file, id, 7, &used);
+            if (dat) {
+                if (outUsedFile) *outUsedFile = used;
+                return (BYTE*)dat;
+            }
+        }
         // Target schedule: PC base DAT first, then the shared DAT. The
         // current file context is not consulted.
         if (g_targetScheduleReady) {
@@ -1414,8 +1425,9 @@ static BOOL UpdateEffectWithDt(Effect* e, float dt)
                     FFXIFile* usedFile = NULL;
                     BYTE* chunk = ResolveSubChunk(e, id, 0x3C, &usedFile);
                     if (chunk) {
-                        FileContext* ctx = GetTargetScheduleContext();
-                        if (!ctx) ctx = e->fileContext;
+                        FileContext* ctx = e->targetScheduleOwnFile
+                            ? e->fileContext : GetTargetScheduleContext();
+                        if (!e->targetScheduleOwnFile && !ctx) ctx = e->fileContext;
                         Effect* sub = CreateSubSchedule(e, chunk, e, usedFile, ctx);
                         if (sub) {
                             sub->targetUsesPc = true;

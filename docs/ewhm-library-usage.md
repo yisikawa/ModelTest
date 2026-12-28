@@ -28,7 +28,7 @@ EwhM（ModelTest）のモデルデータ・アニメーション・シナリオ�
 | `EwhM_Scenario` | DLL | シナリオデータ、JSON 読み書き、タイムライン実行 | Core |
 | `EwhM_Export` | DLL | FBX / MQO / X 出力、テクスチャ PNG | Core、FBX SDK、DirectXTex |
 | `EwhM_Effect` | DLL | FFXI エフェクト（Palladium エンジン）の読込・更新・描画、音声再生（XAudio2） | Windows SDK（D3D11、XAudio2）のみ |
-| `ModelTest` | exe | Win32 UI、DX11 レンダラ（参照実装）、4面図 PNG、Effect タブ | 上記すべて、d3d11、DirectXTex |
+| `ModelTest` | exe | Win32 UI、DX11 レンダラ（参照実装）、4面図 PNG、Effect タブ、PC／NPC Schedule エフェクト | 上記すべて、d3d11、DirectXTex |
 
 - 公開ヘッダは `include/ewhm/` に集約されます。内部クラス（`CModel` など）は公開されず、描画用データは読み取り専用のビュー構造体で提供されます。
 - **`EwhM_Core` / `EwhM_Scenario` / `EwhM_Export` は描画 API に依存しません。** 描画に必要なデータ（頂点・インデックス・スキン行列・テクスチャ画素・サブセット情報）を提供し、描画そのものはホストアプリの責務です。`EwhM_Effect` は例外で、ホストから渡された D3D11 device / context 上にエフェクトを描画します（device やスワップチェーンの作成・管理はホスト側）。
@@ -53,6 +53,8 @@ src/scenario/       シナリオデータ・JSON・ランナー（EwhM_Scenario�
 src/export/         FBX/MQO/X エクスポート・テクスチャ PNG（EwhM_Export）
 src/effect/         エフェクトエンジン（Palladium DX11 由来）と公開 API 実装（EwhM_Effect）
 effect_renew.txt    エフェクト一覧（UTF-8、Palladium 形式）
+List/Effect/ScheduleEffects/  モデル別 Schedule エフェクトカタログ（pc_schedules.txt / npc_schedules.txt）
+tools/EffectScheduleGen/      カタログ生成ツール（EffectScheduleGen.cpp、build_gen.bat、run_gen.bat）
 src/app/            ModelTest の UI（WinMain.cpp、resource.*、app.manifest、icon1.ico）
 src/app/render/     DX11 レンダラ（参照実装）・4面図（AppRenderer）
 src/app/shaders/    HLSL・toon_ramp.bmp
@@ -299,9 +301,10 @@ if ( instance.GetBoneBounds( &bbMin, &bbMax ) ) {
 - 公開 API の詳細は [EwhM_Effect API リファレンス](api/EwhM_Effect.md) を参照してください。
 - エフェクト DAT は `EngineConfig::ffxiDir` 基準で解決されます（`meshRedirectPath` / `texRedirectPath` は適用されません）。
 - エフェクト一覧は `effect_renew.txt`（UTF-8、Palladium 形式、リポジトリ直下に同梱）を使います。ModelTest では `.ini` の任意キー `EFFECT_PATH` でパスを変更できます（未指定時はカレントディレクトリ基準で `effect_renew.txt`）。
-- 1 つの `EffectSystem` で最大 `EffectSystem::kMaxActiveEffects`（8）件のエフェクトを同時に再生できます。各エフェクトはハンドル（`EffectHandle`）で識別します。
+- Effect タブ向けのインスタンスは 1 つの `EffectSystem` で最大 `EffectSystem::kMaxActiveEffects`（8）件のエフェクトを同時に再生できます（モデルスケジュールエフェクト用の PC／NPC スロットは別枠）。各エフェクトはハンドル（`EffectHandle`）で識別します。
 - エフェクトはカテゴリに応じて PC / NPC モデルに追従します（`SetTargetTransforms`）。カテゴリ名（CP932）が `アビリティー` / `アイテム` なら PC、それ以外は NPC です（`ActiveEffectInfo::targetIsPc`）。
 - ターゲットスケジュール（op `0x3C`、例: Cure の `shwh`）は常時有効で、`SetTargetScheduleDat` で設定した PC ベースモデル DAT → 共有 `ROM\0\0.DAT` の順で解決・再生されます。PC ベースモデル DAT にしか無い `shwh` 等を再生するには設定が必要です。
+- モデルスケジュールエフェクト: 事前生成カタログ（`List/Effect/ScheduleEffects/*.txt`）を `LoadScheduleEffectList` / `AppendScheduleEffectList` で読み込み、`StartScheduleEffect` / `StopScheduleEffect` で PC／NPC タブの Schedule 再生に連動してモデルベース DAT の Schedule エフェクトを再生します（PC／NPC 各 1 スロット、Effect タブとは独立）。
 
 ### 初期化・一覧・複数インスタンス
 
@@ -355,7 +358,7 @@ effects.RemoveAllEffects();
 
 - 1 回再生のタイムラインは終端で停止し、自動ループ・自動除去はしません（Reset = `RestartEffect()` / `RestartAllEffects()` で先頭から再生し直します）。終端後も残ったパーティクルと、op `0x3C` / `0x3B` で生成したサブスケジュールは更新を継続します。
 - 追加・スケジュール切替・再読込は先頭から再生されます。失敗時は `Result{ false, message }` を返します。追加失敗は他の再生中インスタンスに影響しません。`SetEffectSchedule` / `RestartEffect` の再読込に失敗した場合はそのインスタンスが除去されます。
-- `RemoveAllEffects()` は再生中の全エフェクト・テクスチャキャッシュ・デバッグログをクリアします（ターゲットスケジュール DAT とターゲット行列は保持）。`RemoveEffect` で再生中が 0 件になるとテクスチャキャッシュをクリアします。
+- `RemoveAllEffects()` は Effect タブの再生中の全インスタンスと共有デバッグログをクリアします（ターゲットスケジュール DAT とターゲット行列は保持。PC／NPC のモデルスケジュールスロットは停止しません）。テクスチャキャッシュと内部ポインタテーブルは、Effect タブのインスタンスと PC／NPC スロットのすべてが空になった時点（`CleanupIfEmpty`）でのみクリアされるため、スロットが再生中は `RemoveAllEffects` / `RemoveEffect` 後も保持されます。
 
 ### モデル追従（ターゲット行列）
 
@@ -392,9 +395,52 @@ if ( pcAsset ) {
 
 - タイムライン op `0x3C`（`shwh` 等）のターゲットスケジュールは常時有効です（AltanaView の "Play target's schedules" ON 相当）。解決順は **ターゲットスケジュール DAT の type-7 → 共有 `ROM\0\0.DAT` の type-7** で、どちらにも無ければ no-op です。ターゲット DAT 未設定時は共有 DAT のみ参照します。
 - 見つかった場合はサブスケジュールを生成し、親タイムラインは終端（done）として残りの命令を処理しません。以降はサブスケジュールが進行し、親 done 後も毎フレーム更新を継続します。サブ内の op `0x03` は参照元ファイル（ターゲット DAT または共有 DAT）→ 共有 DAT の順で解決されます。ターゲット DAT の type `0x20` テクスチャもキャッシュに登録されます。
-- 異なるパスへ変更する場合、`SetTargetScheduleDat` は旧 DAT を参照するサブスケジュールが残らないよう**先に再生中の全エフェクトを解除**してから切り替えます。同じパスなら何もしません（再生中を維持）。`NULL` / 空文字列で解除します（このときも先に全解除）。
+- 異なるパスへ変更する場合、`SetTargetScheduleDat` は旧 DAT を参照するサブスケジュールが残らないよう**先に Effect タブの再生中の全エフェクトを解除**してから切り替えます（PC／NPC のモデルスケジュールスロットは停止しません）。同じパスなら何もしません（再生中を維持）。`NULL` / 空文字列で解除します（このときも先に Effect タブの全エフェクトを解除）。
 - 読み込み失敗時は `cfg.onLog( Warning, "Failed to load target schedule DAT: ..." )` を通知し `Result{ false, message }` を返します。ターゲットスケジュールは無効（共有 DAT のみ）となり、エフェクト本体は通常再生できます。
-- `Update()` の後に `TakeTargetScheduleEvents()` を呼ぶと、前回呼び出し以降に op `0x3C` で開始されたターゲットスケジュール名（4 文字、例: `"shwh"`）の一覧を取得できます（取得と同時にキューはクリア）。ModelTest はこれを使って PC モデルの同名スケジュールを非ループで 1 回再生します（最終ポーズを保持）。ホストでも同じように `pcInst->animation().Play( name, { pcScheduleSet, false, 1.0f, true } )` で PC モーション・エフェクトを同期できます。
+- `Update()` の後に `TakeTargetScheduleEvents()` を呼ぶと、前回呼び出し以降に op `0x3C` で開始されたターゲットスケジュール名（4 文字、例: `"shwh"`）の一覧を取得できます（取得と同時にキューはクリア）。ModelTest はこれを使って PC モデルの同名スケジュールを非ループで 1 回再生します（最終ポーズを保持）。ホストでも同じように `pcInst->animation().Play( name, { pcScheduleSet, false, 1.0f, true } )` で PC モーション・エフェクトを同期できます。モデルスケジュールエフェクト（下記）の `0x3C` で開始されたものも同じキューに記録されます。
+
+### モデルスケジュールエフェクト（PC／NPC の Schedule 再生）
+
+PC／NPC タブの Schedule 再生で、モーションと一緒にモデルのベース DAT の type-7 Schedule のエフェクトを再生するための機能です。モデル × Schedule ごとの事前生成カタログを読み込み、PC 用／NPC 用の 2 スロットで再生します。Effect タブの一覧（`effect_renew.txt`）・インスタンスとは独立しています。
+
+```cpp
+// 初期化・LoadEffectList の後: モデルスケジュール用カタログを読み込む（pc → npc の順に追記）
+effects.AppendScheduleEffectList( "List\\Effect\\ScheduleEffects\\pc_schedules.txt" );
+effects.AppendScheduleEffectList( "List\\Effect\\ScheduleEffects\\npc_schedules.txt" );
+
+// PC の Schedule を再生するとき（モーション再生と合わせて呼ぶ）
+ewhm::Result r = effects.StartScheduleEffect( pcAsset->GetBaseDatPath().c_str(), "shwh", true );
+// NPC は targetIsPc = false（NPC スロット）
+r = effects.StartScheduleEffect( npcAsset->GetBaseDatPath().c_str(), "shwh", false );
+
+// Stop・別 Schedule への切替・モデル再読込のとき
+effects.StopScheduleEffect( true );    // PC スロットを停止（NPC は false）
+```
+
+- カタログは `LoadScheduleEffectList`（置き換え）／`AppendScheduleEffectList`（追記）で読み込みます。`GetScheduleEffectCount` / `GetScheduleEffect` で内容を列挙でき、`FindScheduleEffect( baseDatRelPath, schedule4 )` でエントリ番号を引けます（`baseDatRelPath` は `/` を `\` と同一視した大文字小文字無視、`schedule4` は 4 文字完全一致。無ければ `-1`）。
+- `StartScheduleEffect( baseDatRelPath, schedule4, targetIsPc )` は、検証を通過した場合に同じスロットで再生中のエフェクトを停止して置き換えます。別スロット・Effect タブのインスタンスには影響しません。開始前に `effectPlayable` を検査し、次の場合はスロットを変更せず `Result{ false, message }` を返します（カタログ非掲載・エフェクトなしへ切り替えるときに旧エフェクトを残さないため、呼び出し側で先に `StopScheduleEffect` を呼んでください。ModelTest は切替時に Stop してから Start します）。
+  - `"EffectSystem is not initialized"`: 未初期化。
+  - `"Schedule effect not found: <baseDat> <schedule>"`: カタログに該当なし（Schedule コンボの表示名と 4 文字名が一致しない場合も含む）。
+  - `"Schedule effect has no visible effect: <schedule>"`: エフェクトなし（`effectPlayable == false`）。
+  - 通過後に対象スロットを停止して、カタログの `sourceDat`（空なら `baseDat`）の DAT を直接読み込みます。PC `(Battle)` 専用 Schedule は `sourceDat = ROM\10\0.DAT` で音声チャンク等を解決します。読み込み・構築に失敗した場合は対象スロットを停止したまま `"Failed to load schedule effect: <DAT> <schedule>"` を返します。
+- `StopScheduleEffect( targetIsPc )` は指定スロットのエフェクトを破棄します（音声も停止）。未初期化・再生なしでも安全です。`Shutdown` でも両スロットは停止します。
+- Effect タブとの独立性: スロットは `GetActiveEffects` に現れず、同時再生数（`kMaxActiveEffects` = 8 件）にも数えません。`RemoveEffect` / `RemoveAllEffects` / `RestartAllEffects` / `SetEffectSchedule`・カテゴリ切替・`SetTargetScheduleDat`（PC ベース DAT の差し替え）では停止しないため、Effect タブの再生と PC／NPC の Schedule 再生を同時に行えます。
+- 追従行列: PC スロットは `SetTargetTransforms` の `pcWorld`、NPC スロットは `npcWorld` に描画されます。スロット内の `0x3C` サブスケジュールも同じスロットの行列を使います。API にカテゴリ判定・ボーン指定はないので、ホストが `pcInst` の Transform（または Bone）行列を渡してください。ModelTest は Effect タブの Bone コンボで選んだボーン（Root (Transform) またはボーン番号、範囲外は Root）の行列を `SetTargetTransforms` に渡すため、PC／NPC スロットの Schedule エフェクトも同じ Bone コンボに追従します。
+- op `0x3C` の解決: スロット再生では、まず自モデルのベース DAT の type-7 → 共有 `ROM\0\0.DAT` の type-7 の順で解決し、どちらにも無い場合のみ `SetTargetScheduleDat` で設定されたターゲットスケジュール DAT（未設定なら共有のみ）を参照し、それでも無ければ no-op です。子サブスケジュールにも同じ解決モードが継承されます。
+- `Update` / `Render` は Effect タブのインスタンスと一緒にスロットも処理するため、ホスト側で追加の呼び出しは不要です。
+
+### スケジュールエフェクトカタログの生成
+
+カタログは `tools/EffectScheduleGen/EffectScheduleGen.cpp` で生成します（9 列 TSV・UTF-8・LF。旧 8 列形式も読み込み可能）。生成物は `List/Effect/ScheduleEffects/pc_schedules.txt` と `npc_schedules.txt` で、リポジトリにコミットされています。**手編集せず、必ず生成ツールで再生成してください。**
+
+- **対象モデル**: PC はヒューム♂・ヒューム♀・エルヴァーン♂・エルヴァーン♀・タルタル♂・タルタル♀・ミスラ・ガルカの 8 種族（`ListRace` の「なし」（`1-0-0`）は対象外。タルタル♂♀は共通のベース DAT `ROM\46\93.DAT` に集約）。NPC は `List/NPC_ROM1.lst`〜`List/NPC_ROM9.lst` の全モデル（ベース DAT で重複排除）。
+- **対象 Schedule**: 各モデルの画面の Schedule コンボに表示されるもの。PC は (Basic)（`ModelAsset::GetScheduleNames(MotionSet::Default)`）と (Battle)（`MotionSet::Battle`）を対象とし、(Basic) に無い (Battle) 専用 Schedule（例: `ati0` / `atf0`）は共通 `ROM\10\0.DAT` の type-7 チャンクを解析して `sourceDat = ROM\10\0.DAT` として記録します。PC の (Emote) / (WS) で追加表示される Schedule はカタログ対象外（再生してもモーションのみ）。NPC は `MotionSet::Default` のみです。エフェクト内容が空の Schedule は `effectPlayable = 0` として記録されます。
+- **前提**: `EwhM_Core` を Release x64 でビルドし、`bin\x64\Release\EwhM_Core.lib` と `EwhM_Core.dll` が存在していること（ツールは `ModelAsset::LoadPC` / `LoadNPC` / `GetBaseDatPath` / `GetScheduleNames` を使います）。`build_gen.bat` は Visual Studio 2022 の `vcvars64.bat` を呼び出します（既定のパスは Community 版向け。Professional / Enterprise など別エディションでは `build_gen.bat` の `VCVARS_DIR` をインストール先に合わせて書き換えてください）。FFXI のインストール先が必要です（FFXI データが無い環境では再生成せず同梱の生成物を使用）。
+- **手順**:
+  1. `tools\EffectScheduleGen\build_gen.bat` を実行し、`tools\EffectScheduleGen\bin\EffectScheduleGen.exe` をビルドします（`EwhM_Core.dll` が exe と同じフォルダへコピーされます。`tools/EffectScheduleGen/bin/` は `.gitignore` 対象です）。
+  2. `tools\EffectScheduleGen\run_gen.bat [ffxiDir] [repoRoot]` を実行し、カタログを再生成します。引数省略時は ffxiDir = `C:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI`、repoRoot = リポジトリルートです。
+  3. `tools\EffectScheduleGen\bin\EffectScheduleGen.exe --verify List\Effect\ScheduleEffects\pc_schedules.txt`（`npc_schedules.txt` も同様）で、各非コメント行が 1 エントリとして解釈できることを確認します。
+- ModelTest は起動時にカレントディレクトリ基準で `List\Effect\ScheduleEffects\pc_schedules.txt` と `npc_schedules.txt` を `AppendScheduleEffectList` で読み込みます。存在しない・読み込めない・0 件の場合は無視され、モデル Schedule の再生はモーションのみになります。
 
 ### AppRenderer との統合（`SetEffectPass` / `GetViewProj`）
 
@@ -453,8 +499,9 @@ void Frame( app::AppRenderer& renderer, ewhm::Scene& scene, ewhm::EffectSystem& 
 - **単一インスタンス**: エンジンがプロセス全体のグローバル状態を使うため、同時に `Initialize` できる `EffectSystem` はプロセス内で 1 個のみです（`Shutdown` 後の再 `Initialize` は可能）。
 - **メインスレッドのみ**: UI / D3D スレッドから単一スレッドで呼び出します（スレッドセーフではありません）。
 - **device / context の所有権**: device / context はホストが所有し、`Initialize` から `Shutdown` まで有効である必要があります。
-- **同時再生数・配置**: 同時再生は最大 `kMaxActiveEffects`（8）件です。既定の描画ルート行列は単位行列（ワールド原点）で、`SetTargetTransforms` で渡した PC / NPC の行列（Transform またはボーン行列）へカテゴリ別に追従します。
+- **同時再生数・配置**: Effect タブのインスタンスの同時再生は最大 `kMaxActiveEffects`（8）件です（PC／NPC のモデルスケジュールスロットは別枠）。既定の描画ルート行列は単位行列（ワールド原点）で、`SetTargetTransforms` で渡した PC / NPC の行列（Transform またはボーン行列）へカテゴリ別に追従します（スロットは PC スロット = PC 行列、NPC スロット = NPC 行列）。
 - **ターゲットスケジュール**: 常時有効です。PC ベースモデル DAT にしか無いスケジュール（`shwh` 等）は `SetTargetScheduleDat` で PC ベース DAT を設定しないと再生されません（共有 DAT のみ参照）。
+- **モデルスケジュールエフェクト**: PC／NPC 各 1 スロットで、Effect タブの同時再生数（8 件）とは別枠です。事前生成カタログが必要で、カタログに無い・`effectPlayable = false` の Schedule はエフェクトなし（モーションのみ）になります。スロットの `0x3C` はまず自モデルのベース DAT → 共有 `ROM\0\0.DAT` の順で解決し、どちらにも無い場合のみ `SetTargetScheduleDat` で設定されたターゲットスケジュール DAT（未設定なら共有のみ）を参照し、それでも無ければ no-op です。
 - **描画対象**: 4面図・シャドウパスにはエフェクトは描画されません。
 
 ## シナリオ
@@ -567,13 +614,13 @@ ewhm::Result r3 = ewhm::ExportX( *asset, "out\\model.x", ewhm::MotionSet::Defaul
 
 ## 実装状況
 
-2026-12-28 時点で移行フェーズ1〜5および Palladium エフェクト統合（第2段階: 複数同時再生・モデル追従・ターゲットスケジュール）が完了しています。
+2026-12-28 時点で移行フェーズ1〜5、Palladium エフェクト統合（第2段階: 複数同時再生・モデル追従・ターゲットスケジュール）、モデル別・Schedule 別エフェクト事前生成（第3段階）が完了しています。
 
 - `EwhM_Core`: モデル・モーション読込、公開 API（`EngineConfig` / `ModelAsset` / `ModelInstance` / `AnimationPlayer` / `Scene`）、描画用データビュー、`ParseDno` / `FormatDno`、`ModelAsset::GetBoneParent` / `GetBaseDatPath`、`ModelInstance::GetBoneWorldMatrix`。
 - `EwhM_Scenario`: 最小 JSON 入出力、`Scenario`、`ScenarioRunner`。
 - `EwhM_Export`: `ExportFbx` / `ExportMqo` / `ExportX` とテクスチャ PNG（GPU 非依存）。
-- `EwhM_Effect`: Palladium エフェクトエンジン（DX11）の取り込み、ハンドルベースの複数インスタンス公開 API（`EffectSystem`、最大 8 件）、カテゴリ別モデル追従（`SetTargetTransforms`）、ターゲットスケジュール（`SetTargetScheduleDat`、op `0x3C` 常時有効）、XAudio2 音声再生（複数同時再生）。
-- `ModelTest`: UI と `AppRenderer`（`src/app/`、`src/app/render/`、`src/app/shaders/`）。旧モデル内部アクセスとグローバル状態は除去済み。操作パネルに Effect タブ（カテゴリ / エフェクト一覧の複数選択 / Bone / Schedule / Reset / 停止 / ステータス）を追加。
+- `EwhM_Effect`: Palladium エフェクトエンジン（DX11）の取り込み、ハンドルベースの複数インスタンス公開 API（`EffectSystem`、最大 8 件）、カテゴリ別モデル追従（`SetTargetTransforms`）、ターゲットスケジュール（`SetTargetScheduleDat`、op `0x3C` 常時有効）、XAudio2 音声再生（複数同時再生）、モデルスケジュールエフェクト（`LoadScheduleEffectList` / `AppendScheduleEffectList` / `GetScheduleEffectCount` / `GetScheduleEffect` / `FindScheduleEffect` / `StartScheduleEffect` / `StopScheduleEffect`、`ScheduleEffectEntryInfo`、PC／NPC スロット、`targetScheduleOwnFile` による own-file `0x3C` 解決）。
+- `ModelTest`: UI と `AppRenderer`（`src/app/`、`src/app/render/`、`src/app/shaders/`）。旧モデル内部アクセスとグローバル状態は除去済み。操作パネルに Effect タブ（カテゴリ / エフェクト一覧の複数選択 / Bone / Schedule / Reset / 停止 / ステータス）を追加。PC／NPC タブの Schedule 再生でカタログに基づくスケジュールエフェクトをモーションと同時再生。
 - `samples/ScenarioSample` と `samples/scenario.json` で複数モデルの同時表示とシナリオ再生を検証できます（ScenarioSample は `EwhM_Effect` をリンクしません）。
 
 詳細な設計は [設計書](superpowers/specs/2026-12-18-ewhm-library-redesign-design.md) を参照してください。

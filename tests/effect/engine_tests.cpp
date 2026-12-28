@@ -3176,6 +3176,182 @@ static bool TestTargetScheduleMissingIsNoop()
     return pass;
 }
 
+// Model schedule effect: with targetScheduleOwnFile, op 0x3C resolves the
+// target schedule from the effect's own base DAT first (not g_targetScheduleFile)
+// and passes e->fileContext through without falling back to the global context.
+static bool TestModelSchedule0x3cResolvesOwnFile()
+{
+    const DWORD shwh = 0x68776873u; // 'shwh'
+    const DWORD own3 = 0x336e776fu; // 'own3'
+    ScheduleFileState saved = SaveScheduleFileState();
+
+    // Base model DAT: 'own3' first, then 'shwh'.
+    DWORD bIds[2] = { own3, shwh };
+    int bTypes[2] = { 7, 7 };
+    DWORD bSizes[2] = { 0x100, 0x100 };
+    BYTE* baseDat = MakeDatWithChunks(bIds, bTypes, bSizes, 2);
+    InitEmptyTimelineChunk(baseDat + 16, own3);
+    InitEmptyTimelineChunk(baseDat + 16 + 0x100, shwh);
+    FFXIFile baseFile; ZeroMemory(&baseFile, sizeof(baseFile));
+    baseFile.pdat = baseDat;
+    baseFile.dwSize = 16 + 0x200;
+
+    // Global target schedule DAT with a different type-7 'shwh'.
+    DWORD tIds[1] = { shwh };
+    int tTypes[1] = { 7 };
+    DWORD tSizes[1] = { 0x100 };
+    BYTE* targetDat = MakeDatWithChunks(tIds, tTypes, tSizes, 1);
+    InitEmptyTimelineChunk(targetDat + 16, shwh);
+    g_targetScheduleFile.pdat = targetDat;
+    g_targetScheduleFile.dwSize = 16 + 0x100;
+    g_targetScheduleReady = true;
+
+    BYTE timeline[32];
+    ZeroMemory(timeline, sizeof(timeline));
+    timeline[0] = 0x3C; timeline[1] = 4;
+    *(WORD*)(timeline + 4) = 0;
+    *(DWORD*)(timeline + 8) = shwh;
+    timeline[16] = 0;
+
+    bool pass = true;
+    if (BuildTargetScheduleContext() != TRUE) pass = false;
+    if (!GetTargetScheduleContext()) pass = false;
+
+    // own-file mode: base DAT 'shwh' wins; e->fileContext is used.
+    ChunkList ownChunks = { NULL, 0 };
+    FileContext ownCtx = { &ownChunks };
+    Effect e;
+    e.mainChunk = baseDat + 16;
+    e.timeline = timeline;
+    e.file = &baseFile;
+    e.fileContext = &ownCtx;
+    e.targetScheduleEnabled = true;
+    e.targetScheduleOwnFile = true;
+    if (UpdateEffectFrame(&e) != TRUE) pass = false;
+    if ((int)e.subEffects.size() != 1) pass = false;
+    if (!e.done) pass = false;
+    Effect* sub = (int)e.subEffects.size() == 1 ? e.subEffects[0] : NULL;
+    if (!sub) {
+        pass = false;
+    } else {
+        if (sub->mainChunk != baseDat + 16 + 0x100) pass = false;
+        if (sub->file != &baseFile) pass = false;
+        // e->fileContext is propagated, not GetTargetScheduleContext().
+        if (sub->fileContext != &ownCtx) pass = false;
+        if (sub->fileContext == GetTargetScheduleContext()) pass = false;
+        if (!sub->targetUsesPc) pass = false;
+    }
+
+    // Default mode (false): g_targetScheduleFile 'shwh' is selected instead.
+    Effect e2;
+    e2.mainChunk = baseDat + 16;
+    e2.timeline = timeline;
+    e2.file = &baseFile;
+    e2.fileContext = NULL;
+    e2.targetScheduleEnabled = true;
+    if (UpdateEffectFrame(&e2) != TRUE) pass = false;
+    if ((int)e2.subEffects.size() != 1) pass = false;
+    if (!e2.done) pass = false;
+    Effect* sub2 = (int)e2.subEffects.size() == 1 ? e2.subEffects[0] : NULL;
+    if (!sub2) {
+        pass = false;
+    } else {
+        if (sub2->mainChunk != targetDat + 16) pass = false;
+        if (sub2->file != &g_targetScheduleFile) pass = false;
+        if (sub2->fileContext != GetTargetScheduleContext()) pass = false;
+    }
+
+    FreeEffect(&e);
+    FreeEffect(&e2);
+    RestoreScheduleFileState(saved);
+    baseFile.pdat = NULL;
+    baseFile.dwSize = 0;
+    delete[] baseDat;
+    delete[] targetDat;
+    return pass;
+}
+
+// Model schedule effect: with targetScheduleOwnFile and no matching type-7 in
+// the base DAT, op 0x3C falls back to the shared DAT (before the global
+// target schedule DAT).
+static bool TestModelScheduleOwn0x3cFallsBackToShared()
+{
+    const DWORD shwh = 0x68776873u; // 'shwh'
+    const DWORD othr = 0x7268746fu; // 'othr'
+    ScheduleFileState saved = SaveScheduleFileState();
+
+    // Base model DAT lacks 'shwh' (only 'othr').
+    DWORD bIds[1] = { othr };
+    int bTypes[1] = { 7 };
+    DWORD bSizes[1] = { 0x100 };
+    BYTE* baseDat = MakeDatWithChunks(bIds, bTypes, bSizes, 1);
+    InitEmptyTimelineChunk(baseDat + 16, othr);
+    FFXIFile baseFile; ZeroMemory(&baseFile, sizeof(baseFile));
+    baseFile.pdat = baseDat;
+    baseFile.dwSize = 16 + 0x100;
+
+    // Global target schedule DAT also has 'shwh'; own-file mode must still
+    // prefer the shared DAT fallback over it.
+    DWORD tIds[1] = { shwh };
+    int tTypes[1] = { 7 };
+    DWORD tSizes[1] = { 0x100 };
+    BYTE* targetDat = MakeDatWithChunks(tIds, tTypes, tSizes, 1);
+    InitEmptyTimelineChunk(targetDat + 16, shwh);
+    g_targetScheduleFile.pdat = targetDat;
+    g_targetScheduleFile.dwSize = 16 + 0x100;
+    g_targetScheduleReady = true;
+
+    DWORD sIds[1] = { shwh };
+    int sTypes[1] = { 7 };
+    DWORD sSizes[1] = { 0x100 };
+    BYTE* sharedDat = MakeDatWithChunks(sIds, sTypes, sSizes, 1);
+    InitEmptyTimelineChunk(sharedDat + 16, shwh);
+    g_sharedFile.pdat = sharedDat;
+    g_sharedFile.dwSize = 16 + 0x100;
+    g_sharedReady = true;
+
+    BYTE timeline[32];
+    ZeroMemory(timeline, sizeof(timeline));
+    timeline[0] = 0x3C; timeline[1] = 4;
+    *(WORD*)(timeline + 4) = 0;
+    *(DWORD*)(timeline + 8) = shwh;
+    timeline[16] = 0;
+
+    bool pass = true;
+    if (BuildTargetScheduleContext() != TRUE) pass = false;
+
+    ChunkList ownChunks = { NULL, 0 };
+    FileContext ownCtx = { &ownChunks };
+    Effect e;
+    e.mainChunk = baseDat + 16;
+    e.timeline = timeline;
+    e.file = &baseFile;
+    e.fileContext = &ownCtx;
+    e.targetScheduleEnabled = true;
+    e.targetScheduleOwnFile = true;
+    if (UpdateEffectFrame(&e) != TRUE) pass = false;
+    if ((int)e.subEffects.size() != 1) pass = false;
+    if (!e.done) pass = false;
+    Effect* sub = (int)e.subEffects.size() == 1 ? e.subEffects[0] : NULL;
+    if (!sub) {
+        pass = false;
+    } else {
+        if (sub->mainChunk != sharedDat + 16) pass = false;
+        if (sub->file != &g_sharedFile) pass = false;
+        if (sub->fileContext != &ownCtx) pass = false;
+        if (!sub->targetUsesPc) pass = false;
+    }
+
+    FreeEffect(&e);
+    RestoreScheduleFileState(saved);
+    baseFile.pdat = NULL;
+    baseFile.dwSize = 0;
+    delete[] baseDat;
+    delete[] targetDat;
+    delete[] sharedDat;
+    return pass;
+}
+
 // After done is set (0x3B with a sub-schedule), UpdateEffectFrame keeps
 // updating existing groups and recursively updates sub-schedules.
 static bool TestDoneTimelineContinuesUpdating()
@@ -3908,6 +4084,8 @@ int main()
     RunTest("test_target_schedule_0x3c_from_target_file", TestTargetSchedule0x3CFromTargetFile);
     RunTest("test_target_schedule_0x3c_shared_fallback", TestTargetSchedule0x3CSharedFallback);
     RunTest("test_target_schedule_missing_is_noop", TestTargetScheduleMissingIsNoop);
+    RunTest("test_model_schedule_0x3c_resolves_own_file", TestModelSchedule0x3cResolvesOwnFile);
+    RunTest("test_model_schedule_own_0x3c_falls_back_to_shared", TestModelScheduleOwn0x3cFallsBackToShared);
     RunTest("test_done_timeline_continues_updating", TestDoneTimelineContinuesUpdating);
     RunTest("test_setup_main_chunk_enables_target_schedule", TestSetupMainChunkEnablesTargetSchedule);
     RunTest("test_shared_sub_schedule_file_context", TestSharedSubScheduleFileContext);

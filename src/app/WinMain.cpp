@@ -324,7 +324,9 @@ static bool PlayPcMotion( AppState& app, const std::string& name, bool schedule 
 {
 	if ( !app.pcInst || name.empty() ) return false;
 	const ewhm::MotionSet set = schedule ? app.pcScheduleSet : app.pcMotionSet;
-	if ( !app.pcInst->animation().Play( name, ewhm::PlayOptions{ set, true, 1.0f, schedule } ) )
+	// AltanaView と同様、Schedule は 1 回のみ（最終ポーズ保持）、Motion はループ。
+	const bool loop = !schedule;
+	if ( !app.pcInst->animation().Play( name, ewhm::PlayOptions{ set, loop, 1.0f, schedule } ) )
 		return false;
 	if ( app.animPaused ) app.pcInst->animation().SetSpeed( 0.0f );
 	return true;
@@ -344,10 +346,40 @@ static bool PlayPcScheduleOnce( AppState& app, const std::string& name )
 static bool PlayNpcMotion( AppState& app, const std::string& name, bool schedule = false )
 {
 	if ( !app.npcInst || name.empty() ) return false;
-	if ( !app.npcInst->animation().Play( name, ewhm::PlayOptions{ ewhm::MotionSet::Default, true, 1.0f, schedule } ) )
+	// AltanaView と同様、Schedule は 1 回のみ（最終ポーズ保持）、Motion はループ。
+	const bool loop = !schedule;
+	if ( !app.npcInst->animation().Play( name, ewhm::PlayOptions{ ewhm::MotionSet::Default, loop, 1.0f, schedule } ) )
 		return false;
 	if ( app.animPaused ) app.npcInst->animation().SetSpeed( 0.0f );
 	return true;
+}
+
+// Schedule 再生に連動して PC / NPC スロットのスケジュールエフェクトを開始・停止する。
+// カタログに無い・エフェクト無しのスケジュールは失敗するが無視する（モーションのみ継続）。
+// StartScheduleEffect はカタログ非掲載時に停止せず失敗するため、先にスロットを停止して
+// 前のスケジュールのエフェクトが残らないようにする。
+static void PlayPcScheduleEffect( AppState& app, const std::string& scheduleName )
+{
+	if ( !app.effects || !app.pcAsset ) return;
+	app.effects->StopScheduleEffect( true );
+	app.effects->StartScheduleEffect( app.pcAsset->GetBaseDatPath().c_str(), scheduleName.c_str(), true );
+}
+
+static void StopPcScheduleEffect( AppState& app )
+{
+	if ( app.effects ) app.effects->StopScheduleEffect( true );
+}
+
+static void PlayNpcScheduleEffect( AppState& app, const std::string& scheduleName )
+{
+	if ( !app.effects || !app.npcAsset ) return;
+	app.effects->StopScheduleEffect( false );
+	app.effects->StartScheduleEffect( app.npcAsset->GetBaseDatPath().c_str(), scheduleName.c_str(), false );
+}
+
+static void StopNpcScheduleEffect( AppState& app )
+{
+	if ( app.effects ) app.effects->StopScheduleEffect( false );
 }
 
 // 表示状態を dispBoth / pcActive から反映する。
@@ -513,7 +545,14 @@ static void PlayPcItem( AppState& app, bool schedule )
 	if ( !app.dialog ) return;
 	const std::string name = GetComboText( app.dialog, schedule ? IDC_COMBO_SCHED_PC : IDC_COMBO8 );
 	if ( name.empty() ) return;
-	if ( !PlayPcMotion( app, name, schedule ) ) return;
+	if ( !PlayPcMotion( app, name, schedule ) ) {
+		// スケジュール再生に失敗しても旧スケジュールのエフェクトを残さない
+		// （モーション失敗時は旧アニメーションが継続するためスロットは変更しない）
+		if ( schedule ) StopPcScheduleEffect( app );
+		return;
+	}
+	if ( schedule ) PlayPcScheduleEffect( app, name );
+	else            StopPcScheduleEffect( app );
 	CheckRadioButton( app.dialog, IDC_RADIO_SCHEDULE_PC, IDC_RADIO_MOTION_PC,
 	                  schedule ? IDC_RADIO_SCHEDULE_PC : IDC_RADIO_MOTION_PC );
 	app.animPaused = false;
@@ -526,7 +565,14 @@ static void PlayNpcItem( AppState& app, bool schedule )
 	if ( !app.dialog ) return;
 	const std::string name = GetComboText( app.dialog, schedule ? IDC_COMBO_SCHED_NPC : IDC_COMBO9 );
 	if ( name.empty() ) return;
-	if ( !PlayNpcMotion( app, name, schedule ) ) return;
+	if ( !PlayNpcMotion( app, name, schedule ) ) {
+		// スケジュール再生に失敗しても旧スケジュールのエフェクトを残さない
+		// （モーション失敗時は旧アニメーションが継続するためスロットは変更しない）
+		if ( schedule ) StopNpcScheduleEffect( app );
+		return;
+	}
+	if ( schedule ) PlayNpcScheduleEffect( app, name );
+	else            StopNpcScheduleEffect( app );
 	CheckRadioButton( app.dialog, IDC_RADIO_SCHEDULE_NPC, IDC_RADIO_MOTION_NPC,
 	                  schedule ? IDC_RADIO_SCHEDULE_NPC : IDC_RADIO_MOTION_NPC );
 	app.animPaused = false;
@@ -1159,6 +1205,10 @@ int __stdcall WinMain( HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show )
 		} else {
 			ewhm::Result lr = app.effects->LoadEffectList( app.effectListPath.c_str() );
 			if ( !lr.ok ) app.effectStatus = lr.message;
+			// モデルスケジュール用エフェクトカタログ（ファイル不在・0 件は無視してモーションのみ動作）
+			const std::string schedEffectDir = app.execDir + "\\List\\Effect\\ScheduleEffects\\";
+			app.effects->AppendScheduleEffectList( ( schedEffectDir + "pc_schedules.txt" ).c_str() );
+			app.effects->AppendScheduleEffectList( ( schedEffectDir + "npc_schedules.txt" ).c_str() );
 		}
 	}
 	if ( app.effects && app.pcAsset ) {
@@ -1443,6 +1493,7 @@ static void ReloadPcAsset( AppState& app, HWND dlg )
 	const std::string desiredMotion = GetComboText( dlg, IDC_COMBO8 );
 	const std::string desiredSched  = GetComboText( dlg, IDC_COMBO_SCHED_PC );
 	const bool wantSchedule = ( IsDlgButtonChecked( dlg, IDC_RADIO_SCHEDULE_PC ) == BST_CHECKED );
+	const bool animWasPlaying = app.pcInst->animation().IsPlaying();
 
 	ewhm::Result res;
 	std::shared_ptr<ewhm::ModelAsset> newAsset = ewhm::ModelAsset::LoadPC( app.engineConfig, app.pcLoadout, &res );
@@ -1455,6 +1506,9 @@ static void ReloadPcAsset( AppState& app, HWND dlg )
 	newAsset->EnsureScheduleSet( app.pcScheduleSet );	// 失敗は無視
 	app.scene.ReplaceAsset( *app.pcInst, newAsset );
 	app.pcAsset = newAsset;
+	// 旧アセットの baseDat で再生中のスケジュールエフェクトを停止する。
+	// Schedule 選択中なら下の再再生経路で新しい baseDat を使って開始し直す。
+	StopPcScheduleEffect( app );
 
 	if ( app.effects ) {
 		// 新アセットのベース DAT にターゲットスケジュール DAT を差し替える
@@ -1481,9 +1535,18 @@ static void ReloadPcAsset( AppState& app, HWND dlg )
 	const bool schedSelected = ( IsDlgButtonChecked( dlg, IDC_RADIO_SCHEDULE_PC ) == BST_CHECKED );
 	const std::string selSched = schedSelected ? GetComboText( dlg, IDC_COMBO_SCHED_PC ) : std::string();
 	if ( wantSchedule && schedSelected && !selSched.empty() ) {
-		if ( selSched != desiredSched || !app.pcInst->animation().IsPlaying() ) {
-			// ReplaceAsset が現在のスケジュールを維持できなかった場合は選択中のスケジュールを再生
-			PlayPcMotion( app, selSched, true );
+		if ( app.animPaused ) {
+			if ( selSched != desiredSched ||
+			     ( animWasPlaying && !app.pcInst->animation().IsPlaying() ) ) {
+				// ReplaceAsset が現在のスケジュールを維持できなかった場合は選択中のスケジュールを再生
+				PlayPcMotion( app, selSched, true );
+			}
+		} else if ( selSched != desiredSched || animWasPlaying ) {
+			// 再生中だった（または選択が変わった）場合のみ、新しい baseDat で
+			// モーションとエフェクトを先頭から再生し直す。1 回再生が終了して
+			// 停止したスケジュール（IsPlaying() == false）は音声も再開しない。
+			if ( PlayPcMotion( app, selSched, true ) )
+				PlayPcScheduleEffect( app, selSched );
 		}
 	} else {
 		const std::string sel = GetComboText( dlg, IDC_COMBO8 );
@@ -1505,6 +1568,7 @@ static void ReloadNpcAsset( AppState& app, HWND dlg )
 	const std::string desiredMotion = GetComboText( dlg, IDC_COMBO9 );
 	const std::string desiredSched  = GetComboText( dlg, IDC_COMBO_SCHED_NPC );
 	const bool wantSchedule = ( IsDlgButtonChecked( dlg, IDC_RADIO_SCHEDULE_NPC ) == BST_CHECKED );
+	const bool animWasPlaying = app.npcInst->animation().IsPlaying();
 
 	ewhm::Result res;
 	std::shared_ptr<ewhm::ModelAsset> newAsset = ewhm::ModelAsset::LoadNPC( app.engineConfig, app.npcDef, &res );
@@ -1517,6 +1581,9 @@ static void ReloadNpcAsset( AppState& app, HWND dlg )
 	newAsset->EnsureScheduleSet( ewhm::MotionSet::Default );	// 失敗は無視
 	app.scene.ReplaceAsset( *app.npcInst, newAsset );
 	app.npcAsset = newAsset;
+	// 旧アセットの baseDat で再生中のスケジュールエフェクトを停止する。
+	// Schedule 選択中なら下の再再生経路で新しい baseDat を使って開始し直す。
+	StopNpcScheduleEffect( app );
 
 	UpdateEffectBoneCombo( app, dlg );
 	UpdateNpcActionCombos( app, dlg );
@@ -1525,8 +1592,18 @@ static void ReloadNpcAsset( AppState& app, HWND dlg )
 	const bool schedSelected = ( IsDlgButtonChecked( dlg, IDC_RADIO_SCHEDULE_NPC ) == BST_CHECKED );
 	const std::string selSched = schedSelected ? GetComboText( dlg, IDC_COMBO_SCHED_NPC ) : std::string();
 	if ( wantSchedule && schedSelected && !selSched.empty() ) {
-		if ( selSched != desiredSched || !app.npcInst->animation().IsPlaying() ) {
-			PlayNpcMotion( app, selSched, true );
+		if ( app.animPaused ) {
+			if ( selSched != desiredSched ||
+			     ( animWasPlaying && !app.npcInst->animation().IsPlaying() ) ) {
+				// ReplaceAsset が現在のスケジュールを維持できなかった場合は選択中のスケジュールを再生
+				PlayNpcMotion( app, selSched, true );
+			}
+		} else if ( selSched != desiredSched || animWasPlaying ) {
+			// 再生中だった（または選択が変わった）場合のみ、新しい baseDat で
+			// モーションとエフェクトを先頭から再生し直す。1 回再生が終了して
+			// 停止したスケジュール（IsPlaying() == false）は音声も再開しない。
+			if ( PlayNpcMotion( app, selSched, true ) )
+				PlayNpcScheduleEffect( app, selSched );
 		}
 	} else {
 		const std::string sel = GetComboText( dlg, IDC_COMBO9 );
@@ -1749,6 +1826,7 @@ LRESULT CALLBACK Dlg2Proc( HWND in_hWnd, UINT in_Message, WPARAM in_wParam, LPAR
 					break;
 				case IDC_BTN_STOP_PC:
 					if (HIWORD(in_wParam) == BN_CLICKED) {
+						StopPcScheduleEffect(*app);
 						app->animPaused = true;
 						ApplyPauseSpeedToPlayers(*app);
 						UpdateAnimControlState(*app, in_hWnd);
@@ -1756,21 +1834,38 @@ LRESULT CALLBACK Dlg2Proc( HWND in_hWnd, UINT in_Message, WPARAM in_wParam, LPAR
 					break;
 				case IDC_BTN_RESET_PC:
 					if (HIWORD(in_wParam) == BN_CLICKED) {
-						if (app->pcInst) app->pcInst->animation().Seek(0.0);
+						const bool schedule = (IsDlgButtonChecked(in_hWnd, IDC_RADIO_SCHEDULE_PC) == BST_CHECKED);
+						if (!app->animPaused && schedule) {
+							// 1 回再生の終了で停止しているスケジュールもモーションから再生し直す
+							const std::string name = GetComboText(in_hWnd, IDC_COMBO_SCHED_PC);
+							if (!name.empty() && PlayPcMotion(*app, name, true))
+								PlayPcScheduleEffect(*app, name);
+							else if (app->pcInst)
+								app->pcInst->animation().Seek(0.0);
+						} else if (app->pcInst) {
+							app->pcInst->animation().Seek(0.0);
+						}
 						UpdateAnimControlState(*app, in_hWnd);
 					}
 					break;
 				case IDC_COMBO8:
 					if (HIWORD(in_wParam) == CBN_SELCHANGE) {
 						//	PCのモーション設定
-						PlayPcMotion( *app, GetComboText(in_hWnd, IDC_COMBO8), false );
+						const std::string name = GetComboText(in_hWnd, IDC_COMBO8);
+						if (PlayPcMotion( *app, name, false )) StopPcScheduleEffect(*app);
 						UpdateAnimControlState( *app, in_hWnd );
 					}
 					break;
 				case IDC_COMBO_SCHED_PC:
 					if (HIWORD(in_wParam) == CBN_SELCHANGE) {
 						//	PCのスケジュール設定
-						PlayPcMotion( *app, GetComboText(in_hWnd, IDC_COMBO_SCHED_PC), true );
+						const std::string name = GetComboText(in_hWnd, IDC_COMBO_SCHED_PC);
+						// モーションキューが無いスケジュールは PlayPcMotion が失敗し旧アニメーションが残るが、
+						// スロットは PlayPcMotion の成否に依らず選択中スケジュールへ合わせる
+						// （非対応・非掲載なら停止、一時停止中も停止したままにする）
+						PlayPcMotion( *app, name, true );
+						if (!app->animPaused) PlayPcScheduleEffect(*app, name);
+						else                 StopPcScheduleEffect(*app);
 						UpdateAnimControlState( *app, in_hWnd );
 					}
 					break;
@@ -1789,6 +1884,7 @@ LRESULT CALLBACK Dlg2Proc( HWND in_hWnd, UINT in_Message, WPARAM in_wParam, LPAR
 					break;
 				case IDC_BTN_STOP_NPC:
 					if (HIWORD(in_wParam) == BN_CLICKED) {
+						StopNpcScheduleEffect(*app);
 						app->animPaused = true;
 						ApplyPauseSpeedToPlayers(*app);
 						UpdateAnimControlState(*app, in_hWnd);
@@ -1796,21 +1892,38 @@ LRESULT CALLBACK Dlg2Proc( HWND in_hWnd, UINT in_Message, WPARAM in_wParam, LPAR
 					break;
 				case IDC_BTN_RESET_NPC:
 					if (HIWORD(in_wParam) == BN_CLICKED) {
-						if (app->npcInst) app->npcInst->animation().Seek(0.0);
+						const bool schedule = (IsDlgButtonChecked(in_hWnd, IDC_RADIO_SCHEDULE_NPC) == BST_CHECKED);
+						if (!app->animPaused && schedule) {
+							// 1 回再生の終了で停止しているスケジュールもモーションから再生し直す
+							const std::string name = GetComboText(in_hWnd, IDC_COMBO_SCHED_NPC);
+							if (!name.empty() && PlayNpcMotion(*app, name, true))
+								PlayNpcScheduleEffect(*app, name);
+							else if (app->npcInst)
+								app->npcInst->animation().Seek(0.0);
+						} else if (app->npcInst) {
+							app->npcInst->animation().Seek(0.0);
+						}
 						UpdateAnimControlState(*app, in_hWnd);
 					}
 					break;
 				case IDC_COMBO9:
 					if (HIWORD(in_wParam) == CBN_SELCHANGE) {
 						//	NPCのモーション設定
-						PlayNpcMotion( *app, GetComboText(in_hWnd, IDC_COMBO9), false );
+						const std::string name = GetComboText(in_hWnd, IDC_COMBO9);
+						if (PlayNpcMotion( *app, name, false )) StopNpcScheduleEffect(*app);
 						UpdateAnimControlState( *app, in_hWnd );
 					}
 					break;
 				case IDC_COMBO_SCHED_NPC:
 					if (HIWORD(in_wParam) == CBN_SELCHANGE) {
 						//	NPCのスケジュール設定
-						PlayNpcMotion( *app, GetComboText(in_hWnd, IDC_COMBO_SCHED_NPC), true );
+						const std::string name = GetComboText(in_hWnd, IDC_COMBO_SCHED_NPC);
+						// モーションキューが無いスケジュールは PlayNpcMotion が失敗し旧アニメーションが残るが、
+						// スロットは PlayNpcMotion の成否に依らず選択中スケジュールへ合わせる
+						// （非対応・非掲載なら停止、一時停止中も停止したままにする）
+						PlayNpcMotion( *app, name, true );
+						if (!app->animPaused) PlayNpcScheduleEffect(*app, name);
+						else                 StopNpcScheduleEffect(*app);
 						UpdateAnimControlState( *app, in_hWnd );
 					}
 					break;

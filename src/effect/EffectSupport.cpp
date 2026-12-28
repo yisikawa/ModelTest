@@ -3,6 +3,7 @@
 #include "palladium.h"
 
 #include <cmath>
+#include <cstdlib>
 
 namespace ewhm_effect_internal {
 
@@ -26,6 +27,16 @@ std::string StripCrLf(const std::string& s)
 {
     size_t pos = s.find_first_of("\r\n");
     return pos == std::string::npos ? s : s.substr(0, pos);
+}
+
+// strtol-based integer field; returns 0 when no number parses.
+int ParseIntField(const std::string& s)
+{
+    if (s.empty()) return 0;
+    char* end = NULL;
+    long v = strtol(s.c_str(), &end, 10);
+    if (end == s.c_str()) return 0;
+    return (int)v;
 }
 
 } // namespace
@@ -95,6 +106,70 @@ bool ParseEffectListText(const std::string& utf8Text,
                     categories[currentCategory].count++;
             }
         }
+    }
+    return true;
+}
+
+bool ParseScheduleEffectListText(const std::string& utf8Text,
+                                 std::vector<ScheduleEffectEntryRec>& entries)
+{
+    entries.clear();
+    if (utf8Text.empty()) return false;
+
+    size_t pos = 0;
+    if (utf8Text.size() >= 3 &&
+        (unsigned char)utf8Text[0] == 0xEF &&
+        (unsigned char)utf8Text[1] == 0xBB &&
+        (unsigned char)utf8Text[2] == 0xBF)
+        pos = 3; // UTF-8 BOM
+    if (pos >= utf8Text.size()) return false;
+
+    while (pos < utf8Text.size()) {
+        size_t nl = utf8Text.find('\n', pos);
+        size_t end = (nl == std::string::npos) ? utf8Text.size() : nl;
+        std::string line = utf8Text.substr(pos, end - pos);
+        pos = (nl == std::string::npos) ? utf8Text.size() : nl + 1;
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+
+        if (line.empty() || line[0] == '#') continue;
+
+        // 9 tab-separated columns (8-column legacy: no sourceDat column);
+        // commas are not column delimiters.
+        int tabs = 0;
+        for (size_t i = 0; i < line.size(); i++) {
+            if (line[i] == '\t') tabs++;
+        }
+        if (tabs < 7) continue;
+        const int maxCols = (tabs >= 8) ? 9 : 8;
+        std::string cols[9];
+        size_t start = 0;
+        int col = 0;
+        while (col < maxCols - 1) {
+            size_t tab = line.find('\t', start);
+            if (tab == std::string::npos) break;
+            cols[col++] = line.substr(start, tab - start);
+            start = tab + 1;
+        }
+        if (col != maxCols - 1) continue;
+        cols[col] = line.substr(start);
+
+        if (cols[1].size() != 4) continue;
+
+        ScheduleEffectEntryRec rec;
+        rec.baseDat = cols[0];
+        rec.schedule = cols[1];
+        rec.effectPlayable = (cols[2] == "1");
+        rec.durationMs = ParseIntField(cols[3]);
+        rec.frames = ParseIntField(cols[4]);
+        rec.textureCount = ParseIntField(cols[5]);
+        rec.subChunks = cols[6];
+        if (maxCols == 9) {
+            rec.sourceDat = cols[7];
+            rec.displayName = cols[8];
+        } else {
+            rec.displayName = cols[7];
+        }
+        entries.push_back(rec);
     }
     return true;
 }

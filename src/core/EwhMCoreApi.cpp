@@ -750,8 +750,11 @@ void AnimationPlayer::Advance( double dt )
 	if ( !m_impl || !m_impl->owner || !m_impl->playing ) return;
 	ModelInstance::Impl* o = m_impl->owner;
 	if ( m_impl->schedule ) {
-		double sched = m_impl->scheduleTimeInternal + dt * kInternalUnitsPerSecond * (double)m_impl->speed;
-		sched = NormalizeTime( sched, m_impl->durationInternal, m_impl->loop );
+		const double next = m_impl->scheduleTimeInternal + dt * kInternalUnitsPerSecond * (double)m_impl->speed;
+		// Non-loop playback stops at the end (final pose is kept).
+		const bool reachedEnd = !m_impl->loop && m_impl->durationInternal > 0.0 &&
+		                        next >= m_impl->durationInternal;
+		double sched = NormalizeTime( next, m_impl->durationInternal, m_impl->loop );
 		m_impl->scheduleTimeInternal = sched;
 		const int cue = FindCueAt( m_impl->cues, sched );
 		if ( cue < 0 ) return;
@@ -768,15 +771,20 @@ void AnimationPlayer::Advance( double dt )
 			o->state.m_timeInternal = newTime;
 			o->UpdatePose();
 		}
+		if ( reachedEnd ) m_impl->playing = false;
 		return;
 	}
-	double internal = (double)o->state.m_timeInternal + dt * kInternalUnitsPerSecond * (double)m_impl->speed;
-	internal = NormalizeTime( internal, m_impl->durationInternal, m_impl->loop );
+	const double next = (double)o->state.m_timeInternal + dt * kInternalUnitsPerSecond * (double)m_impl->speed;
+	// Non-loop playback stops at the end (final pose is kept).
+	const bool reachedEnd = !m_impl->loop && m_impl->durationInternal > 0.0 &&
+	                        next >= m_impl->durationInternal;
+	double internal = NormalizeTime( next, m_impl->durationInternal, m_impl->loop );
 	const float newTime = (float)internal;
 	if ( newTime != o->state.m_timeInternal ) {
 		o->state.m_timeInternal = newTime;
 		o->UpdatePose();
 	}
+	if ( reachedEnd ) m_impl->playing = false;
 }
 
 void AnimationPlayer::SetSpeed( float speed )
