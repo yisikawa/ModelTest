@@ -4,9 +4,13 @@
 // INCLUDE
 //======================================================================
 #include <windows.h>
+#include <functional>
 #include <memory>
 
 #include "ewhm/ewhm.h"
+
+struct ID3D11Device;
+struct ID3D11DeviceContext;
 
 
 namespace app {
@@ -60,6 +64,13 @@ public:
 	bool SaveOrthographicViews( ewhm::Scene& scene, const char* outDir );
 	int Width() const;
 	int Height() const;
+
+	// エフェクトパス統合用フック（Device/Context/ビュー射影行列の取得とコールバック設定）
+	ID3D11Device* Device() const;
+	ID3D11DeviceContext* Context() const;
+	void GetViewProj( D3DXMATRIX* outView, D3DXMATRIX* outProj ) const;
+	using EffectPassCallback = std::function<void( ID3D11DeviceContext* context, const D3DXMATRIX& view, const D3DXMATRIX& proj )>;
+	void SetEffectPass( EffectPassCallback callback );
 
 	Camera        camera;
 	Light         light;

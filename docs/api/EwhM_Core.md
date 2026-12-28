@@ -5,7 +5,7 @@
 - **DLL / import lib**: `EwhM_Core.dll` / `bin\<Platform>\<Configuration>\EwhM_Core.lib`
 - **公開ヘッダ**: `include/ewhm/ewhm.h`、`include/ewhm/Export.h`、`include/ewhm/DxMath.h`
 - **依存**: Windows SDK、DirectXMath のみ(GPU・UI・FBX 非依存)
-- **エクスポートマクロ**: `EWHM_CORE_API`(公開シンボル)、`EWHM_CORE_INTERNAL_API`(内部用・ホストからは使用しない)
+- **エクスポートマクロ**: `EWHM_CORE_API`(公開シンボル)、`EWHM_CORE_INTERNAL_API`(内部用・ホストからは使用しない)。なお `Export.h` には他モジュール用の `EWHM_EXPORT_API` / `EWHM_SCENARIO_API` / `EWHM_EFFECT_API`（`EwhM_Effect.dll` の公開シンボル）も定義されている。
 
 使用手順の全体像は [docs/ewhm-library-usage.md](../ewhm-library-usage.md) を参照してください。
 

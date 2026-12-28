@@ -7,6 +7,7 @@
 #include <math.h>
 #include "resource.h"
 #include "ewhm/ewhm.h"
+#include "ewhm/Effect.h"
 #include "render/AppRenderer.h"
 #include <commdlg.h>
 #include <string>
@@ -43,6 +44,10 @@ struct AppState {
     app::AppRenderer renderer;
     bool rendererReady = false;
     bool animPaused = false;
+    std::unique_ptr<ewhm::EffectSystem> effects;
+    std::string effectListPath = "effect_renew.txt";
+    std::string effectStatus;
+    bool effectUpdating = false;    // Effect タブのプログラム更新中の再入防止
 
     bool dispToon = true;
     bool dispToon2 = true;
@@ -90,7 +95,7 @@ static const	LPCTSTR		ListRace[] = {
 //		各種関数
 //
 //======================================================================
-static void LoadInitFile( std::string& meshPath, std::string& texPath )
+static void LoadInitFile( std::string& meshPath, std::string& texPath, std::string& effectPath )
 {
 	std::ifstream ifs( ".ini" );
 	if ( !ifs.is_open() ) return;
@@ -106,6 +111,7 @@ static void LoadInitFile( std::string& meshPath, std::string& texPath )
 		val.erase( 0, val.find_first_not_of( " \t\r\n" ) );
 		if ( key == "MESH_PATH" ) meshPath = val;
 		else if ( key == "TEX_PATH" ) texPath = val;
+		else if ( key == "EFFECT_PATH" ) effectPath = val;
 	}
 }
 
@@ -517,7 +523,7 @@ static void PlayNpcItem( AppState& app, bool schedule )
 }
 
 // タブページ
-enum TabPage { TAB_PC = 0, TAB_NPC = 1, TAB_DISPLAY = 2 };
+enum TabPage { TAB_PC = 0, TAB_NPC = 1, TAB_DISPLAY = 2, TAB_EFFECT = 3 };
 
 static const int kTabPcControls[] = {
 	IDC_GRP_PC_EQUIP,
@@ -549,17 +555,25 @@ static const int kTabDisplayControls[] = {
 	IDC_STATIC_ANIM_TARGET, IDC_BTN_PAUSE_ALL, IDC_SLIDER_ANIM, IDC_STATIC_ANIM_TIME,
 };
 
+static const int kTabEffectControls[] = {
+	IDC_STATIC_EFFECT_CATEGORY, IDC_COMBO_EFFECT_CATEGORY,
+	IDC_STATIC_EFFECT_LIST, IDC_LIST_EFFECT,
+	IDC_STATIC_EFFECT_SCHEDULE, IDC_COMBO_EFFECT_SCHEDULE,
+	IDC_BTN_EFFECT_RESET, IDC_BTN_EFFECT_STOP, IDC_STATIC_EFFECT_STATUS,
+};
+
 // 対象ページのコントロールのみ表示し、タブに応じて pcActive を更新する
 static void ShowTabPage( AppState& app, HWND dlg, int page )
 {
-	if ( page < TAB_PC || page > TAB_DISPLAY ) return;
-	const int* pages[]   = { kTabPcControls, kTabNpcControls, kTabDisplayControls };
+	if ( page < TAB_PC || page > TAB_EFFECT ) return;
+	const int* pages[]   = { kTabPcControls, kTabNpcControls, kTabDisplayControls, kTabEffectControls };
 	const size_t counts[] = {
 		sizeof(kTabPcControls) / sizeof(kTabPcControls[0]),
 		sizeof(kTabNpcControls) / sizeof(kTabNpcControls[0]),
 		sizeof(kTabDisplayControls) / sizeof(kTabDisplayControls[0]),
+		sizeof(kTabEffectControls) / sizeof(kTabEffectControls[0]),
 	};
-	for ( int p = TAB_PC; p <= TAB_DISPLAY; ++p ) {
+	for ( int p = TAB_PC; p <= TAB_EFFECT; ++p ) {
 		for ( size_t i = 0; i < counts[p]; ++i ) {
 			HWND ctl = GetDlgItem( dlg, pages[p][i] );
 			if ( ctl ) ShowWindow( ctl, p == page ? SW_SHOW : SW_HIDE );
@@ -580,13 +594,183 @@ static void InitMainTabs( HWND dlg )
 {
 	HWND tab = GetDlgItem( dlg, IDC_TAB_MAIN );
 	if ( !tab ) return;
-	static const char* const kTitles[] = { "PC", "NPC", "表示" };
-	for ( int i = 0; i < 3; ++i ) {
+	static const char* const kTitles[] = { "PC", "NPC", "表示", "Effect" };
+	for ( int i = 0; i < 4; ++i ) {
 		TCITEM tie = {};
 		tie.mask = TCIF_TEXT;
 		tie.pszText = const_cast<char*>( kTitles[i] );
 		TabCtrl_InsertItem( tab, i, &tie );
 	}
+}
+
+//----------------------------------------------------------------------
+// Effect タブ
+//----------------------------------------------------------------------
+
+// リスト表示文字列: Palladium パネル同様 "DAT パス(.DAT を除く) 名前"
+static std::string BuildEffectListText( const ewhm::EffectEntryInfo& entry )
+{
+	std::string display = entry.path;
+	const size_t len = display.size();
+	if ( len > 4 && _stricmp( display.c_str() + len - 4, ".dat" ) == 0 ) {
+		display.erase( len - 4 );
+	}
+	display += ' ';
+	display += entry.name;
+	return display;
+}
+
+// カテゴリ選択とリスト行から一覧全体のエントリインデックスを求める。
+// カテゴリが 1 つも無い一覧ではカテゴリ外エントリ全件をリストに並べるため、
+// カテゴリ選択 -1 のときは行番号がそのままエントリインデックスになる。
+static bool EffectListEntryIndex( const ewhm::EffectSystem& effects, int cat, int row, int& outIndex )
+{
+	if ( row < 0 ) return false;
+	const int catCount = effects.GetCategoryCount();
+	if ( cat >= 0 && cat < catCount ) {
+		const ewhm::EffectCategoryInfo info = effects.GetCategory( cat );
+		if ( row >= info.count ) return false;
+		const int index = info.first + row;
+		if ( index < 0 || index >= effects.GetEffectCount() ) return false;
+		outIndex = index;
+		return true;
+	}
+	if ( cat < 0 && catCount == 0 ) {
+		if ( row >= effects.GetEffectCount() ) return false;
+		outIndex = row;
+		return true;
+	}
+	return false;
+}
+
+// 指定カテゴリのエントリでエフェクトリストを再構築し、選択を解除する
+static void PopulateEffectList( AppState& app, HWND dlg, int cat )
+{
+	HWND list = GetDlgItem( dlg, IDC_LIST_EFFECT );
+	if ( !list ) return;
+	const bool prevUpdating = app.effectUpdating;
+	app.effectUpdating = true;
+	SendMessageA( list, LB_RESETCONTENT, 0, 0 );
+	if ( app.effects ) {
+		const int catCount = app.effects->GetCategoryCount();
+		int first = 0;
+		int count = 0;
+		if ( cat >= 0 && cat < catCount ) {
+			const ewhm::EffectCategoryInfo info = app.effects->GetCategory( cat );
+			first = info.first;
+			count = info.count;
+		} else if ( cat < 0 && catCount == 0 ) {
+			first = 0;
+			count = app.effects->GetEffectCount();
+		}
+		for ( int i = 0; i < count; ++i ) {
+			const int index = first + i;
+			if ( index < 0 || index >= app.effects->GetEffectCount() ) break;
+			const std::string text = BuildEffectListText( app.effects->GetEffect( index ) );
+			SendMessageA( list, LB_ADDSTRING, 0, (LPARAM)text.c_str() );
+		}
+	}
+	SendMessageA( list, LB_SETCURSEL, (WPARAM)-1, 0 );
+	app.effectUpdating = prevUpdating;
+}
+
+static void ClearEffectScheduleCombo( AppState& app, HWND dlg )
+{
+	HWND combo = GetDlgItem( dlg, IDC_COMBO_EFFECT_SCHEDULE );
+	if ( !combo ) return;
+	const bool prevUpdating = app.effectUpdating;
+	app.effectUpdating = true;
+	SendMessageA( combo, CB_RESETCONTENT, 0, 0 );
+	SendMessageA( combo, CB_SETCURSEL, (WPARAM)-1, 0 );
+	app.effectUpdating = prevUpdating;
+}
+
+// ロード中エフェクトのスケジュール一覧をコンボへ入れ、選択中スケジュールを選ぶ
+static void UpdateEffectScheduleCombo( AppState& app, HWND dlg )
+{
+	HWND combo = GetDlgItem( dlg, IDC_COMBO_EFFECT_SCHEDULE );
+	if ( !combo ) return;
+	const bool prevUpdating = app.effectUpdating;
+	app.effectUpdating = true;
+	SendMessageA( combo, CB_RESETCONTENT, 0, 0 );
+	int sel = -1;
+	if ( app.effects ) {
+		const std::vector<std::string> schedules = app.effects->GetSchedules();
+		const std::string selected = app.effects->GetSelectedSchedule();
+		for ( size_t i = 0; i < schedules.size(); ++i ) {
+			SendMessageA( combo, CB_ADDSTRING, 0, (LPARAM)schedules[i].c_str() );
+			if ( schedules[i] == selected ) sel = (int)i;
+		}
+	}
+	SendMessageA( combo, CB_SETCURSEL, (WPARAM)sel, 0 );
+	app.effectUpdating = prevUpdating;
+}
+
+static void SetEffectStatus( AppState& app, HWND dlg, const std::string& text )
+{
+	app.effectStatus = text;
+	if ( dlg ) SetDlgItemTextA( dlg, IDC_STATIC_EFFECT_STATUS, text.c_str() );
+}
+
+// Effect タブの操作系コントロール（カテゴリ・リスト・スケジュール・Reset・停止）の有効/無効を切り替える
+static void SetEffectControlsEnabled( HWND dlg, bool enable )
+{
+	const int ids[] = {
+		IDC_COMBO_EFFECT_CATEGORY,
+		IDC_LIST_EFFECT,
+		IDC_COMBO_EFFECT_SCHEDULE,
+		IDC_BTN_EFFECT_RESET,
+		IDC_BTN_EFFECT_STOP,
+	};
+	for ( size_t i = 0; i < sizeof( ids ) / sizeof( ids[0] ); ++i ) {
+		HWND ctl = GetDlgItem( dlg, ids[i] );
+		if ( ctl ) EnableWindow( ctl, enable ? TRUE : FALSE );
+	}
+}
+
+// Effect タブの初期内容（カテゴリ・先頭カテゴリのリスト・ステータス）を構築する
+static void InitEffectTab( AppState& app, HWND dlg )
+{
+	HWND catCombo = GetDlgItem( dlg, IDC_COMBO_EFFECT_CATEGORY );
+	HWND list = GetDlgItem( dlg, IDC_LIST_EFFECT );
+	const bool prevUpdating = app.effectUpdating;
+	app.effectUpdating = true;
+	if ( catCombo ) SendMessageA( catCombo, CB_RESETCONTENT, 0, 0 );
+	if ( list ) SendMessageA( list, LB_RESETCONTENT, 0, 0 );
+	if ( catCombo ) SendMessageA( catCombo, CB_SETCURSEL, (WPARAM)-1, 0 );
+	if ( list ) SendMessageA( list, LB_SETCURSEL, (WPARAM)-1, 0 );
+	app.effectUpdating = prevUpdating;
+	ClearEffectScheduleCombo( app, dlg );
+
+	if ( !app.effects || app.effects->GetEffectCount() == 0 ) {
+		SetEffectControlsEnabled( dlg, false );
+		std::string msg;
+		if ( app.effects && !app.effectStatus.empty() ) {
+			// 一覧の読み込みに失敗した（EffectSystem は初期化済みだが一覧が空）
+			msg = std::string( "一覧を読み込めません\n" ) + app.effectStatus;
+		} else if ( app.effectStatus.empty() ) {
+			msg = "エフェクトを利用できません";
+		} else {
+			msg = app.effectStatus;
+		}
+		SetEffectStatus( app, dlg, msg );
+		return;
+	}
+
+	SetEffectControlsEnabled( dlg, true );
+	const int catCount = app.effects->GetCategoryCount();
+	if ( catCombo ) {
+		app.effectUpdating = true;
+		for ( int i = 0; i < catCount; ++i ) {
+			const std::string name = app.effects->GetCategory( i ).name;
+			SendMessageA( catCombo, CB_ADDSTRING, 0, (LPARAM)name.c_str() );
+		}
+		if ( catCount > 0 ) SendMessageA( catCombo, CB_SETCURSEL, 0, 0 );
+		app.effectUpdating = prevUpdating;
+	}
+	PopulateEffectList( app, dlg, catCount > 0 ? 0 : -1 );
+	const std::string status = app.effectStatus.empty() ? std::string( "未選択" ) : app.effectStatus;
+	SetEffectStatus( app, dlg, status );
 }
 
 // 出力パス末尾に拡張子が無ければ補う（Export API 側の補正と同じ規則・大文字小文字を区別しない）
@@ -619,6 +803,10 @@ static void ShutdownApp( AppState& app )
 	app.npcInst = nullptr;
 	app.pcAsset.reset();
 	app.npcAsset.reset();
+	if ( app.effects ) {
+		app.effects->Shutdown();
+		app.effects.reset();
+	}
 	app.renderer.Shutdown();
 	app.rendererReady = false;
 }
@@ -636,8 +824,9 @@ int __stdcall WinMain( HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show )
 	char dirBuf[512] = {};
 	GetCurrentDirectory( sizeof(dirBuf), dirBuf );
 	app.execDir = dirBuf;
-	std::string meshPath, texPath;
-	LoadInitFile( meshPath, texPath );
+	std::string meshPath, texPath, effectPath = "effect_renew.txt";
+	LoadInitFile( meshPath, texPath, effectPath );
+	app.effectListPath = effectPath;
 
 	std::string ffxiDir;
 	{
@@ -774,6 +963,37 @@ int __stdcall WinMain( HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show )
 	UpdateAnimControlState( app, hDlg2 );
 
 	//============================================================
+	// エフェクト初期化（公開 API: EffectSystem）
+	//============================================================
+	if ( !app.engineConfig.onLog ) {
+		app.engineConfig.onLog = []( ewhm::LogLevel level, const char* msg ) {
+			const char* levelTag = "Info";
+			switch ( level ) {
+			case ewhm::LogLevel::Warning: levelTag = "Warning"; break;
+			case ewhm::LogLevel::Error:   levelTag = "Error";   break;
+			default: break;
+			}
+			std::string line = std::string( "[Effect][" ) + levelTag + "] " + ( msg ? msg : "" ) + "\n";
+			OutputDebugStringA( line.c_str() );
+		};
+	}
+	app.effects = std::make_unique<ewhm::EffectSystem>();
+	{
+		ewhm::Result er = app.effects->Initialize( app.engineConfig, app.renderer.Device(), app.renderer.Context() );
+		if ( !er.ok ) {
+			app.effectStatus = er.message;
+			app.effects.reset();
+		} else {
+			ewhm::Result lr = app.effects->LoadEffectList( app.effectListPath.c_str() );
+			if ( !lr.ok ) app.effectStatus = lr.message;
+		}
+	}
+	app.renderer.SetEffectPass( [&app]( ID3D11DeviceContext*, const D3DXMATRIX&, const D3DXMATRIX& ) {
+		if ( app.effects ) app.effects->Render();
+	} );
+	InitEffectTab( app, hDlg2 );
+
+	//============================================================
 	// メッセージループ
 	//============================================================
 	DWORD cnt = 0, BeforeTime = timeGetTime();
@@ -807,6 +1027,13 @@ int __stdcall WinMain( HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show )
 			double dt = (double)(NowTime - LastFrameTime) / 1000.0;
 			LastFrameTime = NowTime;
 			app.scene.Update( dt );
+
+			D3DXMATRIX effectView, effectProj;
+			app.renderer.GetViewProj( &effectView, &effectProj );
+			if ( app.effects ) {
+				app.effects->SetViewProj( effectView, effectProj );
+				app.effects->Update( (float)dt );
+			}
 
 			if ( (NowTime - BeforeTime-25*cnt) >= 25 ) {
 				cnt++;
@@ -1429,6 +1656,69 @@ LRESULT CALLBACK Dlg2Proc( HWND in_hWnd, UINT in_Message, WPARAM in_wParam, LPAR
 					app->animPaused = !app->animPaused;
 					ApplyPauseSpeedToPlayers( *app );
 					UpdateAnimControlState( *app, in_hWnd );
+					break;
+				case IDC_COMBO_EFFECT_CATEGORY:
+					if (HIWORD(in_wParam) == CBN_SELCHANGE && !app->effectUpdating) {
+						// カテゴリ変更: リストを差し替えるだけ（再生中エフェクトは変更しない）
+						const int cat = (int)SendMessageA(GetDlgItem(in_hWnd, IDC_COMBO_EFFECT_CATEGORY), CB_GETCURSEL, 0, 0);
+						PopulateEffectList(*app, in_hWnd, cat);
+					}
+					break;
+				case IDC_LIST_EFFECT:
+					if (HIWORD(in_wParam) == LBN_SELCHANGE && !app->effectUpdating && app->effects) {
+						const int cat = (int)SendMessageA(GetDlgItem(in_hWnd, IDC_COMBO_EFFECT_CATEGORY), CB_GETCURSEL, 0, 0);
+						const int sel = (int)SendMessageA(GetDlgItem(in_hWnd, IDC_LIST_EFFECT), LB_GETCURSEL, 0, 0);
+						int index = -1;
+						if (!EffectListEntryIndex(*app->effects, cat, sel, index)) break;
+						const ewhm::Result r = app->effects->LoadEffect(index);
+						if (r.ok) {
+							UpdateEffectScheduleCombo(*app, in_hWnd);
+							SetEffectStatus(*app, in_hWnd, app->effects->GetLoadedEffectName());
+						} else {
+							ClearEffectScheduleCombo(*app, in_hWnd);
+							SetEffectStatus(*app, in_hWnd, r.message);
+						}
+					}
+					break;
+				case IDC_COMBO_EFFECT_SCHEDULE:
+					if (HIWORD(in_wParam) == CBN_SELCHANGE && !app->effectUpdating && app->effects) {
+						HWND combo = GetDlgItem(in_hWnd, IDC_COMBO_EFFECT_SCHEDULE);
+						const int sel = (int)SendMessageA(combo, CB_GETCURSEL, 0, 0);
+						if (sel < 0) break;
+						char schedText[64] = {};
+						SendMessageA(combo, CB_GETLBTEXT, (WPARAM)sel, (LPARAM)schedText);
+						const ewhm::Result r = app->effects->SetSchedule(schedText);
+						if (r.ok) {
+							UpdateEffectScheduleCombo(*app, in_hWnd);
+							SetEffectStatus(*app, in_hWnd, app->effects->GetLoadedEffectName());
+						} else {
+							// 失敗時は未ロード状態になるためスケジュールを再同期（空）する
+							ClearEffectScheduleCombo(*app, in_hWnd);
+							SetEffectStatus(*app, in_hWnd, r.message);
+						}
+					}
+					break;
+				case IDC_BTN_EFFECT_RESET:
+					// 一覧が利用できない場合は無効化されている想定。エラー表示を上書きしないよう何もしない
+					if (HIWORD(in_wParam) == BN_CLICKED && !app->effectUpdating && app->effects && app->effects->GetEffectCount() > 0) {
+						const ewhm::Result r = app->effects->Restart();
+						if (r.ok) {
+							UpdateEffectScheduleCombo(*app, in_hWnd);
+							SetEffectStatus(*app, in_hWnd, app->effects->GetLoadedEffectName());
+						} else {
+							SetEffectStatus(*app, in_hWnd, r.message);
+						}
+					}
+					break;
+				case IDC_BTN_EFFECT_STOP:
+					if (HIWORD(in_wParam) == BN_CLICKED && !app->effectUpdating && app->effects && app->effects->GetEffectCount() > 0) {
+						if (app->effects) app->effects->UnloadEffect();
+						ClearEffectScheduleCombo(*app, in_hWnd);
+						app->effectUpdating = true;
+						SendMessageA(GetDlgItem(in_hWnd, IDC_LIST_EFFECT), LB_SETCURSEL, (WPARAM)-1, 0);
+						app->effectUpdating = false;
+						SetEffectStatus(*app, in_hWnd, "未選択");
+					}
 					break;
 				case IDOK:
 					ShowWindow(in_hWnd,SW_HIDE);

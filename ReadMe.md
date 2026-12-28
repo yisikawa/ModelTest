@@ -27,7 +27,7 @@
 
 ### 操作パネル
 
-コントロールパネルは AltanaView 風の `PC` / `NPC` / `表示` の 3 タブ構成です。
+コントロールパネルは AltanaView 風の `PC` / `NPC` / `表示` / `Effect` の 4 タブ構成です。
 
 ![操作パネル](docs/images/ui_panel.png)
 
@@ -39,15 +39,21 @@
 | NPC タブ | NPC モデルの選択コンボと、Schedule / Motion の各行 + Stop / Reset |
 | 表示タブ: 表示設定 | 同時表示（PC と NPC を Z 方向に並べて同時表示し、PC を画面左・NPC を画面右に配置。X 位置は揃える）、toon2（輪郭線）/ toon（トゥーンシェーディング）/ 両面（裏面も表示。初期状態でチェック済み）のチェックボックス |
 | 表示タブ: 再生 | 一時停止 / 再開ボタン、シークスライダー、現在フレーム / 総フレーム数、対象表示（PC / NPC / PC + NPC）。同時表示時はスライダー・一時停止が両方に反映される |
+| Effect タブ | カテゴリ / エフェクト一覧 / Schedule / Reset / 停止 / ステータス。カテゴリを選ぶとそのカテゴリのエフェクト一覧に切り替わり、行を選ぶと即座に再生、Schedule コンボでスケジュール切替、Reset で先頭から再生し直し、停止でアンロード |
 
 - Schedule / Motion 行のラジオで再生する行を切り替えられ、Play ボタンはその行のコンボで選択中の項目を再生します。件数が 0 の Schedule 行は無効化されます。
 - スケジュール `[07]` は AltanaView のモデル側スケジュールと同じ命令列フォーマットで、モーション名・入れ子スケジュールを順に再生します（エフェクト・サウンド参照は読み飛ばし）。
+- Effect タブの一覧は `effect_renew.txt` の「DAT パス（`.DAT` を除く）+ 空白 + 名前」（例: `ROM\10\9 ケアル`）で表示されます。
+- エフェクトはキャラクターと同じカメラ・同じ深度バッファで単一画面に重ねて描画されます。1 回再生の末尾で自動ループせず表示が残るため、もう一度見る場合は Reset を押します（同じ行を選び直しても再生は始まりません）。
+- エフェクトはワールド原点 `(0, 0, 0)` に配置されます（v1 はモデルへの追従・複数エフェクト同時再生には未対応）。
+- エフェクト音声は XAudio2 で再生されます。v1 は音声 ON 固定（ミュート UI なし）で、XAudio2 の初期化に失敗した場合は警告ログのみで無音のまま動作を継続します。エフェクト切替・停止・Reset で旧音声も停止します。
 
 ## 主な機能
 
 - **モデル閲覧**: キャラクター (PC/NPC) の種族、顔、装備などを自由に組み合わせて表示。PC と NPC を同時に並べて表示する「同時」モードにも対応。
 - **DX11 レンダリング**: Phong 反射モデル＋5×5 PCF シャドウマップ＋法線スムージング＋4x MSAA による高品質描画。トゥーンシェーディング、輪郭線、両面表示の切り替えに対応。
 - **アニメーション再生**: モーション（待機、攻撃、WS 等）とスケジュール（`[07]` の命令列による入れ子スケジュール・モーション再生）に対応。PC/NPC それぞれの独立再生、Play / Stop / Reset、再生・一時停止、シークスライダーによる任意フレームへのジャンプをサポート。`ModelAsset::GetBoneParent` でボーン親番号を取得できます。
+- **エフェクト表示・音声再生**: Effect タブから FFXI のエフェクト（`effect_renew.txt` のカテゴリ・一覧・スケジュール）を選択し、モデルと同じカメラ・深度で重ねて再生できます（`EwhM_Effect`、Palladium エフェクトエンジン由来）。エフェクト音声は XAudio2 で再生します。
 - **エクスポート**:
   - FBX SDK を使用した FBX 形式への出力（アニメーション付き / なし切り替え、ASCII / バイナリ選択可）。
   - Metasequoia (MQO) 形式への書き出し。
@@ -55,8 +61,8 @@
   - テクスチャ PNG は CPU 側のテクスチャデータから出力します（描画環境不要）。
   - **4面図保存**: バインドポーズ・正射影投影で正面・背面・左側面・右側面を 1024×1024 PNG として保存。
 - **シナリオ再生**: JSON で記述したシナリオに沿って複数モデルを動作させられます（`EwhM_Scenario`、検証用ホスト `samples/ScenarioSample`）。詳細は [docs/ewhm-library-usage.md](docs/ewhm-library-usage.md) を参照してください。
-- **ライブラリ構成**: モデルデータ・シナリオ・エクスポートを DLL（`EwhM_Core` / `EwhM_Scenario` / `EwhM_Export`）に分離し、公開 API を `include/ewhm/` に提供しています。
-- **API リファレンス**: モジュールごとの API 仕様は [docs/api/README.md](docs/api/README.md)（[EwhM_Core](docs/api/EwhM_Core.md) / [EwhM_Scenario](docs/api/EwhM_Scenario.md) / [EwhM_Export](docs/api/EwhM_Export.md)）を参照してください。
+- **ライブラリ構成**: モデルデータ・シナリオ・エクスポート・エフェクトを DLL（`EwhM_Core` / `EwhM_Scenario` / `EwhM_Export` / `EwhM_Effect`）に分離し、公開 API を `include/ewhm/` に提供しています。
+- **API リファレンス**: モジュールごとの API 仕様は [docs/api/README.md](docs/api/README.md)（[EwhM_Core](docs/api/EwhM_Core.md) / [EwhM_Scenario](docs/api/EwhM_Scenario.md) / [EwhM_Export](docs/api/EwhM_Export.md) / [EwhM_Effect](docs/api/EwhM_Effect.md)）を参照してください。
 - **頂点最適化**: エクスポート時の頂点ウェルディング・最適化。
 
 ## セーブメニュー
@@ -102,7 +108,7 @@
 ### 開発環境
 
 - **Visual Studio 2022**: プロジェクトは `ModelTest.sln` および `.vcxproj` 形式で管理されています（MSVC v143、C++17）。
-- **ソリューション構成**: `EwhM_Core` / `EwhM_Scenario` / `EwhM_Export`（DLL）、`ModelTest`（アプリ）、`ScenarioSample`（検証用ホスト）。
+- **ソリューション構成**: `EwhM_Core` / `EwhM_Scenario` / `EwhM_Export` / `EwhM_Effect`（DLL）、`ModelTest`（アプリ）、`ScenarioSample`（検証用ホスト）。
 - **DirectX 11 SDK**: Windows SDK に含まれます（DirectX SDK (June 2010) には依存しません）。
 - **DirectXTex**: テクスチャ処理・PNG 保存に使用（NuGet パッケージ）。
 - **FBX SDK**: FBX 形式の入出力機能に必要です（FBX SDK 2020.2.1 を使用）。
@@ -120,17 +126,19 @@
 - シェーダー（`src/app/shaders/*.hlsl`）と `toon_ramp.bmp` は、カレントディレクトリ、カレントディレクトリ配下の `src/app/shaders/`、実行ファイルディレクトリ、実行ファイルから 1〜4 階層上の `src/app/shaders/` の順で解決されます。
 - `libfbxsdk.dll` は従来どおり実行ファイルから読み込める場所（実行ファイルと同じフォルダや PATH）に配置してください（`EwhM_Export.dll` が使用します）。
 - 検証用の最小ホスト `ScenarioSample` もリポジトリルートから起動できます（例: `.\samples\bin\x64\Release\ScenarioSample.exe`）。`samples/scenario.json` を再生し、`R` / `F5` でリロード、`Space` で一時停止、`←` / `→` でシークできます。
-- ライブラリ（`EwhM_Core` / `EwhM_Scenario` / `EwhM_Export`）は DLL としてビルドされます。DLL と import lib は `bin\<Platform>\<Configuration>\` に出力され、`ModelTest` / `ScenarioSample` のビルド時に exe と同じフォルダへコピーされます。
+- ライブラリ（`EwhM_Core` / `EwhM_Scenario` / `EwhM_Export` / `EwhM_Effect`）は DLL としてビルドされます。DLL と import lib は `bin\<Platform>\<Configuration>\` に出力され、`ModelTest` / `ScenarioSample` のビルド時に `EwhM_*.dll`（`EwhM_Effect.dll` を含む）が exe と同じフォルダへコピーされます。
+- エフェクト一覧 `effect_renew.txt` はリポジトリルートに同梱されています（カレントディレクトリ基準で読み込み）。エフェクト DAT は FFXI のインストール先（`EngineConfig::ffxiDir`）から解決されます。
 - 別の C++ ホストから使う場合は `include/ewhm/` と `bin\<Platform>\<Configuration>\` の import lib（`.lib`）を参照し、DLL（`.dll`）を exe と同じフォルダに置きます。ホストは同一の MSVC v143・C++17・`/MD`（Debug は `/MDd`）・同じ構成（Debug/Release、Win32/x64）でビルドしてください。`src/core/` の内部ヘッダ（`Model.h` / `InternalAccess.h`）は include しないでください。
 
 ## 設定ファイル (.ini)
 
-リポジトリルート（カレントディレクトリ）に `.ini` という名前のファイルを配置することで、DAT パスの置換先を設定できます。
+リポジトリルート（カレントディレクトリ）に `.ini` という名前のファイルを配置することで、DAT パスの置換先やエフェクト一覧のパスを設定できます。
 
 ### 設定項目
 
 - **MESH_PATH**: メッシュ DAT パスの `ROM` 以前を差し替える置換先ディレクトリ。空の場合は置換しません。
 - **TEX_PATH**: テクスチャ DAT パスの `ROM` 以前を差し替える置換先ディレクトリ。空の場合は置換しません。
+- **EFFECT_PATH**（任意）: エフェクト一覧ファイルのパス（カレントディレクトリ基準）。未指定時は `effect_renew.txt` です。エフェクト DAT 自体は `MESH_PATH` / `TEX_PATH` ではなく FFXI のインストール先から解決されます。
 
 ### 設定例
 
@@ -138,16 +146,19 @@
 [Other Path]
 MESH_PATH = Z:\DataFBX\FFXI\
 TEX_PATH = Z:\DataFBX\FFXI\
+EFFECT_PATH = effect_renew.txt
 ```
 
 ## プロジェクト構造
 
 ```
-include/ewhm/            公開ヘッダ（ewhm.h、Scenario.h、DxMath.h、Export.h）
-bin/                     DLL と import lib の出力先（bin\<Platform>\<Configuration>\）
+include/ewhm/            公開ヘッダ（ewhm.h、Scenario.h、DxMath.h、Export.h、Effect.h）
+bin/                     DLL と import lib の出力先（bin\<Platform>\<Configuration>\。EwhM_Effect.dll を含む）
 src/core/                モデルデータ・ローダ・パス解決・アニメーション評価・公開 API 実装（EwhM_Core）
 src/scenario/            シナリオデータ・JSON 入出力・ScenarioRunner（EwhM_Scenario）
 src/export/              FBX / MQO / X エクスポート・テクスチャ PNG（EwhM_Export）
+src/effect/              エフェクトエンジン（Palladium DX11 9184bdd 由来）・公開 API 実装・音声（EwhM_Effect）
+effect_renew.txt         エフェクト一覧（UTF-8、Palladium 形式）
 src/app/                 ModelTest の UI（WinMain.cpp、resource.h / resource.rc、app.manifest、icon1.ico）
 src/app/render/          DX11 レンダラ（参照実装）・4面図保存（AppRenderer.h / .cpp）
 src/app/shaders/         HLSL シェーダーと toon_ramp.bmp
@@ -155,8 +166,10 @@ samples/ScenarioSample/  検証用の最小ホストアプリ（AppRenderer を�
 samples/scenario.json    サンプルシナリオ
 List/                    各種族・NPC の装備／モーションリスト（.lst）
 docs/ewhm-library-usage.md  ライブラリの使用方法
-docs/api/                DLL ごとの API リファレンス（EwhM_Core.md、EwhM_Scenario.md、EwhM_Export.md）
+docs/api/                DLL ごとの API リファレンス（EwhM_Core.md、EwhM_Scenario.md、EwhM_Export.md、EwhM_Effect.md）
 ```
+
+- `src/effect/` のエンジンソースはリポジトリ外の Palladium（DX11 ブランチ 9184bdd）から取り込んだものです（設計書 [2026-12-28-palladium-effect-integration-design.md](docs/superpowers/specs/2026-12-28-palladium-effect-integration-design.md) 参照）。
 
 - `src/app/shaders/skinning_vs.hlsl`: スキニング頂点シェーダー（リニアブレンドスキニング、輪郭線用マクロ含む）。
 - `src/app/shaders/basic_ps.hlsl`: Phong 反射 + PCF シャドウマップ ピクセルシェーダー（トゥーン用マクロ含む）。

@@ -17,3 +17,5 @@ src/scenario/obj/
 samples/bin/
 samples/ScenarioSample/obj/
 bin/
+tests/effect/build/
+src/effect/obj/

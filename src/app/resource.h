@@ -68,6 +68,15 @@
 #define IDC_BTN_RESET_PC                1099
 #define IDC_BTN_STOP_NPC                1100
 #define IDC_BTN_RESET_NPC               1101
+#define IDC_COMBO_EFFECT_CATEGORY       1102
+#define IDC_LIST_EFFECT                 1103
+#define IDC_COMBO_EFFECT_SCHEDULE       1104
+#define IDC_BTN_EFFECT_RESET            1105
+#define IDC_BTN_EFFECT_STOP             1106
+#define IDC_STATIC_EFFECT_STATUS        1107
+#define IDC_STATIC_EFFECT_CATEGORY      1108
+#define IDC_STATIC_EFFECT_LIST          1109
+#define IDC_STATIC_EFFECT_SCHEDULE      1110
 #define IDC_TIMER_ANIM                  1
 #define ID_MNU_EXIT                     40003
 #define ID_MNU_INVENT                   40147
@@ -90,7 +99,7 @@
 #ifndef APSTUDIO_READONLY_SYMBOLS
 #define _APS_NEXT_RESOURCE_VALUE        111
 #define _APS_NEXT_COMMAND_VALUE         40272
-#define _APS_NEXT_CONTROL_VALUE         1102
+#define _APS_NEXT_CONTROL_VALUE         1111
 #define _APS_NEXT_SYMED_VALUE           101
 #endif
 #endif

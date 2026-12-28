@@ -2,8 +2,8 @@
 
 EwhM（ModelTest）のモデルデータ・アニメーション・シナリオ・エクスポート機能を、別の C++ アプリケーションから利用するためのガイドです。
 
-> **状態（2026-12-19）**
-> このドキュメントは移行フェーズ1〜5完了後の最終実装（`EwhM_Core` / `EwhM_Scenario` / `EwhM_Export` / `include/ewhm/` / ModelTest / ScenarioSample）に合わせた内容です。
+> **状態（2026-12-28）**
+> このドキュメントは移行フェーズ1〜5完了後の最終実装（`EwhM_Core` / `EwhM_Scenario` / `EwhM_Export` / `EwhM_Effect` / `include/ewhm/` / ModelTest / ScenarioSample）に合わせた内容です。
 
 ## 目次
 
@@ -12,10 +12,11 @@ EwhM（ModelTest）のモデルデータ・アニメーション・シナリオ�
 3. [モデルの読み込みと表示](#モデルの読み込みと表示)
 4. [アニメーション](#アニメーション)
 5. [ホスト側で描画する](#ホスト側で描画する)
-6. [シナリオ](#シナリオ)
-7. [エクスポート](#エクスポート)
-8. [制約・注意点](#制約注意点)
-9. [実装状況](#実装状況)
+6. [エフェクト](#エフェクト)
+7. [シナリオ](#シナリオ)
+8. [エクスポート](#エクスポート)
+9. [制約・注意点](#制約注意点)
+10. [実装状況](#実装状況)
 
 ---
 
@@ -26,16 +27,18 @@ EwhM（ModelTest）のモデルデータ・アニメーション・シナリオ�
 | `EwhM_Core` | DLL | モデルデータ、DAT 読込・パス解決、`.lst` 解析、ボーン/アニメーション評価、描画用データの提供、数学、設定 | Windows SDK、DirectXMath のみ（GPU・UI・FBX 非依存） |
 | `EwhM_Scenario` | DLL | シナリオデータ、JSON 読み書き、タイムライン実行 | Core |
 | `EwhM_Export` | DLL | FBX / MQO / X 出力、テクスチャ PNG | Core、FBX SDK、DirectXTex |
-| `ModelTest` | exe | Win32 UI、DX11 レンダラ（参照実装）、4面図 PNG | 上記すべて、d3d11、DirectXTex |
+| `EwhM_Effect` | DLL | FFXI エフェクト（Palladium エンジン）の読込・更新・描画、音声再生（XAudio2） | Windows SDK（D3D11、XAudio2）のみ |
+| `ModelTest` | exe | Win32 UI、DX11 レンダラ（参照実装）、4面図 PNG、Effect タブ | 上記すべて、d3d11、DirectXTex |
 
 - 公開ヘッダは `include/ewhm/` に集約されます。内部クラス（`CModel` など）は公開されず、描画用データは読み取り専用のビュー構造体で提供されます。
-- **ライブラリは描画 API に依存しません。** 描画に必要なデータ（頂点・インデックス・スキン行列・テクスチャ画素・サブセット情報）を提供し、描画そのものはホストアプリの責務です。
+- **`EwhM_Core` / `EwhM_Scenario` / `EwhM_Export` は描画 API に依存しません。** 描画に必要なデータ（頂点・インデックス・スキン行列・テクスチャ画素・サブセット情報）を提供し、描画そのものはホストアプリの責務です。`EwhM_Effect` は例外で、ホストから渡された D3D11 device / context 上にエフェクトを描画します（device やスワップチェーンの作成・管理はホスト側）。
 - FBX SDK / DirectXTex は `EwhM_Export` に閉じ込められているため、エクスポートを使わないホストはリンク不要です。
 - 使用するには次の手順で DLL を利用します。
   - `include/ewhm/` をインクルードパスに追加する。
   - 使用するモジュールの import lib（`bin\<Platform>\<Configuration>\EwhM_*.lib`）をリンクする。
   - `bin\<Platform>\<Configuration>\EwhM_*.dll` を exe と同じフォルダに配置する。
   - `EwhM_Export` を使う場合は `libfbxsdk.dll` も exe と同じフォルダに置く。
+  - `EwhM_Effect` を使う場合は `EwhM_Effect.dll` を exe と同じフォルダに置く（他の EwhM DLL への依存はない）。エフェクト一覧 `effect_renew.txt` を用意する。
 - ホストは同一の MSVC v143・C++17・`/MD`（Debug は `/MDd`）・同じ構成（Debug/Release、Win32/x64）でビルドします（CRT や構成が一致しないと DLL 境界を越える `std::string` / `std::vector` / `std::function` などが正しく受け渡しできません）。
 - `src/core/` の内部ヘッダ（`Model.h` / `InternalAccess.h`）は include しないでください。公開 API は `include/ewhm/` のヘッダのみで提供されます。
 - 言語標準は C++17 です。
@@ -43,11 +46,13 @@ EwhM（ModelTest）のモデルデータ・アニメーション・シナリオ�
 ### ディレクトリ構成
 
 ```
-include/ewhm/       公開ヘッダ（ewhm.h、Scenario.h、DxMath.h、Export.h）
+include/ewhm/       公開ヘッダ（ewhm.h、Scenario.h、DxMath.h、Export.h、Effect.h）
 bin/<Platform>/<Configuration>/  DLL と import lib の出力先（EwhM_*.dll / EwhM_*.lib）
 src/core/           モデルデータ・ローダ・パス解決・アニメーション評価・描画用データ（EwhM_Core）
 src/scenario/       シナリオデータ・JSON・ランナー（EwhM_Scenario）
 src/export/         FBX/MQO/X エクスポート・テクスチャ PNG（EwhM_Export）
+src/effect/         エフェクトエンジン（Palladium DX11 由来）と公開 API 実装（EwhM_Effect）
+effect_renew.txt    エフェクト一覧（UTF-8、Palladium 形式）
 src/app/            ModelTest の UI（WinMain.cpp、resource.*、app.manifest、icon1.ico）
 src/app/render/     DX11 レンダラ（参照実装）・4面図（AppRenderer）
 src/app/shaders/    HLSL・toon_ramp.bmp
@@ -285,6 +290,104 @@ if ( instance.GetBoneBounds( &bbMin, &bbMax ) ) {
 - 描画オプション（トゥーン、輪郭線、両面、シャドウ、床シャドウ）、カメラ、ライトはライブラリではなくホスト（参照実装では `AppRenderer`）が持ちます。
 - 座標系・数学型は既存アプリと同一（右手系、ワールド基準はデータ基準（手前 +X、上 −Y）、`DxMath.h` の D3DX 互換型）です。ライト方向は現行どおり光の進行方向で、シェーダーでは `L = -lightDir` として扱います。
 
+## エフェクト
+
+`EwhM_Effect`（`include/ewhm/Effect.h`、`ewhm::EffectSystem`）は FFXI のエフェクトデータを読み込み、ホストの D3D11 デバイス上でモデルと同じカメラ・同じ深度バッファに重ねて描画します。Palladium エフェクトエンジン（DX11 版）を DLL 化したモジュールで、`EwhM_Core.dll` など他の EwhM DLL には依存しません。
+
+- 公開 API の詳細は [EwhM_Effect API リファレンス](api/EwhM_Effect.md) を参照してください。
+- エフェクト DAT は `EngineConfig::ffxiDir` 基準で解決されます（`meshRedirectPath` / `texRedirectPath` は適用されません）。
+- エフェクト一覧は `effect_renew.txt`（UTF-8、Palladium 形式、リポジトリ直下に同梱）を使います。ModelTest では `.ini` の任意キー `EFFECT_PATH` でパスを変更できます（未指定時はカレントディレクトリ基準で `effect_renew.txt`）。
+
+### 初期化・一覧・選択
+
+```cpp
+#include <ewhm/Effect.h>
+#include "app/render/AppRenderer.h"   // src/app/render/ の参照レンダラを使う場合
+
+// renderer: Initialize 済みの app::AppRenderer、cfg: ffxiDir 等を設定済みの ewhm::EngineConfig
+ewhm::EffectSystem effects;
+ewhm::Result r = effects.Initialize( cfg, renderer.Device(), renderer.Context() );
+if ( !r.ok ) {
+    // r.message を表示し、エフェクト機能を無効のまま（アプリは継続）
+}
+
+r = effects.LoadEffectList( "effect_renew.txt" );
+if ( !r.ok ) {
+    // 一覧を読み込めない旨を表示（モデル表示は通常どおり続行）
+}
+
+// 一覧の取得
+const int catCount = effects.GetCategoryCount();
+for ( int i = 0; i < catCount; ++i ) {
+    ewhm::EffectCategoryInfo cat = effects.GetCategory( i );   // cat.first から cat.count 件
+}
+for ( int i = 0; i < effects.GetEffectCount(); ++i ) {
+    ewhm::EffectEntryInfo entry = effects.GetEffect( i );      // entry.path / entry.name
+}
+
+// 選択（entryIndex は GetEffect の番号。schedule 省略時は既定スケジュール）
+r = effects.LoadEffect( entryIndex );
+
+// スケジュール（DAT 内の 4 文字名）の列挙・切替
+std::vector<std::string> schedules = effects.GetSchedules();
+r = effects.SetSchedule( schedules.back() );
+
+// Reset（同じエフェクト・スケジュールで先頭から再生） / 停止
+r = effects.Restart();
+effects.UnloadEffect();
+```
+
+- 1 回再生のタイムラインは終端で停止し、自動ループ・自動アンロードはしません（Reset = `Restart()` で先頭から再生し直します）。
+- エフェクト切替・スケジュール切替・`Restart` は先頭から再生されます。失敗時は `Result{ false, message }` を返します。
+
+### AppRenderer との統合（`SetEffectPass` / `GetViewProj`）
+
+`src/app/render/AppRenderer.h` にはエフェクト統合のためのフックがあります。
+
+- `Device()` / `Context()`: `EffectSystem::Initialize` に渡す device / context。
+- `GetViewProj( &view, &proj )`: `Render` と同じ右手系 view / proj 行列を取得。
+- `SetEffectPass( callback )`: `Render( scene )` のシャドウ → モデル → 床影の後に呼ばれるコールバックを登録。`SaveOrthographicViews`（4面図保存）では呼ばれません。
+
+```cpp
+// コールバック登録: 床影の後に effects.Render() を呼ぶ
+renderer.SetEffectPass( [&effects]( ID3D11DeviceContext*, const D3DXMATRIX&, const D3DXMATRIX& ) {
+    effects.Render();
+} );
+
+// 毎フレーム: SetViewProj → Update → (Render はコールバック経由)
+void Frame( app::AppRenderer& renderer, ewhm::Scene& scene, ewhm::EffectSystem& effects,
+           double dt, const float clearColor[4] )
+{
+    scene.Update( dt );
+
+    D3DXMATRIX view, proj;
+    renderer.GetViewProj( &view, &proj );
+    effects.SetViewProj( view, proj );    // Update より前に毎フレーム呼ぶ
+    effects.Update( (float)dt );           // 内部で 1/60 秒固定ステップ（最大 4 ステップ/回）
+
+    renderer.Clear( clearColor );
+    renderer.Render( scene );              // 内部で effectPass コールバック = effects.Render()
+    renderer.Present();
+}
+```
+
+- `Render()` は現在バインド中の RTV / DSV / ビューポートへ描画し、前後でパイプライン状態を保存・復元します。モデルの深度バッファを共有するため前後関係が正しく描画されます。
+- 終了時は device / context の解放前に `effects.Shutdown()` を呼び、その後に `renderer.Shutdown()` を呼びます。
+
+### 音声
+
+- 音声は XAudio2 で再生されます（`Initialize` 内で初期化、`Shutdown` で解放）。v1 は音声 ON 固定で、ミュート・音量調整の UI / API はありません。
+- XAudio2 の初期化に失敗した場合は `cfg.onLog( Warning, "XAudio2 initialization failed; continuing without sound" )` を通知するだけで、成功として無音のまま継続します。音声ファイルが見つからない場合も無音です。
+- エフェクト切替・スケジュール切替・`Restart`・`UnloadEffect` では旧エフェクトが破棄されるため、その音声も停止します。
+
+### 制約
+
+- **単一インスタンス**: エンジンがプロセス全体のグローバル状態を使うため、同時に `Initialize` できる `EffectSystem` はプロセス内で 1 個のみです（`Shutdown` 後の再 `Initialize` は可能）。
+- **メインスレッドのみ**: UI / D3D スレッドから単一スレッドで呼び出します（スレッドセーフではありません）。
+- **device / context の所有権**: device / context はホストが所有し、`Initialize` から `Shutdown` まで有効である必要があります。
+- **配置（v1）**: エフェクトはワールド原点 `(0, 0, 0)` に配置されます（モデルへの追従・アタッチなし）。同時再生は 1 エフェクトのみです。
+- **描画対象**: 4面図・シャドウパスにはエフェクトは描画されません。
+
 ## シナリオ
 
 シナリオは JSON で表現します。用語は **actor**（モデル定義＋初期配置）と **cue**（時刻付きアクション）です。
@@ -383,8 +486,9 @@ ewhm::Result r3 = ewhm::ExportX( *asset, "out\\model.x", ewhm::MotionSet::Defaul
 
 ## 制約・注意点
 
-- **描画はホストの責務**: ライブラリは描画 API に依存せず、GPU リソースも作成しません。DX11 レンダラは `ModelTest` の `src/app/render/` にある参照実装（`AppRenderer`）をソースごと取り込んで利用するか、ホストで実装します。
-- **単一スレッド**: `ModelAsset` の読込・`EnsureMotionSet` を含め、ライブラリは単一スレッドからの呼び出しを前提とします。
+- **描画はホストの責務**: `EwhM_Core` / `EwhM_Scenario` / `EwhM_Export` は描画 API に依存せず、GPU リソースも作成しません。DX11 レンダラは `ModelTest` の `src/app/render/` にある参照実装（`AppRenderer`）をソースごと取り込んで利用するか、ホストで実装します。`EwhM_Effect` はホストから渡された device / context に描画しますが、device・スワップチェーン・レンダーターゲットの管理はホスト側です。
+- **単一スレッド**: `ModelAsset` の読込・`EnsureMotionSet` を含め、ライブラリは単一スレッドからの呼び出しを前提とします。`EffectSystem` もメインスレッド（UI / D3D スレッド）からのみ呼び出し、同時に 1 インスタンスだけ使用します。
+- **エフェクトの制約（v1）**: エフェクトはワールド原点に配置され、同時再生は 1 個のみで、モデルへの追従・複数同時再生には未対応です。音声は ON 固定（ミュート UI なし）で、XAudio2 初期化失敗時は警告ログのみで無音継続します。詳細は [docs/api/EwhM_Effect.md](api/EwhM_Effect.md) を参照してください。
 - **メッセージボックスを出さない**: 失敗は `Result` と `EngineConfig::onLog` で通知します。
 - **モデルアセットの共有と不変性**: 焼き込み済み頂点・テクスチャ・モーションライブラリは `ModelAsset` が保持し、複数の `ModelInstance` で共有できます。装備変更などは新しい `ModelAsset` を読み込んで `Scene::ReplaceAsset` で差し替えます。
 - **モーションブレンドなし**: v1 は単一モーションの再生・ループ・シークのみです（ハード切替）。
@@ -394,13 +498,14 @@ ewhm::Result r3 = ewhm::ExportX( *asset, "out\\model.x", ewhm::MotionSet::Defaul
 
 ## 実装状況
 
-2026-12-19 時点で移行フェーズ1〜5が完了しています。
+2026-12-28 時点で移行フェーズ1〜5および Palladium エフェクト統合が完了しています。
 
 - `EwhM_Core`: モデル・モーション読込、公開 API（`EngineConfig` / `ModelAsset` / `ModelInstance` / `AnimationPlayer` / `Scene`）、描画用データビュー、`ParseDno` / `FormatDno`、`ModelAsset::GetBoneParent`。
 - `EwhM_Scenario`: 最小 JSON 入出力、`Scenario`、`ScenarioRunner`。
 - `EwhM_Export`: `ExportFbx` / `ExportMqo` / `ExportX` とテクスチャ PNG（GPU 非依存）。
-- `ModelTest`: UI と `AppRenderer`（`src/app/`、`src/app/render/`、`src/app/shaders/`）。旧モデル内部アクセスとグローバル状態は除去済み。
-- `samples/ScenarioSample` と `samples/scenario.json` で複数モデルの同時表示とシナリオ再生を検証できます。
+- `EwhM_Effect`: Palladium エフェクトエンジン（DX11）の取り込み、公開 API（`EffectSystem`）、XAudio2 音声再生。
+- `ModelTest`: UI と `AppRenderer`（`src/app/`、`src/app/render/`、`src/app/shaders/`）。旧モデル内部アクセスとグローバル状態は除去済み。操作パネルに Effect タブ（カテゴリ / エフェクト一覧 / Schedule / Reset / 停止 / ステータス）を追加。
+- `samples/ScenarioSample` と `samples/scenario.json` で複数モデルの同時表示とシナリオ再生を検証できます（ScenarioSample は `EwhM_Effect` をリンクしません）。
 
 詳細な設計は [設計書](superpowers/specs/2026-12-18-ewhm-library-redesign-design.md) を参照してください。
 
@@ -411,4 +516,5 @@ ewhm::Result r3 = ewhm::ExportX( *asset, "out\\model.x", ewhm::MotionSet::Defaul
 - [EwhM_Core API リファレンス](api/EwhM_Core.md)
 - [EwhM_Scenario API リファレンス](api/EwhM_Scenario.md)
 - [EwhM_Export API リファレンス](api/EwhM_Export.md)
+- [EwhM_Effect API リファレンス](api/EwhM_Effect.md)
 - [API リファレンス一覧](api/README.md)
