@@ -62,8 +62,8 @@ struct AppState {
     // カメラ・ライト操作の状態
     float eyeScale = 1.f, eyeAlph = 0.f, eyeBeta = 0.f;
     float lightAlph = 0.f, lightBeta = 0.f;
-    D3DXVECTOR3 eyeBase{ 0.f, 0.f, 3.f };
-    D3DXVECTOR3 lightBaseDir{ -0.3f, -1.f, -0.3f };
+    D3DXVECTOR3 eyeBase{ 3.f, 0.f, 0.f };
+    D3DXVECTOR3 lightBaseDir{ -0.3f, 1.f, 0.3f };
 
     // マウスドラッグの前回位置
     short mousePrevX = -1;
@@ -252,15 +252,18 @@ static void UpdateBothCheckEnabled( AppState& app, HWND dlg )
 	}
 }
 
-// eyeMat = matS * matX * matY; eye = TransformNormal(eyebase, eyeMat) + at（旧 WinMain と同じ式）
+// データ基準（手前 +X、上 -Y、画面右 -Z）。eyeBase=(3,0,0) の正面位置から
+// yaw はワールド Y 軸、pitch はワールド Z 軸（画面右軸）回りに回す。
+// yaw の符号は反転しない（RH ビューで画面右は +Z）。
+// eyeMat = matS * matZ * matY; eye = TransformNormal(eyebase, eyeMat) + at
 static void UpdateAppCameraEye( AppState& app )
 {
 	if ( !app.rendererReady ) return;
-	D3DXMATRIX matY, matX, matS;
+	D3DXMATRIX matY, matZ, matS;
 	D3DXMatrixRotationY( &matY, app.eyeAlph );
-	D3DXMatrixRotationX( &matX, app.eyeBeta );
+	D3DXMatrixRotationZ( &matZ, app.eyeBeta );
 	D3DXMatrixScaling( &matS, app.eyeScale, app.eyeScale, app.eyeScale );
-	D3DXMATRIX eyeMat = matS * matX * matY;
+	D3DXMATRIX eyeMat = matS * matZ * matY;
 	D3DXVECTOR3 eye;
 	D3DXVec3TransformNormal( &eye, &app.eyeBase, &eyeMat );
 	eye += app.renderer.camera.at;
@@ -270,10 +273,10 @@ static void UpdateAppCameraEye( AppState& app )
 static void UpdateAppLightDirection( AppState& app )
 {
 	if ( !app.rendererReady ) return;
-	D3DXMATRIX matY, matX;
+	D3DXMATRIX matY, matZ;
 	D3DXMatrixRotationY( &matY, app.lightAlph );
-	D3DXMatrixRotationX( &matX, app.lightBeta );
-	D3DXMATRIX mat = matX * matY;
+	D3DXMatrixRotationZ( &matZ, app.lightBeta );
+	D3DXMATRIX mat = matZ * matY;
 	D3DXVECTOR3 dir;
 	D3DXVec3TransformNormal( &dir, &app.lightBaseDir, &mat );
 	D3DXVec3Normalize( &dir, &dir );
@@ -285,14 +288,14 @@ static void InitAppRendererState( AppState& app )
 {
 	if ( !app.rendererReady ) return;
 
-	app.renderer.camera.at    = D3DXVECTOR3( 0.f, 1.1f, 0.f );
-	app.renderer.camera.up    = D3DXVECTOR3( 0.f, 1.f, 0.f );
+	app.renderer.camera.at    = D3DXVECTOR3( 0.f, -1.1f, 0.f );
+	app.renderer.camera.up    = D3DXVECTOR3( 0.f, -1.f, 0.f );
 	app.renderer.camera.fovY  = kPi / 4.f;
 	app.renderer.camera.nearZ = 0.1f;
 	app.renderer.camera.farZ  = 400.f;
 	UpdateAppCameraEye( app );
 
-	D3DXVECTOR3 dir( -0.3f, -1.0f, -0.3f );
+	D3DXVECTOR3 dir( -0.3f, 1.0f, 0.3f );
 	D3DXVec3Normalize( &app.lightBaseDir, &dir );
 	app.renderer.light.direction = app.lightBaseDir;
 	const float diffuse[4]  = { 0.8f, 0.8f, 0.8f, 1.0f };
@@ -330,19 +333,19 @@ static bool PlayNpcMotion( AppState& app, const std::string& name, bool schedule
 }
 
 // 表示状態を dispBoth / pcActive から反映する。
-// 同時表示時は 2 体が並んで見えるように X 方向へ配置する。
+// 同時表示時は 2 体が並んで見えるように Z 方向へ配置する（RH ビューで画面右は +Z なので PC は -Z 側＝画面左、NPC は +Z 側＝画面右）。
 static void ApplyInstanceVisibility( AppState& app )
 {
 	const bool both = app.dispBoth && app.pcInst && app.npcInst;
 	if ( app.pcInst ) {
 		app.pcInst->SetVisible( both || app.pcActive );
-		app.pcInst->transform.pos.x = both ? 1.125f : 0.0f;
-		app.pcInst->transform.pos.z = 0.0f;
+		app.pcInst->transform.pos.z = both ? -1.125f : 0.0f;
+		app.pcInst->transform.pos.x = 0.0f;
 	}
 	if ( app.npcInst ) {
 		app.npcInst->SetVisible( both || !app.pcActive );
-		app.npcInst->transform.pos.x = both ? -1.125f : 0.0f;
-		app.npcInst->transform.pos.z = 0.0f;
+		app.npcInst->transform.pos.z = both ? 1.125f : 0.0f;
+		app.npcInst->transform.pos.x = 0.0f;
 	}
 }
 
@@ -1647,7 +1650,7 @@ LRESULT CALLBACK WinProc( HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam )
 					}
 				} else if( wParam & MK_MBUTTON ) {
 					if( abs( y2-app->mousePrevY) <20 ) {
-						app->renderer.camera.at.y += (y2-app->mousePrevY)/100.f;
+						app->renderer.camera.at.y -= (y2-app->mousePrevY)/100.f;
 						UpdateAppCameraEye( *app );
 					}
 				} else if( wParam & MK_RBUTTON ) {

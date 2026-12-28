@@ -17,7 +17,7 @@
 - 単一スレッドから呼び出すこと。
 - ライブラリは `MessageBox` 等の UI を出さない。エラーは `Result` と `EngineConfig::onLog` で通知される。
 - `src/core/` の内部ヘッダ(`Model.h` / `InternalAccess.h`)は include しないこと。
-- 座標系は左手系・Y 上。`DxMath.h` の `D3DXVECTOR3` / `D3DXMATRIX` 等(D3DX 互換)を公開型に使用する。
+- 座標系は右手系。ワールド基準はデータ基準（手前 +X、上 −Y）。`DxMath.h` の `D3DXVECTOR3` / `D3DXMATRIX` 等(D3DX 互換)を公開型に使用する。
 
 ---
 

@@ -151,7 +151,6 @@ std::shared_ptr<ModelAsset> ModelAsset::LoadPC( const EngineConfig& cfg, const P
 
 	// 現行 InitRender の PC 初期化相当
 	pc->InitTransform();
-	pc->MirrorY();
 	D3DXVECTOR3 pos, post;
 	pc->GetWorldPosition( pos );
 	post = pos;
@@ -197,7 +196,6 @@ std::shared_ptr<ModelAsset> ModelAsset::LoadNPC( const EngineConfig& cfg, const 
 
 	// 現行 InitRender の NPC 初期化相当
 	npc->InitTransform();
-	npc->MirrorY();
 	D3DXVECTOR3 pos, post;
 	npc->GetWorldPosition( pos );
 	post = pos;

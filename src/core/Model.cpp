@@ -190,7 +190,11 @@ HRESULT CModel::LoadBoneFromFile( char *FileName )
 					m_Bones[i].LoadBone( pdat+pos+0x14+(i*30));
 				}
 				for( int i=0 ; i<m_nBone ; i++ ) {
-					m_Bones[i].m_pParent = (CBone*)&m_Bones[m_Bones[i].m_mParent];
+					if( m_Bones[i].m_mParent==i ) {
+						m_Bones[i].m_pParent = nullptr;
+					} else {
+						m_Bones[i].m_pParent = (CBone*)&m_Bones[m_Bones[i].m_mParent];
+					}
 				}
 				break;
 		}
