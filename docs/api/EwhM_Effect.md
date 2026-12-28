@@ -56,7 +56,7 @@
 | `durationMs` | `int` | `0` | エフェクトの尺（ミリ秒。`frames * 1000 / 60`） |
 | `frames` | `int` | `0` | 尺のフレーム数（60 fps 換算、上限 600） |
 | `textureCount` | `int` | `0` | スケジュールを読む DAT（`sourceDat`、空なら `baseDat`）内の type `0x20` テクスチャチャンク数 |
-| `subChunks` | `std::string` | — | 解決した `0x03` / `0x3B` / `0x3C` 参照の `NAME@REL_DAT` を出現順（重複除去）にカンマ連結した文字列 |
+| `subChunks` | `std::string` | — | 解決した `0x03` / `0x3B` / `0x3C` / `0x57` 参照の `NAME@REL_DAT` を出現順（重複除去）にカンマ連結した文字列（`0x57` はモデル Schedule の own-file 解決） |
 | `sourceDat` | `std::string` | — | スケジュールチャンクを読む DAT（`ffxiDir` 相対）。空なら `baseDat` を読む。PC `(Battle)` 専用 Schedule は `ROM\10\0.DAT` |
 | `displayName` | `std::string` | — | 表示名（モデル名 + Schedule 名、UTF-8） |
 
@@ -180,6 +180,7 @@ void   StopScheduleEffect( bool targetIsPc );
     3. `effectPlayable == false` → `"Schedule effect has no visible effect: <schedule>"`
   - 上記を通過すると、対象スロットを停止してから `ffxiDir + (sourceDat が空なら baseDat、それ以外は sourceDat)` を直接読み込み（ゲームデータを複製せずに参照）、`schedule4`（4CC）の type-7 チャンクを構築します。`sourceDat` は PC `(Battle)` 専用 Schedule（例: `ati0` の音声 `skaz`）で共通 `ROM\10\0.DAT` を参照するための列です。DAT 内の type `0x20` テクスチャチャンクは Effect タブと同じ規則でテクスチャキャッシュへ登録されます。DAT 読込失敗・チャンク構築失敗時は対象スロットを停止したまま `"Failed to load schedule effect: <DAT> <schedule>"` を返します（読込失敗時は `<DAT>` が `sourceDat`、チャンク構築失敗時は `baseDat`）。
   - 成功時は先頭から再生します。スロットの `Effect` は `targetScheduleOwnFile = true` で構築され、タイムラインの op `0x3C`（例: モデル Schedule 内の入れ子ターゲットスケジュール）は**まず自モデルのベース DAT の type-7 → 共有 `ROM\0\0.DAT` の type-7 の順で解決し、どちらにも無い場合のみ `SetTargetScheduleDat` で設定されたターゲットスケジュール DAT を参照し、それでも無ければ no-op** です（ターゲットスケジュール DAT が未設定なら共有のみ。通常は自モデル DAT か共有 DAT で解決されるため Effect タブの設定には影響されません）。`CreateSubSchedule` で生成した子（`0x03` / `0x3B` / `0x3C`）にも同じ解決モードと参照元ファイルコンテキストが継承されます。解決できない場合は no-op です（デバッグログに初回のみ not found）。
+    また op `0x57` も `targetScheduleOwnFile = true` では `0x03` と同様にタイムラインを継続したままサブスケジュールを生成します。探索順は `e->file`（モデルのベース DAT または `sourceDat`）の type-7 → PC モデル Schedule（`targetIsPc = true`）のときは `SetScheduleContextDats` で設定したコンテキスト DAT（PC のロード済みパーツ／武器 DAT）の type-7 → 共有 `ROM\0\0.DAT` です（例: NPC `ati0` の `0x57 skaz` → モデル DAT 内の type-7 `skaz` → `0x0A skaz` → type-`0x3D` チャンクの soundNo で発音。PC `gur1` の `0x57 sdam` はロード済み胴 DAT 等から解決）。Effect タブ（`targetScheduleOwnFile = false`）の `0x57` は従来どおり `worldContext` のみを参照します。
   - スロットのエフェクトも Effect タブと同じく 1 回再生のタイムライン終端で新しい命令の処理を止め、自動ループ・自動除去はしません（残ったパーティクルとサブスケジュールは更新を継続します）。
 - **停止（`StopScheduleEffect`）**: 指定スロットのエフェクトを破棄します（`targetIsPc` の意味は `StartScheduleEffect` と同じ）。破棄に伴いその音声も停止します。未初期化・再生中 0 件でも安全です（何もしません）。
 - **Effect タブとの独立性**: スロットは Effect タブのインスタンスとは別管理です。
@@ -323,7 +324,7 @@ ROM\27\82.DAT	ati0	1	1033	62	3	aloc@ROM\0\0.DAT,dada@ROM\0\0.DAT,atpr@ROM\0\0.DA
 | 4 | `durationMs` | エフェクトの尺（ミリ秒。`frames * 1000 / 60`） |
 | 5 | `frames` | 尺のフレーム数（60 fps 換算、上限 600） |
 | 6 | `textureCount` | スケジュールを読む DAT（`sourceDat`、空なら `baseDat`）内の type `0x20` テクスチャチャンク数 |
-| 7 | `subChunks` | 解決した `0x03` / `0x3B` / `0x3C` の参照名と解決先 DAT（`NAME@REL_DAT`）を出現順（重複除去）にカンマ連結 |
+| 7 | `subChunks` | 解決した `0x03` / `0x3B` / `0x3C` / `0x57` の参照名と解決先 DAT（`NAME@REL_DAT`）を出現順（重複除去）にカンマ連結（`0x57` はモデル Schedule の own-file 解決） |
 | 8 | `sourceDat` | スケジュールチャンクを読む DAT（`ffxiDir` 相対）。空なら `baseDat`。PC `(Battle)` 専用 Schedule は `ROM\10\0.DAT` |
 | 9 | `displayName` | 表示名（モデル名 + Schedule 名、UTF-8） |
 
@@ -343,7 +344,8 @@ ROM\27\82.DAT	ati0	1	1033	62	3	aloc@ROM\0\0.DAT,dada@ROM\0\0.DAT,atpr@ROM\0\0.DA
 - **同時再生数**: Effect タブのインスタンスは 1 つの `EffectSystem` で最大 `kMaxActiveEffects`（8）件を同時再生できます（モデルスケジュールエフェクトの PC／NPC スロットは別枠）。上限を超える `AddEffect` は失敗します。
 - **配置と追従**: 既定の描画ルート行列は単位行列（ワールド原点）です。ホストが `SetTargetTransforms` で PC / NPC の行列を渡すことで、カテゴリに応じて各モデルの Transform（またはボーン行列）へ追従します。エフェクト DAT 自体にボーン指定は無いため、ボーン追従はホストが選んだボーン行列を渡す方式です。
 - **ターゲットスケジュール**: 常時有効です。PC ベースモデル DAT にのみ存在するスケジュール（`shwh` 等）を再生するには `SetTargetScheduleDat` で PC ベース DAT を設定する必要があります（未設定時は共有 DAT のみ参照）。
-- **モデルスケジュールエフェクト**: PC／NPC 各 1 スロットで、Effect タブの同時再生数（8 件）には含まれません。再生にはカタログ（`LoadScheduleEffectList` / `AppendScheduleEffectList`）が必要で、カタログに無い・`effectPlayable = false` の Schedule は再生できません（モーションのみ）。開始時はカタログの `sourceDat`（空なら `baseDat`）の DAT を読み込みます。スロットの `0x3C` はまず自モデルのベース DAT → 共有 `ROM\0\0.DAT` の順で解決し、どちらにも無い場合のみ `SetTargetScheduleDat` で設定されたターゲットスケジュール DAT（未設定なら共有のみ）を参照し、それでも無ければ no-op です。
+- **モデルスケジュールエフェクト**: PC／NPC 各 1 スロットで、Effect タブの同時再生数（8 件）には含まれません。再生にはカタログ（`LoadScheduleEffectList` / `AppendScheduleEffectList`）が必要で、カタログに無い・`effectPlayable = false` の Schedule は再生できません（モーションのみ）。開始時はカタログの `sourceDat`（空なら `baseDat`）の DAT を読み込みます。スロットの `0x3C` はまず自モデルのベース DAT → 共有 `ROM\0\0.DAT` の順で解決し、どちらにも無い場合のみ `SetTargetScheduleDat` で設定されたターゲットスケジュール DAT（未設定なら共有のみ）を参照し、それでも無ければ no-op です。スロットの `0x57` はまず自モデルのベース DAT（`sourceDat` を含む読み込み DAT）の type-7 → PC スロットの場合は `SetScheduleContextDats` で設定したコンテキスト DAT の type-7 → 共有 `ROM\0\0.DAT` の順で解決し、タイムラインを継続したままサブスケジュールを生成します。
+- **`SetScheduleContextDats(const char* const* relDatPaths, int count)`**: モデルスケジュールの op `0x57` 用コンテキスト DAT（PC のロード済みパーツ／武器 DAT など、`ffxiDir` 相対パス）を差し替えます。**既存の PC スロットを停止してから**旧 DAT を解放して読み込み直します（サブスケジュールが旧 DAT バッファを参照するため）。`count <= 0` または NULL でクリア（成功）。指定した全パスが読み込めない場合は `Result{ false, "Failed to load schedule context DATs" }` を返します（コンテキストは空）。このコンテキストは PC スロット（`targetIsPc = true`）の `0x57` のみで参照され、NPC スロット・Effect タブには適用されません。`Shutdown` でクリアされます。
 - **DAT 解決**: エフェクト DAT とターゲットスケジュール DAT は `EngineConfig::ffxiDir` 基準で解決します。`meshRedirectPath` / `texRedirectPath` はモデル用のため適用しません。`ffxiDir` は空にできません。
 - **記述の文字列**: 一覧のカテゴリ名・表示名は ANSI（CP932）です。
 - **4面図・影**: シャドウパスや 4面図（`SaveOrthographicViews`）にエフェクトは含まれません。

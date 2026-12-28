@@ -80,7 +80,7 @@ Schedule 再生でモーション＋エフェクトを AltanaView と同等に�
   3. `effectPlayable`（エフェクトとして可視内容があるか `0`/`1`）
   4. `durationMs` / 5. `frames`（`durationMs = frames * 1000 / 60`、上限 600 フレーム）
   6. `textureCount`（スケジュールを読む DAT 内の type `0x20` 数）
-  7. `subChunks`（`0x03`/`0x3B`/`0x3C` で解決した参照名と解決先 DAT）
+  7. `subChunks`（`0x03`/`0x3B`/`0x3C`/`0x57` で解決した参照名と解決先 DAT）
   8. `sourceDat`（スケジュールチャンクを読む DAT。空なら `baseDat`。PC (Battle) 専用は `ROM\10\0.DAT`）
   9. `displayName`（モデル名 + Schedule 名、UTF-8）
 - 出力先: `List/Effect/ScheduleEffects/`（例: PC 用 `pc_schedules.txt`、NPC 用
@@ -94,8 +94,10 @@ Schedule 再生でモーション＋エフェクトを AltanaView と同等に�
 - モデルごとに Schedule コンボ相当の列挙（`GetScheduleNames` と同じ名前集合）を行い、
   type-7 チャンクを `EwhM_Effect` のターゲットスケジュール解決と同じ規則
   （モデルベース DAT → 共有 `ROM\0\0.DAT`）で解決して、可視エフェクトの有無・尺を判定する。
-- Schedule 本体だけでなく、`0x3C` で生成されるサブツリー（ターゲットスケジュール）も
-  同じ解決規則で辿る。
+- Schedule 本体だけでなく、`0x3C` で生成されるサブツリー（ターゲットスケジュール）と
+  `0x57` で生成されるワールドアクションサブスケジュール（例: NPC `ati0` → `skaz`、PC `gur1` → `sdam` 等）も
+  同じ own-file 解決規則（モデル自身の DAT → PC は既定ロードアウトのパーツ／武器 DAT → 共有 `ROM\0\0.DAT`）で辿る。
+  PC の解析では既定ロードアウトから構築したコンテキスト DAT を `SetModelScheduleContextDats` で設定する。
 - PC の既定ロードアウトは UI と同じく各パーツリスト（`List\<種族>顔/頭/胴/両手/両脚/両足/武器R/武器L/遠隔.lst`）の
   先頭エントリを使う。(Battle) モーション／スケジュールを読み込む際の装備・武器情報を UI と一致させるため。
 - PC は (Default) と (Battle) の名前集合の和集合を走査し、Default に無い Battle 専用 Schedule のうち
@@ -127,6 +129,23 @@ Schedule 再生でモーション＋エフェクトを AltanaView と同等に�
     再生する `Effect` は `targetScheduleOwnFile = true` とし、op `0x3C` はまず自モデルのベース DAT →
     共有 `ROM\0\0.DAT` の順で解決し、どちらにも無い場合のみ `SetTargetScheduleDat` で設定された
     ターゲットスケジュール DAT（未設定なら共有のみ）を参照し、それでも無ければ no-op とする。
+    また、モデルスケジュールの op `0x57` も `targetScheduleOwnFile` のときは `0x03` と同様に
+    タイムラインを継続したままサブスケジュールを生成する。
+    - 探索順: `e->file`（モデルのベース DAT または `sourceDat`）の type-7 →
+      PC モデル Schedule（`targetScheduleUseContext = true`）のときはホストが設定した
+      コンテキスト DAT（PC のロード済みパーツ／武器 DAT）の type-7 → 共有 `ROM\0\0.DAT`。
+    - NPC `ati0` の `0x57 skaz` はモデル DAT 内の type-7 `skaz` → `0x0A skaz` →
+      type-`0x3D` `skaz` の soundNo で発音する。
+    - PC Basic の `0x57`（例: `gur1→sdam/vdam`、`lhit→eflg/selg`、`ls06→kalg/lgot/lgin`、
+      `ls00→ksng`）は参照先がレースのベース DAT ではなく、ロード済みの顔 (`ROM\27\87` 等)・
+      胴 (`ROM\28\7` 等)・遠隔 (`ROM\31\82` 等)・武器 DAT に含まれるため、コンテキスト DAT で解決する。
+      未装備パーツにのみ存在する参照（例: `chlg` は投擲武器 `ROM\31\83`〜`87` のみ）は、
+      そのパーツを装備してロードした場合だけ解決し、それ以外は no-op。
+    - `EffectSystem::SetScheduleContextDats(const char* const* relDatPaths, int count)` で
+      コンテキスト DAT を差し替える（PC スロットを停止してから読み込み直す）。
+      ModelTest は `PcLoadout` の DNO（race/face/head/body/hands/legs/feet/weaponR/weaponL/weaponRanged）から
+      相対 DAT パスを構築して設定し、起動時と `ReloadPcAsset` の停止後に更新する。
+    - Effect タブ（`targetScheduleOwnFile = false`）の `0x57` は従来どおり `worldContext` のみを参照する。
   - `void StopScheduleEffect(bool targetIsPc)`: 指定スロットを停止（未初期化・再生なしでも安全）。
   - スロットは `GetActiveEffects` に現れず、同時再生数（`kMaxActiveEffects` = 8 件）に数えない。
     `RemoveAllEffects` / `SetTargetScheduleDat` / カテゴリ切替では停止せず、`Shutdown` で停止する。
@@ -144,6 +163,10 @@ Schedule 再生でモーション＋エフェクトを AltanaView と同等に�
   4. Reset ボタン: 一時停止中で Schedule ラジオ選択中なら `Play*Motion` でモーションから再生し直し、
      `Play*ScheduleEffect` でエフェクトも再開する（Motion 行は `Seek(0)`）。
   5. 別 Schedule 切替: `Play*Motion` の成否に依らずスロットを選択中 Schedule に合わせ、一時停止中は停止。
+  6. Schedule 行の Play ボタン（`Play*Item`）: モーション再生（`Play*Motion(..., true)`）が失敗しても
+     エフェクト開始（`Play*ScheduleEffect`）に成功すれば再生成功として扱い、ラジオを Schedule に切り替えて
+     一時停止を解除する（モーションキューを持たず音声・エフェクトのみの Schedule、例: NPC `vsng` 用）。
+     モーション・エフェクトの両方が失敗した場合のみ再生失敗として状態を変更しない。
 - **再生中フラグ**: `EwhM_Core` の `AnimationPlayer::Advance` は非ループ再生が終端に達したら
   `playing = false` にする（最終ポーズは保持）。Schedule 1 回再生の終了後は `IsPlaying() == false` になる。
 - **装備・本体変更時の再読込**: `ReloadPcAsset` / `ReloadNpcAsset` は再読込前の再生状態
@@ -177,7 +200,12 @@ Schedule 再生でモーション＋エフェクトを AltanaView と同等に�
   AltanaView の PC タブ `shwh` と見た目が一致する。
 - ModelTest PC タブ Action `(Battle)` で `ati0` を再生すると、モーションとともに `ROM\10\0.DAT` の
   `skaz` 音声（soundNo=6036）が再生される（`StartScheduleEffect OK` / `SoundPlay` をログで確認）。
+- ModelTest PC タブの Basic Schedule（例: `gur1`/`lhit`/`ls06`）で `0x57` 参照（`sdam`/`eflg`/`kalg` 等）が
+  ロード済みパーツ／武器 DAT から解決される。`SetScheduleContextDats` と 0x57 コンテキスト検索の単体テストを追加する。
 - ModelTest NPC タブでも Schedule 再生でモーション＋エフェクトが出る。
+- NPC `1-309-021`（`ROM\309\21.DAT`）の `ati0` は `0x57 skaz` をモデル DAT から解決し、
+  type-7 `skaz` 内の `0x0A skaz`（soundNo=6036）が再生される（`1-309-*` で `0x57` を使う 54 モデルが対象）。
+  op `0x57` をモデル DAT から解決する単体テストを追加する。
 - Schedule は 1 回再生後に最終ポーズを保持し、Motion はループする。
 - Stop／Reset／Schedule 切替／PC レース変更／NPC 変更／再読込でエフェクトが残らない。
   1 回再生が終了した後に装備を変更しても音声だけが再開しない。再生中に装備を変更すると

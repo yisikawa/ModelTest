@@ -63,8 +63,8 @@
 └──────────────────────────────────┘
 ```
 
-- 使用コントロール: `IDC_COMBO1`〜`IDC_COMBO7`, `IDC_COMBO10`〜`IDC_COMBO12`, `IDC_COMBO_SCHEDULESET`(新規), `IDC_COMBO_MOTIONSET`(新規), `IDC_COMBO8`(Sched/Motion それぞれに別コンボを用意: モーション一覧は既存 `IDC_COMBO8`、スケジュール一覧は新規)、`IDC_RADIO_SCHEDULE` / `IDC_RADIO_MOTION`(新規)、行ごとの件数ラベル(`/ 67`)と Play ボタン(新規)、Action グループ下部の Stop / Reset ボタン(`IDC_BTN_STOP_PC` / `IDC_BTN_RESET_PC`、新規)。Play は AltanaView と同様に Schedule 行・Motion 行それぞれに置く。
-- 上部の 2 つのコンボは左がスケジュール種別、右がモーション種別。項目は `(Basic)` / `(Battle)` / `(Emote)` / `(WS)` とし、それぞれ `MotionSet::Default` / `Battle` / `Emote` / `WeaponSkill` に対応付ける。
+- 使用コントロール: `IDC_COMBO1`〜`IDC_COMBO7`, `IDC_COMBO10`〜`IDC_COMBO12`, `IDC_COMBO_SCHEDULESET`(新規・Action 種別の単一コンボ), `IDC_COMBO8`(Sched/Motion それぞれに別コンボを用意: モーション一覧は既存 `IDC_COMBO8`、スケジュール一覧は新規)、`IDC_RADIO_SCHEDULE` / `IDC_RADIO_MOTION`(新規)、行ごとの件数ラベル(`/ 67`)と Play ボタン(新規)、Action グループ下部の Stop / Reset ボタン(`IDC_BTN_STOP_PC` / `IDC_BTN_RESET_PC`、新規)。Play は AltanaView と同様に Schedule 行・Motion 行それぞれに置く。
+- 上部の Action 種別コンボは 1 つに統合し、Schedule と Motion の両方へ同じ種別を適用する。項目は `(Basic)` / `(Battle)` / `(Emote)` / `(WS)` とし、それぞれ `MotionSet::Default` / `Battle` / `Emote` / `WeaponSkill` に対応付ける。
 - 種別コンボの選択変更時は現状のラジオ変更時と同じく `EnsureMotionSet` → 該当一覧コンボの再構築 → 先頭項目の再生を行う。
 - ラジオ `Schedule` / `Motion` はどちらの一覧を再生対象にするかの切り替え。選択中の行の Play がその一覧の項目を再生する。
 - Schedule / Motion ラジオはリソース上で隣接配置して同一ラジオグループにする。`WM_COMMAND` では `IsDlgButtonChecked` ではなく通知元のコントロール ID(`LOWORD(wParam)`)で再生する行を判定する(クリック時に他方のチェックが外れる順序に依存しないため)。

@@ -358,11 +358,13 @@ static bool PlayNpcMotion( AppState& app, const std::string& name, bool schedule
 // カタログに無い・エフェクト無しのスケジュールは失敗するが無視する（モーションのみ継続）。
 // StartScheduleEffect はカタログ非掲載時に停止せず失敗するため、先にスロットを停止して
 // 前のスケジュールのエフェクトが残らないようにする。
-static void PlayPcScheduleEffect( AppState& app, const std::string& scheduleName )
+static bool PlayPcScheduleEffect( AppState& app, const std::string& scheduleName )
 {
-	if ( !app.effects || !app.pcAsset ) return;
+	if ( !app.effects || !app.pcAsset ) return false;
 	app.effects->StopScheduleEffect( true );
-	app.effects->StartScheduleEffect( app.pcAsset->GetBaseDatPath().c_str(), scheduleName.c_str(), true );
+	const ewhm::Result r =
+		app.effects->StartScheduleEffect( app.pcAsset->GetBaseDatPath().c_str(), scheduleName.c_str(), true );
+	return r.ok;
 }
 
 static void StopPcScheduleEffect( AppState& app )
@@ -370,16 +372,54 @@ static void StopPcScheduleEffect( AppState& app )
 	if ( app.effects ) app.effects->StopScheduleEffect( true );
 }
 
-static void PlayNpcScheduleEffect( AppState& app, const std::string& scheduleName )
+static bool PlayNpcScheduleEffect( AppState& app, const std::string& scheduleName )
 {
-	if ( !app.effects || !app.npcAsset ) return;
+	if ( !app.effects || !app.npcAsset ) return false;
 	app.effects->StopScheduleEffect( false );
-	app.effects->StartScheduleEffect( app.npcAsset->GetBaseDatPath().c_str(), scheduleName.c_str(), false );
+	const ewhm::Result r =
+		app.effects->StartScheduleEffect( app.npcAsset->GetBaseDatPath().c_str(), scheduleName.c_str(), false );
+	return r.ok;
 }
 
 static void StopNpcScheduleEffect( AppState& app )
 {
 	if ( app.effects ) app.effects->StopScheduleEffect( false );
+}
+
+// DNO → ffxiDir 相対 DAT パス（PC パーツ/武器の 0x57 コンテキスト用）
+static std::string RelDatPathFromDno( ewhm::Dno dno )
+{
+	const unsigned rom = (unsigned)HIWORD( dno );
+	const unsigned low = (unsigned)LOWORD( dno );
+	if ( rom < 1 || rom > 9 ) return std::string();
+	char prefix[16];
+	if ( rom == 1 ) strcpy( prefix, "ROM" );
+	else sprintf( prefix, "ROM%u", rom );
+	char buf[64];
+	sprintf( buf, "%s\\%u\\%u.DAT", prefix, low / 0x80u, low % 0x80u );
+	return std::string( buf );
+}
+
+// PC のロード済みパーツ/武器 DAT をモデル Schedule の 0x57 解決コンテキストとして設定する。
+// SetScheduleContextDats は PC スロットを停止してから差し替えるため、再読込時は停止後に呼ぶ。
+static void UpdatePcScheduleContextDats( AppState& app )
+{
+	if ( !app.effects ) return;
+	const ewhm::Dno dnos[] = {
+		app.pcLoadout.race, app.pcLoadout.face, app.pcLoadout.head, app.pcLoadout.body,
+		app.pcLoadout.hands, app.pcLoadout.legs, app.pcLoadout.feet,
+		app.pcLoadout.weaponR, app.pcLoadout.weaponL, app.pcLoadout.weaponRanged
+	};
+	std::vector<std::string> paths;
+	for ( size_t i = 0; i < sizeof( dnos ) / sizeof( dnos[0] ); ++i ) {
+		std::string rel = RelDatPathFromDno( dnos[i] );
+		if ( rel.empty() ) continue;
+		if ( std::find( paths.begin(), paths.end(), rel ) == paths.end() )
+			paths.push_back( rel );
+	}
+	std::vector<const char*> ptrs;
+	for ( size_t i = 0; i < paths.size(); ++i ) ptrs.push_back( paths[i].c_str() );
+	app.effects->SetScheduleContextDats( ptrs.empty() ? NULL : &ptrs[0], (int)ptrs.size() );
 }
 
 // 表示状態を dispBoth / pcActive から反映する。
@@ -480,8 +520,6 @@ static void UpdatePcActionCombos( AppState& app, HWND dlg )
 
 	SendMessage( GetDlgItem( dlg, IDC_COMBO_SCHEDULESET ), CB_SETCURSEL,
 	             (WPARAM)ComboSelFromMotionSet( app.pcScheduleSet ), 0L );
-	SendMessage( GetDlgItem( dlg, IDC_COMBO_MOTIONSET ), CB_SETCURSEL,
-	             (WPARAM)ComboSelFromMotionSet( app.pcMotionSet ), 0L );
 
 	const std::string desiredMotion = GetComboText( dlg, IDC_COMBO8 );
 	const std::string desiredSched  = GetComboText( dlg, IDC_COMBO_SCHED_PC );
@@ -545,14 +583,16 @@ static void PlayPcItem( AppState& app, bool schedule )
 	if ( !app.dialog ) return;
 	const std::string name = GetComboText( app.dialog, schedule ? IDC_COMBO_SCHED_PC : IDC_COMBO8 );
 	if ( name.empty() ) return;
-	if ( !PlayPcMotion( app, name, schedule ) ) {
-		// スケジュール再生に失敗しても旧スケジュールのエフェクトを残さない
-		// （モーション失敗時は旧アニメーションが継続するためスロットは変更しない）
-		if ( schedule ) StopPcScheduleEffect( app );
-		return;
+	if ( schedule ) {
+		// モーションキューを持たない Schedule（音声・エフェクトのみ等）でも
+		// エフェクトを開始できれば再生成功として扱う。
+		const bool motionOk = PlayPcMotion( app, name, true );
+		const bool effectOk = PlayPcScheduleEffect( app, name );
+		if ( !motionOk && !effectOk ) return;
+	} else {
+		if ( !PlayPcMotion( app, name, false ) ) return;
+		StopPcScheduleEffect( app );
 	}
-	if ( schedule ) PlayPcScheduleEffect( app, name );
-	else            StopPcScheduleEffect( app );
 	CheckRadioButton( app.dialog, IDC_RADIO_SCHEDULE_PC, IDC_RADIO_MOTION_PC,
 	                  schedule ? IDC_RADIO_SCHEDULE_PC : IDC_RADIO_MOTION_PC );
 	app.animPaused = false;
@@ -565,14 +605,16 @@ static void PlayNpcItem( AppState& app, bool schedule )
 	if ( !app.dialog ) return;
 	const std::string name = GetComboText( app.dialog, schedule ? IDC_COMBO_SCHED_NPC : IDC_COMBO9 );
 	if ( name.empty() ) return;
-	if ( !PlayNpcMotion( app, name, schedule ) ) {
-		// スケジュール再生に失敗しても旧スケジュールのエフェクトを残さない
-		// （モーション失敗時は旧アニメーションが継続するためスロットは変更しない）
-		if ( schedule ) StopNpcScheduleEffect( app );
-		return;
+	if ( schedule ) {
+		// モーションキューを持たない Schedule（音声・エフェクトのみ等）でも
+		// エフェクトを開始できれば再生成功として扱う。
+		const bool motionOk = PlayNpcMotion( app, name, true );
+		const bool effectOk = PlayNpcScheduleEffect( app, name );
+		if ( !motionOk && !effectOk ) return;
+	} else {
+		if ( !PlayNpcMotion( app, name, false ) ) return;
+		StopNpcScheduleEffect( app );
 	}
-	if ( schedule ) PlayNpcScheduleEffect( app, name );
-	else            StopNpcScheduleEffect( app );
 	CheckRadioButton( app.dialog, IDC_RADIO_SCHEDULE_NPC, IDC_RADIO_MOTION_NPC,
 	                  schedule ? IDC_RADIO_SCHEDULE_NPC : IDC_RADIO_MOTION_NPC );
 	app.animPaused = false;
@@ -592,7 +634,7 @@ static const int kTabPcControls[] = {
 	IDC_STATIC_PC_WEAPON_R, IDC_STATIC_PC_WEAPON_L, IDC_STATIC_PC_WEAPON_RANGED,
 	IDC_COMBO10, IDC_COMBO11, IDC_COMBO12,
 	IDC_GRP_PC_ACTION,
-	IDC_COMBO_SCHEDULESET, IDC_COMBO_MOTIONSET,
+	IDC_COMBO_SCHEDULESET,
 	IDC_RADIO_SCHEDULE_PC, IDC_COMBO_SCHED_PC, IDC_STATIC_SCHED_COUNT_PC, IDC_BTN_SCHED_PLAY_PC,
 	IDC_RADIO_MOTION_PC, IDC_COMBO8, IDC_STATIC_MOTION_COUNT_PC, IDC_BTN_MOTION_PLAY_PC,
 	IDC_BTN_STOP_PC, IDC_BTN_RESET_PC,
@@ -1214,6 +1256,7 @@ int __stdcall WinMain( HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show )
 	if ( app.effects && app.pcAsset ) {
 		// ターゲットスケジュール DAT は PC ベース DAT から解決する（失敗は onLog で警告済み）
 		app.effects->SetTargetScheduleDat( app.pcAsset->GetBaseDatPath().c_str() );
+		UpdatePcScheduleContextDats( app );
 	}
 	app.renderer.SetEffectPass( [&app]( ID3D11DeviceContext*, const D3DXMATRIX&, const D3DXMATRIX& ) {
 		if ( app.effects ) app.effects->Render();
@@ -1509,6 +1552,7 @@ static void ReloadPcAsset( AppState& app, HWND dlg )
 	// 旧アセットの baseDat で再生中のスケジュールエフェクトを停止する。
 	// Schedule 選択中なら下の再再生経路で新しい baseDat を使って開始し直す。
 	StopPcScheduleEffect( app );
+	UpdatePcScheduleContextDats( app );
 
 	if ( app.effects ) {
 		// 新アセットのベース DAT にターゲットスケジュール DAT を差し替える
@@ -1751,7 +1795,6 @@ LRESULT CALLBACK Dlg2Proc( HWND in_hWnd, UINT in_Message, WPARAM in_wParam, LPAR
 			}
 			SendMessage(GetDlgItem(in_hWnd, IDC_COMBO31), CB_SETCURSEL, (WPARAM)0, 0L);
 			FillMotionSetCombo(in_hWnd, IDC_COMBO_SCHEDULESET);
-			FillMotionSetCombo(in_hWnd, IDC_COMBO_MOTIONSET);
 			UpdatePcActionCombos(*app, in_hWnd);
 			UpdateNpcActionCombos(*app, in_hWnd);
 			SetTimer(in_hWnd, IDC_TIMER_ANIM, 100, NULL);
@@ -1789,21 +1832,10 @@ LRESULT CALLBACK Dlg2Proc( HWND in_hWnd, UINT in_Message, WPARAM in_wParam, LPAR
 					break;
 				case IDC_COMBO_SCHEDULESET:
 					if (HIWORD(in_wParam) == CBN_SELCHANGE) {
-						// PC のスケジュール種別（左コンボ: pcScheduleSet のみ更新）
+						// PC の Action 種別（Schedule / Motion 共通の 1 コンボ）
 						const int setSel = (int)SendMessage(GetDlgItem(in_hWnd, IDC_COMBO_SCHEDULESET), CB_GETCURSEL, 0, 0L);
 						app->pcScheduleSet = MotionSetFromComboSel(setSel);
-						UpdatePcActionCombos(*app, in_hWnd);
-						const bool schedule = (IsDlgButtonChecked(in_hWnd, IDC_RADIO_SCHEDULE_PC) == BST_CHECKED);
-						if (!GetComboText(in_hWnd, schedule ? IDC_COMBO_SCHED_PC : IDC_COMBO8).empty())
-							PlayPcItem(*app, schedule);
-						UpdateAnimControlState(*app, in_hWnd);
-					}
-					break;
-				case IDC_COMBO_MOTIONSET:
-					if (HIWORD(in_wParam) == CBN_SELCHANGE) {
-						// PC のモーション種別（右コンボ: pcMotionSet のみ更新）
-						const int setSel = (int)SendMessage(GetDlgItem(in_hWnd, IDC_COMBO_MOTIONSET), CB_GETCURSEL, 0, 0L);
-						app->pcMotionSet = MotionSetFromComboSel(setSel);
+						app->pcMotionSet = app->pcScheduleSet;
 						UpdatePcActionCombos(*app, in_hWnd);
 						const bool schedule = (IsDlgButtonChecked(in_hWnd, IDC_RADIO_SCHEDULE_PC) == BST_CHECKED);
 						if (!GetComboText(in_hWnd, schedule ? IDC_COMBO_SCHED_PC : IDC_COMBO8).empty())

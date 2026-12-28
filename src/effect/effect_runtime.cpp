@@ -1,6 +1,74 @@
 // Imported from D:\projects\Palladium (branch DX11 @ 9184bdd)
 #include "palladium.h"
 #include "sound.h"
+#include <string>
+
+// Context DATs for model schedule op 0x57 (PC part/weapon files loaded by
+// the host). g_owned holds files loaded by SetModelScheduleContextDats.
+static std::vector<FFXIFile*> g_scheduleContextFiles;
+static std::vector<FFXIFile*> g_ownedScheduleContextFiles;
+static std::vector<std::string> g_scheduleContextPaths; // parallel to files (loaded)
+
+DATHEAD* FindModelScheduleContextChunk(DWORD id, int type, FFXIFile** usedFile)
+{
+    if (usedFile) *usedFile = NULL;
+    for (size_t i = 0; i < g_scheduleContextFiles.size(); i++) {
+        FFXIFile* f = g_scheduleContextFiles[i];
+        if (!f) continue;
+        DATHEAD* h = f->FindChunk(id, type);
+        if (h) {
+            if (usedFile) *usedFile = f;
+            return h;
+        }
+    }
+    return NULL;
+}
+
+const char* GetModelScheduleContextPath(FFXIFile* file)
+{
+    if (!file) return NULL;
+    for (size_t i = 0; i < g_scheduleContextFiles.size() && i < g_scheduleContextPaths.size(); i++) {
+        if (g_scheduleContextFiles[i] == file)
+            return g_scheduleContextPaths[i].c_str();
+    }
+    return NULL;
+}
+
+void ClearModelScheduleContextDats(void)
+{
+    for (size_t i = 0; i < g_ownedScheduleContextFiles.size(); i++)
+        delete g_ownedScheduleContextFiles[i];
+    g_ownedScheduleContextFiles.clear();
+    g_scheduleContextFiles.clear();
+    g_scheduleContextPaths.clear();
+}
+
+void SetModelScheduleContextFiles(FFXIFile* const* files, int count)
+{
+    ClearModelScheduleContextDats();
+    if (!files || count <= 0) return;
+    for (int i = 0; i < count; i++) {
+        if (files[i]) g_scheduleContextFiles.push_back(files[i]);
+    }
+}
+
+bool SetModelScheduleContextDats(const char* const* relDatPaths, int count)
+{
+    ClearModelScheduleContextDats();
+    if (!relDatPaths || count <= 0) return true;
+    for (int i = 0; i < count; i++) {
+        if (!relDatPaths[i] || relDatPaths[i][0] == '\0') continue;
+        FFXIFile* f = new FFXIFile();
+        if (f->LoadDirect(relDatPaths[i])) {
+            g_ownedScheduleContextFiles.push_back(f);
+            g_scheduleContextFiles.push_back(f);
+            g_scheduleContextPaths.push_back(relDatPaths[i]);
+        } else {
+            delete f;
+        }
+    }
+    return !g_scheduleContextFiles.empty();
+}
 #include "effect_elements.h"
 #include "effect_channel.h"
 #include "EffectSupport.h"
@@ -1256,6 +1324,7 @@ static Effect* CreateSubSchedule(Effect* world, BYTE* chunk,
     sub->transformRoot = world->transformRoot;
     sub->targetUsesPc = world->targetUsesPc;
     sub->targetScheduleOwnFile = world->targetScheduleOwnFile;
+    sub->targetScheduleUseContext = world->targetScheduleUseContext;
     SetupMainChunk(sub, chunk);
     world->subEffects.push_back(sub);
     return sub;
@@ -1269,7 +1338,30 @@ static BYTE* ResolveSubChunk(Effect* e, DWORD id, int op,
     FileContext* fc = NULL;
     BYTE* chunk = NULL;
     if (op == 0x57) {
-        // F-12: 0x57 resolves from the world context only.
+        // Model schedule effects (own-file mode): nested world-action
+        // sub-schedules (e.g. NPC ati0 -> skaz, PC part hit effects) resolve
+        // from the model's own DAT (sourceDat/baseDat), then the optional
+        // PC part/weapon context DATs, then the shared DAT.
+        if (e->targetScheduleOwnFile) {
+            FFXIFile* used = NULL;
+            DATHEAD* dat = NULL;
+            if (e->file) {
+                dat = e->file->FindChunk(id, 7);
+                if (dat) used = e->file;
+            }
+            if (!dat && e->targetScheduleUseContext)
+                dat = FindModelScheduleContextChunk(id, 7, &used);
+            if (!dat && g_sharedReady && e->file != &g_sharedFile) {
+                dat = g_sharedFile.FindChunk(id, 7);
+                if (dat) used = &g_sharedFile;
+            }
+            if (dat && used) {
+                if (outUsedFile) *outUsedFile = used;
+                return (BYTE*)dat;
+            }
+            return NULL;
+        }
+        // F-12: Effect-tab 0x57 resolves from the world context only.
         if (ResolveRuntimeChunk(e->worldContext, id, 7, &fc, &chunk) && chunk)
             return chunk;
         return NULL;

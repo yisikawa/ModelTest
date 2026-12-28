@@ -523,6 +523,7 @@ struct Effect
     bool            targetScheduleEnabled = false;
     bool            targetUsesPc = false; // 0x3C target-schedule subtree draws with the PC matrix
     bool            targetScheduleOwnFile = false; // 0x3C resolves from e->file, ctx = e->fileContext
+    bool            targetScheduleUseContext = false; // model schedule 0x57 also searches context DATs
     float           remainingTime = 0.0f;
     bool            done = false;
     AltanaTransformRoot* transformRoot = NULL;
@@ -633,6 +634,13 @@ BOOL BuildTargetScheduleContext(void);
 FileContext* GetTargetScheduleContext(void);
 BOOL LoadTargetScheduleFile(const char* relDatPath);
 DATHEAD* FindChunkFallback(FFXIFile* primary, DWORD id, int type, FFXIFile** usedFile);
+
+// Model schedule (PC/ModelTest) op 0x57 context DATs: loaded part/weapon files.
+void ClearModelScheduleContextDats(void);
+void SetModelScheduleContextFiles(FFXIFile* const* files, int count);
+bool SetModelScheduleContextDats(const char* const* relDatPaths, int count);
+DATHEAD* FindModelScheduleContextChunk(DWORD id, int type, FFXIFile** usedFile);
+const char* GetModelScheduleContextPath(FFXIFile* file);
 ChunkView GetChunkView(const BYTE* chunk, const FFXIFile* owner);
 bool EqualId16NoCase(const void* a, const void* b);
 BYTE* FindTextureChunkById16(FFXIFile* file, const void* id16,

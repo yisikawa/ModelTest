@@ -344,6 +344,7 @@ void EffectSystem::Shutdown()
     m_impl->StopSlot(m_impl->pcSchedule);
     m_impl->StopSlot(m_impl->npcSchedule);
     ClearTargetScheduleFile();
+    ClearModelScheduleContextDats();
     m_impl->targetSchedulePath.clear();
     D3DXMatrixIdentity(&m_impl->pcTarget);
     D3DXMatrixIdentity(&m_impl->npcTarget);
@@ -526,6 +527,17 @@ int EffectSystem::FindScheduleEffect(const char* baseDatRelPath, const char* sch
     return -1;
 }
 
+Result EffectSystem::SetScheduleContextDats(const char* const* relDatPaths, int count)
+{
+    if (!m_impl || !m_impl->initialized)
+        return Result{false, "EffectSystem is not initialized"};
+    // Active PC schedule effects may reference the old context DAT buffers.
+    m_impl->StopSlot(m_impl->pcSchedule);
+    if (!SetModelScheduleContextDats(relDatPaths, count))
+        return Result{false, "Failed to load schedule context DATs"};
+    return Result{true, {}};
+}
+
 Result EffectSystem::StartScheduleEffect(const char* baseDatRelPath, const char* schedule4, bool targetIsPc)
 {
     if (!m_impl || !m_impl->initialized)
@@ -585,6 +597,8 @@ Result EffectSystem::StartScheduleEffect(const char* baseDatRelPath, const char*
     }
     // Model schedules resolve op 0x3C inside the model's own base DAT.
     effect->targetScheduleOwnFile = true;
+    // PC model schedules also search the PC part/weapon context DATs for 0x57.
+    effect->targetScheduleUseContext = targetIsPc;
     slot.effect = std::move(effect);
     slot.scheduler = ewhm_effect_internal::StepScheduler();
     slot.schedule = schedule;

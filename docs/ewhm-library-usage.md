@@ -427,6 +427,8 @@ effects.StopScheduleEffect( true );    // PC スロットを停止（NPC は fal
 - Effect タブとの独立性: スロットは `GetActiveEffects` に現れず、同時再生数（`kMaxActiveEffects` = 8 件）にも数えません。`RemoveEffect` / `RemoveAllEffects` / `RestartAllEffects` / `SetEffectSchedule`・カテゴリ切替・`SetTargetScheduleDat`（PC ベース DAT の差し替え）では停止しないため、Effect タブの再生と PC／NPC の Schedule 再生を同時に行えます。
 - 追従行列: PC スロットは `SetTargetTransforms` の `pcWorld`、NPC スロットは `npcWorld` に描画されます。スロット内の `0x3C` サブスケジュールも同じスロットの行列を使います。API にカテゴリ判定・ボーン指定はないので、ホストが `pcInst` の Transform（または Bone）行列を渡してください。ModelTest は Effect タブの Bone コンボで選んだボーン（Root (Transform) またはボーン番号、範囲外は Root）の行列を `SetTargetTransforms` に渡すため、PC／NPC スロットの Schedule エフェクトも同じ Bone コンボに追従します。
 - op `0x3C` の解決: スロット再生では、まず自モデルのベース DAT の type-7 → 共有 `ROM\0\0.DAT` の type-7 の順で解決し、どちらにも無い場合のみ `SetTargetScheduleDat` で設定されたターゲットスケジュール DAT（未設定なら共有のみ）を参照し、それでも無ければ no-op です。子サブスケジュールにも同じ解決モードが継承されます。
+- op `0x57` の解決: スロット再生（`targetScheduleOwnFile = true`）では、`0x03` と同様にタイムラインを継続したままサブスケジュールを生成します。探索順は自モデルのベース DAT（`sourceDat` を含む読み込み DAT）の type-7 → PC スロットの場合は `SetScheduleContextDats` で設定したコンテキスト DAT（PC のロード済みパーツ／武器 DAT）の type-7 → 共有 `ROM\0\0.DAT` の type-7 です（例: NPC `ati0` の `0x57 skaz` → モデル DAT 内の type-7 `skaz` → `0x0A skaz` → type-`0x3D` チャンクの soundNo で発音。PC `gur1` の `0x57 sdam` はロード済み胴 DAT 等から解決）。Effect タブの `0x57` は従来どおり `worldContext` のみ参照します。
+- `SetScheduleContextDats( relDatPaths, count )`: PC モデルスケジュールの `0x57` 用コンテキスト DAT を差し替えます。既存の PC スロットを停止してから読み込み直します。`count <= 0` または NULL でクリア。読み込めた DAT が 0 件の場合は失敗を返します。ModelTest は `PcLoadout` のパーツ／武器 DNO から構築した相対 DAT パスを起動時と PC 再読込時に設定します。
 - `Update` / `Render` は Effect タブのインスタンスと一緒にスロットも処理するため、ホスト側で追加の呼び出しは不要です。
 
 ### スケジュールエフェクトカタログの生成
@@ -501,7 +503,7 @@ void Frame( app::AppRenderer& renderer, ewhm::Scene& scene, ewhm::EffectSystem& 
 - **device / context の所有権**: device / context はホストが所有し、`Initialize` から `Shutdown` まで有効である必要があります。
 - **同時再生数・配置**: Effect タブのインスタンスの同時再生は最大 `kMaxActiveEffects`（8）件です（PC／NPC のモデルスケジュールスロットは別枠）。既定の描画ルート行列は単位行列（ワールド原点）で、`SetTargetTransforms` で渡した PC / NPC の行列（Transform またはボーン行列）へカテゴリ別に追従します（スロットは PC スロット = PC 行列、NPC スロット = NPC 行列）。
 - **ターゲットスケジュール**: 常時有効です。PC ベースモデル DAT にしか無いスケジュール（`shwh` 等）は `SetTargetScheduleDat` で PC ベース DAT を設定しないと再生されません（共有 DAT のみ参照）。
-- **モデルスケジュールエフェクト**: PC／NPC 各 1 スロットで、Effect タブの同時再生数（8 件）とは別枠です。事前生成カタログが必要で、カタログに無い・`effectPlayable = false` の Schedule はエフェクトなし（モーションのみ）になります。スロットの `0x3C` はまず自モデルのベース DAT → 共有 `ROM\0\0.DAT` の順で解決し、どちらにも無い場合のみ `SetTargetScheduleDat` で設定されたターゲットスケジュール DAT（未設定なら共有のみ）を参照し、それでも無ければ no-op です。
+- **モデルスケジュールエフェクト**: PC／NPC 各 1 スロットで、Effect タブの同時再生数（8 件）とは別枠です。事前生成カタログが必要で、カタログに無い・`effectPlayable = false` の Schedule はエフェクトなし（モーションのみ）になります。スロットの `0x3C` はまず自モデルのベース DAT → 共有 `ROM\0\0.DAT` の順で解決し、どちらにも無い場合のみ `SetTargetScheduleDat` で設定されたターゲットスケジュール DAT（未設定なら共有のみ）を参照し、それでも無ければ no-op です。スロットの `0x57` は自モデルのベース DAT（`sourceDat` 含む）の type-7 → PC スロットの場合は `SetScheduleContextDats` のコンテキスト DAT → 共有 `ROM\0\0.DAT` の順で解決します。
 - **描画対象**: 4面図・シャドウパスにはエフェクトは描画されません。
 
 ## シナリオ

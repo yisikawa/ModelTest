@@ -5,7 +5,7 @@ ROM\27\82.DAT	atb0	0	0	0	0			ヒューム♂ atb0
 ROM\27\82.DAT	atf0	1	783	47	3	dada@ROM\0\0.DAT,atpr@ROM\0\0.DAT,crtl@ROM\0\0.DAT,dam0@ROM\0\0.DAT	ROM\10\0.DAT	ヒューム♂ atf0
 ROM\27\82.DAT	ati0	1	1033	62	3	aloc@ROM\0\0.DAT,dada@ROM\0\0.DAT,atpr@ROM\0\0.DAT,crtl@ROM\0\0.DAT,dam0@ROM\0\0.DAT	ROM\10\0.DAT	ヒューム♂ ati0
 ROM\27\82.DAT	ati1	1	1000	60	3	aloc@ROM\0\0.DAT,dada@ROM\0\0.DAT,atpr@ROM\0\0.DAT,crtl@ROM\0\0.DAT,dam0@ROM\0\0.DAT	ROM\10\0.DAT	ヒューム♂ ati1
-ROM\27\82.DAT	atk0	1	33	2	3	hwat@ROM\0\0.DAT	ROM\10\0.DAT	ヒューム♂ atk0
+ROM\27\82.DAT	atk0	1	33	2	3	hwat@ROM\0\0.DAT,vatk@ROM\10\0.DAT	ROM\10\0.DAT	ヒューム♂ atk0
 ROM\27\82.DAT	atl0	0	0	0	0			ヒューム♂ atl0
 ROM\27\82.DAT	atr0	0	0	0	0			ヒューム♂ atr0
 ROM\27\82.DAT	cabk	1	10000	600	0	hwmg@ROM\0\0.DAT,ner1@ROM\0\0.DAT		ヒューム♂ cabk
@@ -19,7 +19,7 @@ ROM\27\82.DAT	casm	1	10000	600	0	hwmg@ROM\0\0.DAT,ner4@ROM\0\0.DAT		ヒューム
 ROM\27\82.DAT	caso	1	10000	600	0	ner5@ROM\0\0.DAT		ヒューム♂ caso
 ROM\27\82.DAT	cast	0	16	1	0			ヒューム♂ cast
 ROM\27\82.DAT	cawh	1	10000	600	0	hwmg@ROM\0\0.DAT,ner2@ROM\0\0.DAT		ヒューム♂ cawh
-ROM\27\82.DAT	chit	0	16	1	0			ヒューム♂ chit
+ROM\27\82.DAT	chit	1	1016	61	0	se h@ROM\29\20.DAT,ef h@ROM\29\20.DAT,hit1@ROM\0\0.DAT		ヒューム♂ chit
 ROM\27\82.DAT	cnb0	0	0	0	0			ヒューム♂ cnb0
 ROM\27\82.DAT	cnf0	0	0	0	0			ヒューム♂ cnf0
 ROM\27\82.DAT	cni0	0	0	0	0			ヒューム♂ cni0
@@ -27,31 +27,31 @@ ROM\27\82.DAT	cnl0	0	0	0	0			ヒューム♂ cnl0
 ROM\27\82.DAT	cnr0	0	0	0	0			ヒューム♂ cnr0
 ROM\27\82.DAT	cnt0	0	0	0	0			ヒューム♂ cnt0
 ROM\27\82.DAT	corp	0	16	1	0			ヒューム♂ corp
-ROM\27\82.DAT	damg	0	50	3	0			ヒューム♂ damg
-ROM\27\82.DAT	dead	0	1950	117	0			ヒューム♂ dead
-ROM\27\82.DAT	gur1	0	50	3	0			ヒューム♂ gur1
+ROM\27\82.DAT	damg	1	50	3	0	sdam@ROM\28\7.DAT,vdam@ROM\27\87.DAT		ヒューム♂ damg
+ROM\27\82.DAT	dead	1	1950	117	0	vded@ROM\27\87.DAT		ヒューム♂ dead
+ROM\27\82.DAT	gur1	1	50	3	0	sdam@ROM\28\7.DAT,vdam@ROM\27\87.DAT		ヒューム♂ gur1
 ROM\27\82.DAT	gurd	0	16	1	0			ヒューム♂ gurd
 ROM\27\82.DAT	in 0	0	0	0	0			ヒューム♂ in 0
 ROM\27\82.DAT	init	1	16	1	0	hwpc@ROM\0\0.DAT		ヒューム♂ init
 ROM\27\82.DAT	kf&h	0	16	1	0			ヒューム♂ kf&h
-ROM\27\82.DAT	lc00	0	1016	61	0			ヒューム♂ lc00
+ROM\27\82.DAT	lc00	1	1516	91	0	vsng@ROM\27\87.DAT		ヒューム♂ lc00
 ROM\27\82.DAT	lc01	1	10000	600	0	hwso@ROM\0\0.DAT		ヒューム♂ lc01
 ROM\27\82.DAT	lc02	1	10000	600	0	hwso@ROM\0\0.DAT		ヒューム♂ lc02
-ROM\27\82.DAT	lc03	0	933	56	0			ヒューム♂ lc03
-ROM\27\82.DAT	lc04	0	933	56	0			ヒューム♂ lc04
-ROM\27\82.DAT	lc05	0	933	56	0			ヒューム♂ lc05
-ROM\27\82.DAT	lc06	0	1950	117	0			ヒューム♂ lc06
+ROM\27\82.DAT	lc03	1	933	56	0	lgin@ROM\31\82.DAT		ヒューム♂ lc03
+ROM\27\82.DAT	lc04	1	933	56	0	lgin@ROM\31\82.DAT		ヒューム♂ lc04
+ROM\27\82.DAT	lc05	1	933	56	0	lgin@ROM\31\82.DAT		ヒューム♂ lc05
+ROM\27\82.DAT	lc06	1	1950	117	0	lgin@ROM\31\82.DAT		ヒューム♂ lc06
 ROM\27\82.DAT	lc10	1	10000	600	0	stgh@ROM\0\0.DAT,negh@ROM\0\0.DAT		ヒューム♂ lc10
 ROM\27\82.DAT	lc11	1	10000	600	0	stgc@ROM\0\0.DAT,negc@ROM\0\0.DAT		ヒューム♂ lc11
-ROM\27\82.DAT	ldam	0	50	3	0			ヒューム♂ ldam
-ROM\27\82.DAT	lhit	0	16	1	0			ヒューム♂ lhit
-ROM\27\82.DAT	ls00	0	1016	61	0			ヒューム♂ ls00
+ROM\27\82.DAT	ldam	1	50	3	0	sdam@ROM\28\7.DAT,vdam@ROM\27\87.DAT		ヒューム♂ ldam
+ROM\27\82.DAT	lhit	1	500	30	0	eflg@ROM\31\82.DAT,sho1@ROM\0\0.DAT,selg@ROM\31\82.DAT		ヒューム♂ lhit
+ROM\27\82.DAT	ls00	1	1016	61	0	ksng@ROM\27\87.DAT		ヒューム♂ ls00
 ROM\27\82.DAT	ls01	1	416	25	0	hwso@ROM\0\0.DAT		ヒューム♂ ls01
 ROM\27\82.DAT	ls02	1	416	25	0	hwso@ROM\0\0.DAT		ヒューム♂ ls02
-ROM\27\82.DAT	ls03	1	1300	78	0	hwso@ROM\0\0.DAT,ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT		ヒューム♂ ls03
-ROM\27\82.DAT	ls04	1	2400	144	0	hwso@ROM\0\0.DAT,ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT		ヒューム♂ ls04
-ROM\27\82.DAT	ls05	1	1183	71	0	hwso@ROM\0\0.DAT,ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT		ヒューム♂ ls05
-ROM\27\82.DAT	ls06	1	1133	68	0	hwso@ROM\0\0.DAT,ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT		ヒューム♂ ls06
+ROM\27\82.DAT	ls03	1	1300	78	0	hwso@ROM\0\0.DAT,kalg@ROM\31\82.DAT,ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT,lgot@ROM\31\82.DAT		ヒューム♂ ls03
+ROM\27\82.DAT	ls04	1	2400	144	0	hwso@ROM\0\0.DAT,kalg@ROM\31\82.DAT,ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT,lgot@ROM\31\82.DAT		ヒューム♂ ls04
+ROM\27\82.DAT	ls05	1	1183	71	0	hwso@ROM\0\0.DAT,kalg@ROM\31\82.DAT,ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT		ヒューム♂ ls05
+ROM\27\82.DAT	ls06	1	1133	68	0	hwso@ROM\0\0.DAT,kalg@ROM\31\82.DAT,ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT,lgot@ROM\31\82.DAT		ヒューム♂ ls06
 ROM\27\82.DAT	ls10	1	2100	126	0	eigh@ROM\0\0.DAT,stgh@ROM\0\0.DAT		ヒューム♂ ls10
 ROM\27\82.DAT	ls11	1	2100	126	0	stgc@ROM\0\0.DAT,eigc@ROM\0\0.DAT		ヒューム♂ ls11
 ROM\27\82.DAT	out0	0	0	0	0			ヒューム♂ out0
@@ -68,7 +68,7 @@ ROM\27\82.DAT	shit	1	666	40	0	hwmg@ROM\0\0.DAT,ssit@ROM\27\82.DAT,wash@ROM\0\0.D
 ROM\27\82.DAT	shlg	1	33	2	0	hwso@ROM\0\0.DAT,wash@ROM\0\0.DAT		ヒューム♂ shlg
 ROM\27\82.DAT	shnj	1	1766	106	0	hwmg@ROM\0\0.DAT,ner3@ROM\0\0.DAT,stnj@ROM\0\0.DAT,ssnj@ROM\27\82.DAT,wash@ROM\0\0.DAT		ヒューム♂ shnj
 ROM\27\82.DAT	shsm	1	10000	600	0	hwmg@ROM\0\0.DAT,eis2@ROM\0\0.DAT,stsm@ROM\0\0.DAT,sssm@ROM\27\82.DAT,wash@ROM\0\0.DAT		ヒューム♂ shsm
-ROM\27\82.DAT	shso	1	1683	101	0	stso@ROM\0\0.DAT,eis6@ROM\0\0.DAT,waso@ROM\0\0.DAT		ヒューム♂ shso
+ROM\27\82.DAT	shso	1	1683	101	0	stso@ROM\0\0.DAT,kf&h@ROM\27\82.DAT,ksng@ROM\27\87.DAT,eis6@ROM\0\0.DAT,waso@ROM\0\0.DAT		ヒューム♂ shso
 ROM\27\82.DAT	shwh	1	2350	141	0	hwmg@ROM\0\0.DAT,stwh@ROM\0\0.DAT,eis4@ROM\0\0.DAT,sswh@ROM\27\82.DAT,wash@ROM\0\0.DAT		ヒューム♂ shwh
 ROM\27\82.DAT	sit0	0	2016	121	0			ヒューム♂ sit0
 ROM\27\82.DAT	sit1	0	16	1	0			ヒューム♂ sit1
@@ -80,14 +80,14 @@ ROM\27\82.DAT	ssnj	0	1016	61	0			ヒューム♂ ssnj
 ROM\27\82.DAT	sssm	0	1350	81	0			ヒューム♂ sssm
 ROM\27\82.DAT	sswh	0	1016	61	0			ヒューム♂ sswh
 ROM\27\82.DAT	stnd	0	16	1	0			ヒューム♂ stnd
-ROM\27\82.DAT	sway	0	16	1	0			ヒューム♂ sway
+ROM\27\82.DAT	sway	1	16	1	0	vswy@ROM\27\87.DAT		ヒューム♂ sway
 ROM\32\58.DAT	@tl0	0	266	16	0			ヒューム♀ @tl0
 ROM\32\58.DAT	@tr0	0	266	16	0			ヒューム♀ @tr0
 ROM\32\58.DAT	atb0	0	0	0	0			ヒューム♀ atb0
 ROM\32\58.DAT	atf0	1	783	47	3	dada@ROM\0\0.DAT,atpr@ROM\0\0.DAT,crtl@ROM\0\0.DAT,dam0@ROM\0\0.DAT	ROM\10\0.DAT	ヒューム♀ atf0
 ROM\32\58.DAT	ati0	1	1033	62	3	aloc@ROM\0\0.DAT,dada@ROM\0\0.DAT,atpr@ROM\0\0.DAT,crtl@ROM\0\0.DAT,dam0@ROM\0\0.DAT	ROM\10\0.DAT	ヒューム♀ ati0
 ROM\32\58.DAT	ati1	1	1000	60	3	aloc@ROM\0\0.DAT,dada@ROM\0\0.DAT,atpr@ROM\0\0.DAT,crtl@ROM\0\0.DAT,dam0@ROM\0\0.DAT	ROM\10\0.DAT	ヒューム♀ ati1
-ROM\32\58.DAT	atk0	1	33	2	3	hwat@ROM\0\0.DAT	ROM\10\0.DAT	ヒューム♀ atk0
+ROM\32\58.DAT	atk0	1	33	2	3	hwat@ROM\0\0.DAT,vatk@ROM\10\0.DAT	ROM\10\0.DAT	ヒューム♀ atk0
 ROM\32\58.DAT	atl0	0	0	0	0			ヒューム♀ atl0
 ROM\32\58.DAT	atr0	0	0	0	0			ヒューム♀ atr0
 ROM\32\58.DAT	cabk	1	10000	600	0	hwmg@ROM\0\0.DAT,ner1@ROM\0\0.DAT		ヒューム♀ cabk
@@ -101,7 +101,7 @@ ROM\32\58.DAT	casm	1	10000	600	0	hwmg@ROM\0\0.DAT,ner4@ROM\0\0.DAT		ヒューム
 ROM\32\58.DAT	caso	1	10000	600	0	ner5@ROM\0\0.DAT		ヒューム♀ caso
 ROM\32\58.DAT	cast	0	16	1	0			ヒューム♀ cast
 ROM\32\58.DAT	cawh	1	10000	600	0	hwmg@ROM\0\0.DAT,ner2@ROM\0\0.DAT		ヒューム♀ cawh
-ROM\32\58.DAT	chit	0	16	1	0			ヒューム♀ chit
+ROM\32\58.DAT	chit	1	1016	61	0	se h@ROM\33\124.DAT,ef h@ROM\33\124.DAT,hit1@ROM\0\0.DAT		ヒューム♀ chit
 ROM\32\58.DAT	cnb0	0	0	0	0			ヒューム♀ cnb0
 ROM\32\58.DAT	cnf0	0	0	0	0			ヒューム♀ cnf0
 ROM\32\58.DAT	cni0	0	0	0	0			ヒューム♀ cni0
@@ -109,31 +109,31 @@ ROM\32\58.DAT	cnl0	0	0	0	0			ヒューム♀ cnl0
 ROM\32\58.DAT	cnr0	0	0	0	0			ヒューム♀ cnr0
 ROM\32\58.DAT	cnt0	0	0	0	0			ヒューム♀ cnt0
 ROM\32\58.DAT	corp	0	16	1	0			ヒューム♀ corp
-ROM\32\58.DAT	damg	0	50	3	0			ヒューム♀ damg
-ROM\32\58.DAT	dead	0	2616	157	0			ヒューム♀ dead
-ROM\32\58.DAT	gur1	0	50	3	0			ヒューム♀ gur1
+ROM\32\58.DAT	damg	1	50	3	0	sdam@ROM\32\111.DAT,vdam@ROM\32\63.DAT		ヒューム♀ damg
+ROM\32\58.DAT	dead	1	2616	157	0	vded@ROM\32\63.DAT		ヒューム♀ dead
+ROM\32\58.DAT	gur1	1	50	3	0	sdam@ROM\32\111.DAT,vdam@ROM\32\63.DAT		ヒューム♀ gur1
 ROM\32\58.DAT	gurd	0	16	1	0			ヒューム♀ gurd
 ROM\32\58.DAT	in 0	0	0	0	0			ヒューム♀ in 0
 ROM\32\58.DAT	init	1	16	1	0	hwpc@ROM\0\0.DAT		ヒューム♀ init
 ROM\32\58.DAT	kf&h	0	16	1	0			ヒューム♀ kf&h
-ROM\32\58.DAT	lc00	0	1016	61	0			ヒューム♀ lc00
+ROM\32\58.DAT	lc00	1	1516	91	0	vsng@ROM\32\63.DAT		ヒューム♀ lc00
 ROM\32\58.DAT	lc01	1	10000	600	0	hwso@ROM\0\0.DAT		ヒューム♀ lc01
 ROM\32\58.DAT	lc02	1	10000	600	0	hwso@ROM\0\0.DAT		ヒューム♀ lc02
-ROM\32\58.DAT	lc03	0	933	56	0			ヒューム♀ lc03
-ROM\32\58.DAT	lc04	0	933	56	0			ヒューム♀ lc04
-ROM\32\58.DAT	lc05	0	933	56	0			ヒューム♀ lc05
-ROM\32\58.DAT	lc06	0	1950	117	0			ヒューム♀ lc06
+ROM\32\58.DAT	lc03	1	933	56	0	lgin@ROM\36\58.DAT		ヒューム♀ lc03
+ROM\32\58.DAT	lc04	1	933	56	0	lgin@ROM\36\58.DAT		ヒューム♀ lc04
+ROM\32\58.DAT	lc05	1	933	56	0	lgin@ROM\36\58.DAT		ヒューム♀ lc05
+ROM\32\58.DAT	lc06	1	1950	117	0	lgin@ROM\36\58.DAT		ヒューム♀ lc06
 ROM\32\58.DAT	lc10	1	10000	600	0	stgh@ROM\0\0.DAT,negh@ROM\0\0.DAT		ヒューム♀ lc10
 ROM\32\58.DAT	lc11	1	10000	600	0	stgc@ROM\0\0.DAT,negc@ROM\0\0.DAT		ヒューム♀ lc11
-ROM\32\58.DAT	ldam	0	50	3	0			ヒューム♀ ldam
-ROM\32\58.DAT	lhit	0	16	1	0			ヒューム♀ lhit
-ROM\32\58.DAT	ls00	0	1016	61	0			ヒューム♀ ls00
+ROM\32\58.DAT	ldam	1	50	3	0	sdam@ROM\32\111.DAT,vdam@ROM\32\63.DAT		ヒューム♀ ldam
+ROM\32\58.DAT	lhit	1	500	30	0	eflg@ROM\36\58.DAT,sho1@ROM\0\0.DAT,selg@ROM\36\58.DAT		ヒューム♀ lhit
+ROM\32\58.DAT	ls00	1	1016	61	0	ksng@ROM\32\63.DAT		ヒューム♀ ls00
 ROM\32\58.DAT	ls01	1	416	25	0	hwso@ROM\0\0.DAT		ヒューム♀ ls01
 ROM\32\58.DAT	ls02	1	416	25	0	hwso@ROM\0\0.DAT		ヒューム♀ ls02
-ROM\32\58.DAT	ls03	1	1300	78	0	ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT		ヒューム♀ ls03
-ROM\32\58.DAT	ls04	1	2466	148	0	hwso@ROM\0\0.DAT,ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT		ヒューム♀ ls04
-ROM\32\58.DAT	ls05	1	1250	75	0	hwso@ROM\0\0.DAT,ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT		ヒューム♀ ls05
-ROM\32\58.DAT	ls06	1	1133	68	0	ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT		ヒューム♀ ls06
+ROM\32\58.DAT	ls03	1	1300	78	0	kalg@ROM\36\58.DAT,ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT,lgot@ROM\36\58.DAT		ヒューム♀ ls03
+ROM\32\58.DAT	ls04	1	2466	148	0	hwso@ROM\0\0.DAT,kalg@ROM\36\58.DAT,ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT,lgot@ROM\36\58.DAT		ヒューム♀ ls04
+ROM\32\58.DAT	ls05	1	1250	75	0	hwso@ROM\0\0.DAT,kalg@ROM\36\58.DAT,ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT		ヒューム♀ ls05
+ROM\32\58.DAT	ls06	1	1133	68	0	kalg@ROM\36\58.DAT,ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT,lgot@ROM\36\58.DAT		ヒューム♀ ls06
 ROM\32\58.DAT	ls10	1	2100	126	0	stgh@ROM\0\0.DAT,eigh@ROM\0\0.DAT		ヒューム♀ ls10
 ROM\32\58.DAT	ls11	1	2100	126	0	eigc@ROM\0\0.DAT,stgc@ROM\0\0.DAT		ヒューム♀ ls11
 ROM\32\58.DAT	out0	0	0	0	0			ヒューム♀ out0
@@ -150,7 +150,7 @@ ROM\32\58.DAT	shit	1	666	40	0	hwmg@ROM\0\0.DAT,ssit@ROM\32\58.DAT,wash@ROM\0\0.D
 ROM\32\58.DAT	shlg	1	33	2	0	hwso@ROM\0\0.DAT,wash@ROM\0\0.DAT		ヒューム♀ shlg
 ROM\32\58.DAT	shnj	1	1766	106	0	hwmg@ROM\0\0.DAT,ner3@ROM\0\0.DAT,stnj@ROM\0\0.DAT,ssnj@ROM\32\58.DAT,wash@ROM\0\0.DAT		ヒューム♀ shnj
 ROM\32\58.DAT	shsm	1	10000	600	0	hwmg@ROM\0\0.DAT,eis2@ROM\0\0.DAT,stsm@ROM\0\0.DAT,sssm@ROM\32\58.DAT,wash@ROM\0\0.DAT		ヒューム♀ shsm
-ROM\32\58.DAT	shso	1	1683	101	0	stso@ROM\0\0.DAT,eis6@ROM\0\0.DAT,waso@ROM\0\0.DAT		ヒューム♀ shso
+ROM\32\58.DAT	shso	1	1683	101	0	stso@ROM\0\0.DAT,kf&h@ROM\32\58.DAT,ksng@ROM\32\63.DAT,eis6@ROM\0\0.DAT,waso@ROM\0\0.DAT		ヒューム♀ shso
 ROM\32\58.DAT	shwh	1	2350	141	0	hwmg@ROM\0\0.DAT,stwh@ROM\0\0.DAT,eis4@ROM\0\0.DAT,sswh@ROM\32\58.DAT,wash@ROM\0\0.DAT		ヒューム♀ shwh
 ROM\32\58.DAT	sit0	0	2016	121	0			ヒューム♀ sit0
 ROM\32\58.DAT	sit1	0	16	1	0			ヒューム♀ sit1
@@ -163,7 +163,7 @@ ROM\32\58.DAT	sssm	0	1350	81	0			ヒューム♀ sssm
 ROM\32\58.DAT	ssso	0	1016	61	0			ヒューム♀ ssso
 ROM\32\58.DAT	sswh	0	1016	61	0			ヒューム♀ sswh
 ROM\32\58.DAT	stnd	0	16	1	0			ヒューム♀ stnd
-ROM\32\58.DAT	sway	0	16	1	0			ヒューム♀ sway
+ROM\32\58.DAT	sway	1	16	1	0	vswy@ROM\32\63.DAT		ヒューム♀ sway
 ROM\37\31.DAT	@tl0	0	266	16	0			エルヴァーン♂ @tl0
 ROM\37\31.DAT	@tr0	0	266	16	0			エルヴァーン♂ @tr0
 ROM\37\31.DAT	atb0	0	0	0	0			エルヴァーン♂ atb0
@@ -171,7 +171,7 @@ ROM\37\31.DAT	atf0	1	783	47	3	dada@ROM\0\0.DAT,atpr@ROM\0\0.DAT,crtl@ROM\0\0.DAT
 ROM\37\31.DAT	ati0	1	1033	62	3	aloc@ROM\0\0.DAT,dada@ROM\0\0.DAT,atpr@ROM\0\0.DAT,crtl@ROM\0\0.DAT,dam0@ROM\0\0.DAT	ROM\10\0.DAT	エルヴァーン♂ ati0
 ROM\37\31.DAT	ati1	1	1000	60	3	aloc@ROM\0\0.DAT,dada@ROM\0\0.DAT,atpr@ROM\0\0.DAT,crtl@ROM\0\0.DAT,dam0@ROM\0\0.DAT	ROM\10\0.DAT	エルヴァーン♂ ati1
 ROM\37\31.DAT	ati2	1	1033	62	3	aloc@ROM\0\0.DAT,dada@ROM\0\0.DAT,atpr@ROM\0\0.DAT,crtl@ROM\0\0.DAT,dam0@ROM\0\0.DAT	ROM\10\0.DAT	エルヴァーン♂ ati2
-ROM\37\31.DAT	atk0	1	33	2	3	hwat@ROM\0\0.DAT	ROM\10\0.DAT	エルヴァーン♂ atk0
+ROM\37\31.DAT	atk0	1	33	2	3	hwat@ROM\0\0.DAT,vatk@ROM\10\0.DAT	ROM\10\0.DAT	エルヴァーン♂ atk0
 ROM\37\31.DAT	atl0	0	0	0	0			エルヴァーン♂ atl0
 ROM\37\31.DAT	atr0	0	0	0	0			エルヴァーン♂ atr0
 ROM\37\31.DAT	cabk	1	10000	600	0	hwmg@ROM\0\0.DAT,ner1@ROM\0\0.DAT		エルヴァーン♂ cabk
@@ -185,7 +185,7 @@ ROM\37\31.DAT	casm	1	10000	600	0	hwmg@ROM\0\0.DAT,ner4@ROM\0\0.DAT		エルヴァ
 ROM\37\31.DAT	caso	1	10000	600	0	ner5@ROM\0\0.DAT		エルヴァーン♂ caso
 ROM\37\31.DAT	cast	0	16	1	0			エルヴァーン♂ cast
 ROM\37\31.DAT	cawh	1	10000	600	0	hwmg@ROM\0\0.DAT,ner2@ROM\0\0.DAT		エルヴァーン♂ cawh
-ROM\37\31.DAT	chit	0	16	1	0			エルヴァーン♂ chit
+ROM\37\31.DAT	chit	1	1016	61	0	se h@ROM\38\92.DAT,ef h@ROM\38\92.DAT,hit1@ROM\0\0.DAT		エルヴァーン♂ chit
 ROM\37\31.DAT	cnb0	0	0	0	0			エルヴァーン♂ cnb0
 ROM\37\31.DAT	cnf0	0	0	0	0			エルヴァーン♂ cnf0
 ROM\37\31.DAT	cni0	0	0	0	0			エルヴァーン♂ cni0
@@ -193,31 +193,31 @@ ROM\37\31.DAT	cnl0	0	0	0	0			エルヴァーン♂ cnl0
 ROM\37\31.DAT	cnr0	0	0	0	0			エルヴァーン♂ cnr0
 ROM\37\31.DAT	cnt0	0	0	0	0			エルヴァーン♂ cnt0
 ROM\37\31.DAT	corp	0	16	1	0			エルヴァーン♂ corp
-ROM\37\31.DAT	damg	0	50	3	0			エルヴァーン♂ damg
-ROM\37\31.DAT	dead	0	1450	87	0			エルヴァーン♂ dead
-ROM\37\31.DAT	gur1	0	50	3	0			エルヴァーン♂ gur1
+ROM\37\31.DAT	damg	1	50	3	0	sdam@ROM\37\83.DAT,vdam@ROM\37\36.DAT		エルヴァーン♂ damg
+ROM\37\31.DAT	dead	1	1450	87	0	vded@ROM\37\36.DAT		エルヴァーン♂ dead
+ROM\37\31.DAT	gur1	1	50	3	0	sdam@ROM\37\83.DAT,vdam@ROM\37\36.DAT		エルヴァーン♂ gur1
 ROM\37\31.DAT	gurd	0	16	1	0			エルヴァーン♂ gurd
 ROM\37\31.DAT	in 0	0	0	0	0			エルヴァーン♂ in 0
 ROM\37\31.DAT	init	1	16	1	0	hwpc@ROM\0\0.DAT		エルヴァーン♂ init
 ROM\37\31.DAT	kf&h	0	16	1	0			エルヴァーン♂ kf&h
-ROM\37\31.DAT	lc00	0	1016	61	0			エルヴァーン♂ lc00
+ROM\37\31.DAT	lc00	1	1516	91	0	vsng@ROM\37\36.DAT		エルヴァーン♂ lc00
 ROM\37\31.DAT	lc01	1	10000	600	0	hwso@ROM\0\0.DAT		エルヴァーン♂ lc01
 ROM\37\31.DAT	lc02	1	10000	600	0	hwso@ROM\0\0.DAT		エルヴァーン♂ lc02
-ROM\37\31.DAT	lc03	0	933	56	0			エルヴァーン♂ lc03
-ROM\37\31.DAT	lc04	0	933	56	0			エルヴァーン♂ lc04
-ROM\37\31.DAT	lc05	0	933	56	0			エルヴァーン♂ lc05
-ROM\37\31.DAT	lc06	0	1950	117	0			エルヴァーン♂ lc06
+ROM\37\31.DAT	lc03	1	933	56	0	lgin@ROM\41\25.DAT		エルヴァーン♂ lc03
+ROM\37\31.DAT	lc04	1	933	56	0	lgin@ROM\41\25.DAT		エルヴァーン♂ lc04
+ROM\37\31.DAT	lc05	1	933	56	0	lgin@ROM\41\25.DAT		エルヴァーン♂ lc05
+ROM\37\31.DAT	lc06	1	1950	117	0	lgin@ROM\41\25.DAT		エルヴァーン♂ lc06
 ROM\37\31.DAT	lc10	1	10000	600	0	stgh@ROM\0\0.DAT,negh@ROM\0\0.DAT		エルヴァーン♂ lc10
 ROM\37\31.DAT	lc11	1	10000	600	0	stgc@ROM\0\0.DAT,negc@ROM\0\0.DAT		エルヴァーン♂ lc11
-ROM\37\31.DAT	ldam	0	50	3	0			エルヴァーン♂ ldam
-ROM\37\31.DAT	lhit	0	16	1	0			エルヴァーン♂ lhit
-ROM\37\31.DAT	ls00	0	1016	61	0			エルヴァーン♂ ls00
+ROM\37\31.DAT	ldam	1	50	3	0	sdam@ROM\37\83.DAT,vdam@ROM\37\36.DAT		エルヴァーン♂ ldam
+ROM\37\31.DAT	lhit	1	500	30	0	eflg@ROM\41\25.DAT,sho1@ROM\0\0.DAT,selg@ROM\41\25.DAT		エルヴァーン♂ lhit
+ROM\37\31.DAT	ls00	1	1016	61	0	ksng@ROM\37\36.DAT		エルヴァーン♂ ls00
 ROM\37\31.DAT	ls01	1	416	25	0	hwso@ROM\0\0.DAT		エルヴァーン♂ ls01
 ROM\37\31.DAT	ls02	1	416	25	0	hwso@ROM\0\0.DAT		エルヴァーン♂ ls02
-ROM\37\31.DAT	ls03	1	1300	78	0	ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT		エルヴァーン♂ ls03
-ROM\37\31.DAT	ls04	1	2466	148	0	hwso@ROM\0\0.DAT,ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT		エルヴァーン♂ ls04
-ROM\37\31.DAT	ls05	1	1250	75	0	hwso@ROM\0\0.DAT,ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT		エルヴァーン♂ ls05
-ROM\37\31.DAT	ls06	1	1133	68	0	ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT		エルヴァーン♂ ls06
+ROM\37\31.DAT	ls03	1	1300	78	0	kalg@ROM\41\25.DAT,ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT,lgot@ROM\41\25.DAT		エルヴァーン♂ ls03
+ROM\37\31.DAT	ls04	1	2466	148	0	hwso@ROM\0\0.DAT,kalg@ROM\41\25.DAT,ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT,lgot@ROM\41\25.DAT		エルヴァーン♂ ls04
+ROM\37\31.DAT	ls05	1	1250	75	0	hwso@ROM\0\0.DAT,kalg@ROM\41\25.DAT,ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT		エルヴァーン♂ ls05
+ROM\37\31.DAT	ls06	1	1133	68	0	kalg@ROM\41\25.DAT,ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT,lgot@ROM\41\25.DAT		エルヴァーン♂ ls06
 ROM\37\31.DAT	ls10	1	2100	126	0	stgh@ROM\0\0.DAT,eigh@ROM\0\0.DAT		エルヴァーン♂ ls10
 ROM\37\31.DAT	ls11	1	2100	126	0	stgc@ROM\0\0.DAT,eigc@ROM\0\0.DAT		エルヴァーン♂ ls11
 ROM\37\31.DAT	out0	0	0	0	0			エルヴァーン♂ out0
@@ -234,7 +234,7 @@ ROM\37\31.DAT	shit	1	666	40	0	hwmg@ROM\0\0.DAT,ssit@ROM\37\31.DAT,wash@ROM\0\0.D
 ROM\37\31.DAT	shlg	1	33	2	0	hwso@ROM\0\0.DAT,wash@ROM\0\0.DAT		エルヴァーン♂ shlg
 ROM\37\31.DAT	shnj	1	1766	106	0	hwmg@ROM\0\0.DAT,ner3@ROM\0\0.DAT,stnj@ROM\0\0.DAT,ssnj@ROM\37\31.DAT,wash@ROM\0\0.DAT		エルヴァーン♂ shnj
 ROM\37\31.DAT	shsm	1	10000	600	0	hwmg@ROM\0\0.DAT,eis2@ROM\0\0.DAT,stsm@ROM\0\0.DAT,sssm@ROM\37\31.DAT,wash@ROM\0\0.DAT		エルヴァーン♂ shsm
-ROM\37\31.DAT	shso	1	1683	101	0	stso@ROM\0\0.DAT,eis6@ROM\0\0.DAT,waso@ROM\0\0.DAT		エルヴァーン♂ shso
+ROM\37\31.DAT	shso	1	1683	101	0	stso@ROM\0\0.DAT,kf&h@ROM\37\31.DAT,ksng@ROM\37\36.DAT,eis6@ROM\0\0.DAT,waso@ROM\0\0.DAT		エルヴァーン♂ shso
 ROM\37\31.DAT	shwh	1	2350	141	0	hwmg@ROM\0\0.DAT,stwh@ROM\0\0.DAT,eis4@ROM\0\0.DAT,sswh@ROM\37\31.DAT,wash@ROM\0\0.DAT		エルヴァーン♂ shwh
 ROM\37\31.DAT	sit0	0	2016	121	0			エルヴァーン♂ sit0
 ROM\37\31.DAT	sit1	0	16	1	0			エルヴァーン♂ sit1
@@ -247,14 +247,14 @@ ROM\37\31.DAT	sssm	0	1350	81	0			エルヴァーン♂ sssm
 ROM\37\31.DAT	ssso	0	1016	61	0			エルヴァーン♂ ssso
 ROM\37\31.DAT	sswh	0	1016	61	0			エルヴァーン♂ sswh
 ROM\37\31.DAT	stnd	0	16	1	0			エルヴァーン♂ stnd
-ROM\37\31.DAT	sway	0	16	1	0			エルヴァーン♂ sway
+ROM\37\31.DAT	sway	1	16	1	0	vswy@ROM\37\36.DAT		エルヴァーン♂ sway
 ROM\42\4.DAT	@tl0	0	266	16	0			エルヴァーン♀ @tl0
 ROM\42\4.DAT	@tr0	0	266	16	0			エルヴァーン♀ @tr0
 ROM\42\4.DAT	atb0	0	0	0	0			エルヴァーン♀ atb0
 ROM\42\4.DAT	atf0	1	783	47	3	dada@ROM\0\0.DAT,atpr@ROM\0\0.DAT,crtl@ROM\0\0.DAT,dam0@ROM\0\0.DAT	ROM\10\0.DAT	エルヴァーン♀ atf0
 ROM\42\4.DAT	ati0	1	1033	62	3	aloc@ROM\0\0.DAT,dada@ROM\0\0.DAT,atpr@ROM\0\0.DAT,crtl@ROM\0\0.DAT,dam0@ROM\0\0.DAT	ROM\10\0.DAT	エルヴァーン♀ ati0
 ROM\42\4.DAT	ati1	1	1000	60	3	aloc@ROM\0\0.DAT,dada@ROM\0\0.DAT,atpr@ROM\0\0.DAT,crtl@ROM\0\0.DAT,dam0@ROM\0\0.DAT	ROM\10\0.DAT	エルヴァーン♀ ati1
-ROM\42\4.DAT	atk0	1	33	2	3	hwat@ROM\0\0.DAT	ROM\10\0.DAT	エルヴァーン♀ atk0
+ROM\42\4.DAT	atk0	1	33	2	3	hwat@ROM\0\0.DAT,vatk@ROM\10\0.DAT	ROM\10\0.DAT	エルヴァーン♀ atk0
 ROM\42\4.DAT	atl0	0	0	0	0			エルヴァーン♀ atl0
 ROM\42\4.DAT	atr0	0	0	0	0			エルヴァーン♀ atr0
 ROM\42\4.DAT	cabk	1	10000	600	0	hwmg@ROM\0\0.DAT,ner1@ROM\0\0.DAT		エルヴァーン♀ cabk
@@ -268,7 +268,7 @@ ROM\42\4.DAT	casm	1	10000	600	0	hwmg@ROM\0\0.DAT,ner4@ROM\0\0.DAT		エルヴァ�
 ROM\42\4.DAT	caso	1	10000	600	0	ner5@ROM\0\0.DAT		エルヴァーン♀ caso
 ROM\42\4.DAT	cast	0	16	1	0			エルヴァーン♀ cast
 ROM\42\4.DAT	cawh	1	10000	600	0	hwmg@ROM\0\0.DAT,ner2@ROM\0\0.DAT		エルヴァーン♀ cawh
-ROM\42\4.DAT	chit	0	16	1	0			エルヴァーン♀ chit
+ROM\42\4.DAT	chit	1	1016	61	0	se h@ROM\43\65.DAT,ef h@ROM\43\65.DAT,hit1@ROM\0\0.DAT		エルヴァーン♀ chit
 ROM\42\4.DAT	cnb0	0	0	0	0			エルヴァーン♀ cnb0
 ROM\42\4.DAT	cnf0	0	0	0	0			エルヴァーン♀ cnf0
 ROM\42\4.DAT	cni0	0	0	0	0			エルヴァーン♀ cni0
@@ -276,31 +276,31 @@ ROM\42\4.DAT	cnl0	0	0	0	0			エルヴァーン♀ cnl0
 ROM\42\4.DAT	cnr0	0	0	0	0			エルヴァーン♀ cnr0
 ROM\42\4.DAT	cnt0	0	0	0	0			エルヴァーン♀ cnt0
 ROM\42\4.DAT	corp	0	16	1	0			エルヴァーン♀ corp
-ROM\42\4.DAT	damg	0	50	3	0			エルヴァーン♀ damg
-ROM\42\4.DAT	dead	0	2283	137	0			エルヴァーン♀ dead
-ROM\42\4.DAT	gur1	0	50	3	0			エルヴァーン♀ gur1
+ROM\42\4.DAT	damg	1	50	3	0	sdam@ROM\42\56.DAT,vdam@ROM\42\9.DAT		エルヴァーン♀ damg
+ROM\42\4.DAT	dead	1	2283	137	0	vded@ROM\42\9.DAT		エルヴァーン♀ dead
+ROM\42\4.DAT	gur1	1	50	3	0	sdam@ROM\42\56.DAT,vdam@ROM\42\9.DAT		エルヴァーン♀ gur1
 ROM\42\4.DAT	gurd	0	16	1	0			エルヴァーン♀ gurd
 ROM\42\4.DAT	in 0	0	0	0	0			エルヴァーン♀ in 0
 ROM\42\4.DAT	init	1	16	1	0	hwpc@ROM\0\0.DAT		エルヴァーン♀ init
 ROM\42\4.DAT	kf&h	0	16	1	0			エルヴァーン♀ kf&h
-ROM\42\4.DAT	lc00	0	1016	61	0			エルヴァーン♀ lc00
+ROM\42\4.DAT	lc00	1	1516	91	0	vsng@ROM\42\9.DAT		エルヴァーン♀ lc00
 ROM\42\4.DAT	lc01	1	10000	600	0	hwso@ROM\0\0.DAT		エルヴァーン♀ lc01
 ROM\42\4.DAT	lc02	1	10000	600	0	hwso@ROM\0\0.DAT		エルヴァーン♀ lc02
-ROM\42\4.DAT	lc03	0	933	56	0			エルヴァーン♀ lc03
-ROM\42\4.DAT	lc04	0	933	56	0			エルヴァーン♀ lc04
-ROM\42\4.DAT	lc05	0	933	56	0			エルヴァーン♀ lc05
-ROM\42\4.DAT	lc06	0	1950	117	0			エルヴァーン♀ lc06
+ROM\42\4.DAT	lc03	1	933	56	0	lgin@ROM\45\126.DAT		エルヴァーン♀ lc03
+ROM\42\4.DAT	lc04	1	933	56	0	lgin@ROM\45\126.DAT		エルヴァーン♀ lc04
+ROM\42\4.DAT	lc05	1	933	56	0	lgin@ROM\45\126.DAT		エルヴァーン♀ lc05
+ROM\42\4.DAT	lc06	1	1950	117	0	lgin@ROM\45\126.DAT		エルヴァーン♀ lc06
 ROM\42\4.DAT	lc10	1	10000	600	0	stgh@ROM\0\0.DAT,negh@ROM\0\0.DAT		エルヴァーン♀ lc10
 ROM\42\4.DAT	lc11	1	10000	600	0	stgc@ROM\0\0.DAT,negc@ROM\0\0.DAT		エルヴァーン♀ lc11
-ROM\42\4.DAT	ldam	0	50	3	0			エルヴァーン♀ ldam
-ROM\42\4.DAT	lhit	0	16	1	0			エルヴァーン♀ lhit
+ROM\42\4.DAT	ldam	1	50	3	0	sdam@ROM\42\56.DAT,vdam@ROM\42\9.DAT		エルヴァーン♀ ldam
+ROM\42\4.DAT	lhit	1	500	30	0	eflg@ROM\45\126.DAT,sho1@ROM\0\0.DAT,selg@ROM\45\126.DAT		エルヴァーン♀ lhit
 ROM\42\4.DAT	ls00	0	16	1	0			エルヴァーン♀ ls00
 ROM\42\4.DAT	ls01	1	416	25	0	hwso@ROM\0\0.DAT		エルヴァーン♀ ls01
 ROM\42\4.DAT	ls02	1	416	25	0	hwso@ROM\0\0.DAT		エルヴァーン♀ ls02
-ROM\42\4.DAT	ls03	1	1300	78	0	ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT		エルヴァーン♀ ls03
-ROM\42\4.DAT	ls04	1	2466	148	0	hwso@ROM\0\0.DAT,ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT		エルヴァーン♀ ls04
-ROM\42\4.DAT	ls05	1	1250	75	0	hwso@ROM\0\0.DAT,ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT		エルヴァーン♀ ls05
-ROM\42\4.DAT	ls06	1	1133	68	0	ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT		エルヴァーン♀ ls06
+ROM\42\4.DAT	ls03	1	1300	78	0	kalg@ROM\45\126.DAT,ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT,lgot@ROM\45\126.DAT		エルヴァーン♀ ls03
+ROM\42\4.DAT	ls04	1	2466	148	0	hwso@ROM\0\0.DAT,kalg@ROM\45\126.DAT,ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT,lgot@ROM\45\126.DAT		エルヴァーン♀ ls04
+ROM\42\4.DAT	ls05	1	1250	75	0	hwso@ROM\0\0.DAT,kalg@ROM\45\126.DAT,ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT		エルヴァーン♀ ls05
+ROM\42\4.DAT	ls06	1	1133	68	0	kalg@ROM\45\126.DAT,ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT,lgot@ROM\45\126.DAT		エルヴァーン♀ ls06
 ROM\42\4.DAT	ls10	1	2100	126	0	stgh@ROM\0\0.DAT,eigh@ROM\0\0.DAT		エルヴァーン♀ ls10
 ROM\42\4.DAT	ls11	1	2100	126	0	stgc@ROM\0\0.DAT,eigc@ROM\0\0.DAT		エルヴァーン♀ ls11
 ROM\42\4.DAT	out0	0	0	0	0			エルヴァーン♀ out0
@@ -317,7 +317,7 @@ ROM\42\4.DAT	shit	1	666	40	0	hwmg@ROM\0\0.DAT,ssit@ROM\42\4.DAT,wash@ROM\0\0.DAT
 ROM\42\4.DAT	shlg	1	33	2	0	hwso@ROM\0\0.DAT,wash@ROM\0\0.DAT		エルヴァーン♀ shlg
 ROM\42\4.DAT	shnj	1	1766	106	0	hwmg@ROM\0\0.DAT,ner3@ROM\0\0.DAT,stnj@ROM\0\0.DAT,ssnj@ROM\42\4.DAT,wash@ROM\0\0.DAT		エルヴァーン♀ shnj
 ROM\42\4.DAT	shsm	1	10000	600	0	hwmg@ROM\0\0.DAT,eis2@ROM\0\0.DAT,stsm@ROM\0\0.DAT,sssm@ROM\42\4.DAT,wash@ROM\0\0.DAT		エルヴァーン♀ shsm
-ROM\42\4.DAT	shso	1	1683	101	0	stso@ROM\0\0.DAT,eis6@ROM\0\0.DAT,waso@ROM\0\0.DAT		エルヴァーン♀ shso
+ROM\42\4.DAT	shso	1	1683	101	0	stso@ROM\0\0.DAT,kf&h@ROM\42\4.DAT,ksng@ROM\42\9.DAT,eis6@ROM\0\0.DAT,waso@ROM\0\0.DAT		エルヴァーン♀ shso
 ROM\42\4.DAT	shwh	1	2350	141	0	hwmg@ROM\0\0.DAT,stwh@ROM\0\0.DAT,eis4@ROM\0\0.DAT,sswh@ROM\42\4.DAT,wash@ROM\0\0.DAT		エルヴァーン♀ shwh
 ROM\42\4.DAT	sit0	0	2016	121	0			エルヴァーン♀ sit0
 ROM\42\4.DAT	sit1	0	16	1	0			エルヴァーン♀ sit1
@@ -330,7 +330,7 @@ ROM\42\4.DAT	sssm	0	1350	81	0			エルヴァーン♀ sssm
 ROM\42\4.DAT	ssso	0	1016	61	0			エルヴァーン♀ ssso
 ROM\42\4.DAT	sswh	0	1016	61	0			エルヴァーン♀ sswh
 ROM\42\4.DAT	stnd	0	16	1	0			エルヴァーン♀ stnd
-ROM\42\4.DAT	sway	0	16	1	0			エルヴァーン♀ sway
+ROM\42\4.DAT	sway	1	16	1	0	vswy@ROM\42\9.DAT		エルヴァーン♀ sway
 ROM\46\93.DAT	@tl0	0	266	16	0			タルタル♂/タルタル♀ @tl0
 ROM\46\93.DAT	@tr0	0	266	16	0			タルタル♂/タルタル♀ @tr0
 ROM\46\93.DAT	atb0	0	0	0	0			タルタル♂/タルタル♀ atb0
@@ -338,7 +338,7 @@ ROM\46\93.DAT	atf0	1	783	47	3	dada@ROM\0\0.DAT,atpr@ROM\0\0.DAT,crtl@ROM\0\0.DAT
 ROM\46\93.DAT	ati0	1	1033	62	3	aloc@ROM\0\0.DAT,dada@ROM\0\0.DAT,atpr@ROM\0\0.DAT,crtl@ROM\0\0.DAT,dam0@ROM\0\0.DAT	ROM\10\0.DAT	タルタル♂/タルタル♀ ati0
 ROM\46\93.DAT	ati1	1	1000	60	3	aloc@ROM\0\0.DAT,dada@ROM\0\0.DAT,atpr@ROM\0\0.DAT,crtl@ROM\0\0.DAT,dam0@ROM\0\0.DAT	ROM\10\0.DAT	タルタル♂/タルタル♀ ati1
 ROM\46\93.DAT	ati2	1	1033	62	3	aloc@ROM\0\0.DAT,dada@ROM\0\0.DAT,atpr@ROM\0\0.DAT,crtl@ROM\0\0.DAT,dam0@ROM\0\0.DAT	ROM\10\0.DAT	タルタル♂/タルタル♀ ati2
-ROM\46\93.DAT	atk0	1	33	2	3	hwat@ROM\0\0.DAT	ROM\10\0.DAT	タルタル♂/タルタル♀ atk0
+ROM\46\93.DAT	atk0	1	33	2	3	hwat@ROM\0\0.DAT,vatk@ROM\10\0.DAT	ROM\10\0.DAT	タルタル♂/タルタル♀ atk0
 ROM\46\93.DAT	atl0	0	0	0	0			タルタル♂/タルタル♀ atl0
 ROM\46\93.DAT	atr0	0	0	0	0			タルタル♂/タルタル♀ atr0
 ROM\46\93.DAT	bti0	0	0	0	0			タルタル♂/タルタル♀ bti0
@@ -353,7 +353,7 @@ ROM\46\93.DAT	casm	1	10000	600	0	hwmg@ROM\0\0.DAT,ner4@ROM\0\0.DAT		タルタル
 ROM\46\93.DAT	caso	1	10000	600	0	ner5@ROM\0\0.DAT		タルタル♂/タルタル♀ caso
 ROM\46\93.DAT	cast	0	16	1	0			タルタル♂/タルタル♀ cast
 ROM\46\93.DAT	cawh	1	10000	600	0	hwmg@ROM\0\0.DAT,ner2@ROM\0\0.DAT		タルタル♂/タルタル♀ cawh
-ROM\46\93.DAT	chit	0	16	1	0			タルタル♂/タルタル♀ chit
+ROM\46\93.DAT	chit	1	1016	61	0	se h@ROM\48\26.DAT,ef h@ROM\48\26.DAT,hit1@ROM\0\0.DAT		タルタル♂/タルタル♀ chit
 ROM\46\93.DAT	cnb0	0	0	0	0			タルタル♂/タルタル♀ cnb0
 ROM\46\93.DAT	cnf0	0	0	0	0			タルタル♂/タルタル♀ cnf0
 ROM\46\93.DAT	cni0	0	0	0	0			タルタル♂/タルタル♀ cni0
@@ -361,32 +361,32 @@ ROM\46\93.DAT	cnl0	0	0	0	0			タルタル♂/タルタル♀ cnl0
 ROM\46\93.DAT	cnr0	0	0	0	0			タルタル♂/タルタル♀ cnr0
 ROM\46\93.DAT	cnt0	0	0	0	0			タルタル♂/タルタル♀ cnt0
 ROM\46\93.DAT	corp	0	16	1	0			タルタル♂/タルタル♀ corp
-ROM\46\93.DAT	damg	0	50	3	0			タルタル♂/タルタル♀ damg
-ROM\46\93.DAT	dead	0	1150	69	0			タルタル♂/タルタル♀ dead
-ROM\46\93.DAT	gur1	0	50	3	0			タルタル♂/タルタル♀ gur1
+ROM\46\93.DAT	damg	1	50	3	0	sdam@ROM\47\17.DAT,vdam@ROM\46\98.DAT		タルタル♂/タルタル♀ damg
+ROM\46\93.DAT	dead	1	1150	69	0	vded@ROM\46\98.DAT		タルタル♂/タルタル♀ dead
+ROM\46\93.DAT	gur1	1	50	3	0	sdam@ROM\47\17.DAT,vdam@ROM\46\98.DAT		タルタル♂/タルタル♀ gur1
 ROM\46\93.DAT	gurd	0	16	1	0			タルタル♂/タルタル♀ gurd
 ROM\46\93.DAT	in 0	0	0	0	0			タルタル♂/タルタル♀ in 0
 ROM\46\93.DAT	in 1	0	0	0	0			タルタル♂/タルタル♀ in 1
 ROM\46\93.DAT	init	1	16	1	0	hwpc@ROM\0\0.DAT		タルタル♂/タルタル♀ init
 ROM\46\93.DAT	kf&h	0	16	1	0			タルタル♂/タルタル♀ kf&h
-ROM\46\93.DAT	lc00	0	1016	61	0			タルタル♂/タルタル♀ lc00
+ROM\46\93.DAT	lc00	1	1516	91	0	vsng@ROM\46\98.DAT		タルタル♂/タルタル♀ lc00
 ROM\46\93.DAT	lc01	1	10000	600	0	hwso@ROM\0\0.DAT		タルタル♂/タルタル♀ lc01
 ROM\46\93.DAT	lc02	1	10000	600	0	hwso@ROM\0\0.DAT		タルタル♂/タルタル♀ lc02
-ROM\46\93.DAT	lc03	0	933	56	0			タルタル♂/タルタル♀ lc03
-ROM\46\93.DAT	lc04	0	933	56	0			タルタル♂/タルタル♀ lc04
-ROM\46\93.DAT	lc05	0	933	56	0			タルタル♂/タルタル♀ lc05
-ROM\46\93.DAT	lc06	0	1950	117	0			タルタル♂/タルタル♀ lc06
+ROM\46\93.DAT	lc03	1	933	56	0	lgin@ROM\50\88.DAT		タルタル♂/タルタル♀ lc03
+ROM\46\93.DAT	lc04	1	933	56	0	lgin@ROM\50\88.DAT		タルタル♂/タルタル♀ lc04
+ROM\46\93.DAT	lc05	1	933	56	0	lgin@ROM\50\88.DAT		タルタル♂/タルタル♀ lc05
+ROM\46\93.DAT	lc06	1	1950	117	0	lgin@ROM\50\88.DAT		タルタル♂/タルタル♀ lc06
 ROM\46\93.DAT	lc10	1	10000	600	0	stgh@ROM\0\0.DAT,negh@ROM\0\0.DAT		タルタル♂/タルタル♀ lc10
 ROM\46\93.DAT	lc11	1	10000	600	0	stgc@ROM\0\0.DAT,negc@ROM\0\0.DAT		タルタル♂/タルタル♀ lc11
-ROM\46\93.DAT	ldam	0	50	3	0			タルタル♂/タルタル♀ ldam
-ROM\46\93.DAT	lhit	0	16	1	0			タルタル♂/タルタル♀ lhit
-ROM\46\93.DAT	ls00	0	1016	61	0			タルタル♂/タルタル♀ ls00
+ROM\46\93.DAT	ldam	1	50	3	0	sdam@ROM\47\17.DAT,vdam@ROM\46\98.DAT		タルタル♂/タルタル♀ ldam
+ROM\46\93.DAT	lhit	1	500	30	0	eflg@ROM\50\88.DAT,sho1@ROM\0\0.DAT,selg@ROM\50\88.DAT		タルタル♂/タルタル♀ lhit
+ROM\46\93.DAT	ls00	1	1016	61	0	ksng@ROM\46\98.DAT		タルタル♂/タルタル♀ ls00
 ROM\46\93.DAT	ls01	1	416	25	0	hwso@ROM\0\0.DAT		タルタル♂/タルタル♀ ls01
 ROM\46\93.DAT	ls02	1	416	25	0	hwso@ROM\0\0.DAT		タルタル♂/タルタル♀ ls02
-ROM\46\93.DAT	ls03	1	1300	78	0	ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT		タルタル♂/タルタル♀ ls03
-ROM\46\93.DAT	ls04	1	2466	148	0	hwso@ROM\0\0.DAT,ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT		タルタル♂/タルタル♀ ls04
-ROM\46\93.DAT	ls05	1	1250	75	0	hwso@ROM\0\0.DAT,ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT		タルタル♂/タルタル♀ ls05
-ROM\46\93.DAT	ls06	1	1133	68	0	ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT		タルタル♂/タルタル♀ ls06
+ROM\46\93.DAT	ls03	1	1300	78	0	kalg@ROM\50\88.DAT,ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT,lgot@ROM\50\88.DAT		タルタル♂/タルタル♀ ls03
+ROM\46\93.DAT	ls04	1	2466	148	0	hwso@ROM\0\0.DAT,kalg@ROM\50\88.DAT,ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT,lgot@ROM\50\88.DAT		タルタル♂/タルタル♀ ls04
+ROM\46\93.DAT	ls05	1	1250	75	0	hwso@ROM\0\0.DAT,kalg@ROM\50\88.DAT,ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT		タルタル♂/タルタル♀ ls05
+ROM\46\93.DAT	ls06	1	1133	68	0	kalg@ROM\50\88.DAT,ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT,lgot@ROM\50\88.DAT		タルタル♂/タルタル♀ ls06
 ROM\46\93.DAT	ls10	1	2100	126	0	stgh@ROM\0\0.DAT,eigh@ROM\0\0.DAT		タルタル♂/タルタル♀ ls10
 ROM\46\93.DAT	ls11	1	2100	126	0	stgc@ROM\0\0.DAT,eigc@ROM\0\0.DAT		タルタル♂/タルタル♀ ls11
 ROM\46\93.DAT	out0	0	0	0	0			タルタル♂/タルタル♀ out0
@@ -404,7 +404,7 @@ ROM\46\93.DAT	shit	1	666	40	0	hwmg@ROM\0\0.DAT,ssit@ROM\46\93.DAT,wash@ROM\0\0.D
 ROM\46\93.DAT	shlg	1	33	2	0	hwso@ROM\0\0.DAT,wash@ROM\0\0.DAT		タルタル♂/タルタル♀ shlg
 ROM\46\93.DAT	shnj	1	1766	106	0	hwmg@ROM\0\0.DAT,ner3@ROM\0\0.DAT,stnj@ROM\0\0.DAT,ssnj@ROM\46\93.DAT,wash@ROM\0\0.DAT		タルタル♂/タルタル♀ shnj
 ROM\46\93.DAT	shsm	1	10000	600	0	hwmg@ROM\0\0.DAT,eis2@ROM\0\0.DAT,stsm@ROM\0\0.DAT,sssm@ROM\46\93.DAT,wash@ROM\0\0.DAT		タルタル♂/タルタル♀ shsm
-ROM\46\93.DAT	shso	1	1683	101	0	stso@ROM\0\0.DAT,eis6@ROM\0\0.DAT,waso@ROM\0\0.DAT		タルタル♂/タルタル♀ shso
+ROM\46\93.DAT	shso	1	1683	101	0	stso@ROM\0\0.DAT,kf&h@ROM\46\93.DAT,ksng@ROM\46\98.DAT,eis6@ROM\0\0.DAT,waso@ROM\0\0.DAT		タルタル♂/タルタル♀ shso
 ROM\46\93.DAT	shwh	1	2350	141	0	hwmg@ROM\0\0.DAT,stwh@ROM\0\0.DAT,eis4@ROM\0\0.DAT,sswh@ROM\46\93.DAT,wash@ROM\0\0.DAT		タルタル♂/タルタル♀ shwh
 ROM\46\93.DAT	sit0	0	2016	121	0			タルタル♂/タルタル♀ sit0
 ROM\46\93.DAT	sit1	0	16	1	0			タルタル♂/タルタル♀ sit1
@@ -417,14 +417,14 @@ ROM\46\93.DAT	sssm	0	1350	81	0			タルタル♂/タルタル♀ sssm
 ROM\46\93.DAT	ssso	0	1016	61	0			タルタル♂/タルタル♀ ssso
 ROM\46\93.DAT	sswh	0	1016	61	0			タルタル♂/タルタル♀ sswh
 ROM\46\93.DAT	stnd	0	16	1	0			タルタル♂/タルタル♀ stnd
-ROM\46\93.DAT	sway	0	16	1	0			タルタル♂/タルタル♀ sway
+ROM\46\93.DAT	sway	1	16	1	0	vswy@ROM\46\98.DAT		タルタル♂/タルタル♀ sway
 ROM\51\89.DAT	@tl0	0	266	16	0			ミスラ @tl0
 ROM\51\89.DAT	@tr0	0	266	16	0			ミスラ @tr0
 ROM\51\89.DAT	atb0	0	0	0	0			ミスラ atb0
 ROM\51\89.DAT	atf0	1	783	47	3	dada@ROM\0\0.DAT,atpr@ROM\0\0.DAT,crtl@ROM\0\0.DAT,dam0@ROM\0\0.DAT	ROM\10\0.DAT	ミスラ atf0
 ROM\51\89.DAT	ati0	1	1033	62	3	aloc@ROM\0\0.DAT,dada@ROM\0\0.DAT,atpr@ROM\0\0.DAT,crtl@ROM\0\0.DAT,dam0@ROM\0\0.DAT	ROM\10\0.DAT	ミスラ ati0
 ROM\51\89.DAT	ati1	1	1000	60	3	aloc@ROM\0\0.DAT,dada@ROM\0\0.DAT,atpr@ROM\0\0.DAT,crtl@ROM\0\0.DAT,dam0@ROM\0\0.DAT	ROM\10\0.DAT	ミスラ ati1
-ROM\51\89.DAT	atk0	1	33	2	3	hwat@ROM\0\0.DAT	ROM\10\0.DAT	ミスラ atk0
+ROM\51\89.DAT	atk0	1	33	2	3	hwat@ROM\0\0.DAT,vatk@ROM\10\0.DAT	ROM\10\0.DAT	ミスラ atk0
 ROM\51\89.DAT	atl0	0	0	0	0			ミスラ atl0
 ROM\51\89.DAT	atr0	0	0	0	0			ミスラ atr0
 ROM\51\89.DAT	cabk	1	10000	600	0	hwmg@ROM\0\0.DAT,ner1@ROM\0\0.DAT		ミスラ cabk
@@ -438,7 +438,7 @@ ROM\51\89.DAT	casm	1	10000	600	0	hwmg@ROM\0\0.DAT,ner4@ROM\0\0.DAT		ミスラ ca
 ROM\51\89.DAT	caso	1	10000	600	0	ner5@ROM\0\0.DAT		ミスラ caso
 ROM\51\89.DAT	cast	0	16	1	0			ミスラ cast
 ROM\51\89.DAT	cawh	1	10000	600	0	hwmg@ROM\0\0.DAT,ner2@ROM\0\0.DAT		ミスラ cawh
-ROM\51\89.DAT	chit	0	16	1	0			ミスラ chit
+ROM\51\89.DAT	chit	1	1016	61	0	se h@ROM\53\22.DAT,ef h@ROM\53\22.DAT,hit1@ROM\0\0.DAT		ミスラ chit
 ROM\51\89.DAT	cnb0	0	0	0	0			ミスラ cnb0
 ROM\51\89.DAT	cnf0	0	0	0	0			ミスラ cnf0
 ROM\51\89.DAT	cni0	0	0	0	0			ミスラ cni0
@@ -446,31 +446,31 @@ ROM\51\89.DAT	cnl0	0	0	0	0			ミスラ cnl0
 ROM\51\89.DAT	cnr0	0	0	0	0			ミスラ cnr0
 ROM\51\89.DAT	cnt0	0	0	0	0			ミスラ cnt0
 ROM\51\89.DAT	corp	0	16	1	0			ミスラ corp
-ROM\51\89.DAT	damg	0	50	3	0			ミスラ damg
-ROM\51\89.DAT	dead	0	2016	121	0			ミスラ dead
-ROM\51\89.DAT	gur1	0	50	3	0			ミスラ gur1
+ROM\51\89.DAT	damg	1	50	3	0	sdam@ROM\52\13.DAT,vdam@ROM\51\94.DAT		ミスラ damg
+ROM\51\89.DAT	dead	1	2016	121	0	vded@ROM\51\94.DAT		ミスラ dead
+ROM\51\89.DAT	gur1	1	50	3	0	sdam@ROM\52\13.DAT,vdam@ROM\51\94.DAT		ミスラ gur1
 ROM\51\89.DAT	gurd	0	16	1	0			ミスラ gurd
 ROM\51\89.DAT	in 0	0	0	0	0			ミスラ in 0
 ROM\51\89.DAT	init	1	16	1	0	hwpc@ROM\0\0.DAT		ミスラ init
 ROM\51\89.DAT	kf&h	0	16	1	0			ミスラ kf&h
-ROM\51\89.DAT	lc00	0	1016	61	0			ミスラ lc00
+ROM\51\89.DAT	lc00	1	1516	91	0	vsng@ROM\51\94.DAT		ミスラ lc00
 ROM\51\89.DAT	lc01	1	10000	600	0	hwso@ROM\0\0.DAT		ミスラ lc01
 ROM\51\89.DAT	lc02	1	10000	600	0	hwso@ROM\0\0.DAT		ミスラ lc02
-ROM\51\89.DAT	lc03	0	933	56	0			ミスラ lc03
-ROM\51\89.DAT	lc04	0	933	56	0			ミスラ lc04
-ROM\51\89.DAT	lc05	0	933	56	0			ミスラ lc05
-ROM\51\89.DAT	lc06	0	1950	117	0			ミスラ lc06
+ROM\51\89.DAT	lc03	1	933	56	0	lgin@ROM\55\83.DAT		ミスラ lc03
+ROM\51\89.DAT	lc04	1	933	56	0	lgin@ROM\55\83.DAT		ミスラ lc04
+ROM\51\89.DAT	lc05	1	933	56	0	lgin@ROM\55\83.DAT		ミスラ lc05
+ROM\51\89.DAT	lc06	1	1950	117	0	lgin@ROM\55\83.DAT		ミスラ lc06
 ROM\51\89.DAT	lc10	1	10000	600	0	stgh@ROM\0\0.DAT,negh@ROM\0\0.DAT		ミスラ lc10
 ROM\51\89.DAT	lc11	1	10000	600	0	stgc@ROM\0\0.DAT,negc@ROM\0\0.DAT		ミスラ lc11
-ROM\51\89.DAT	ldam	0	50	3	0			ミスラ ldam
-ROM\51\89.DAT	lhit	0	16	1	0			ミスラ lhit
-ROM\51\89.DAT	ls00	0	1016	61	0			ミスラ ls00
+ROM\51\89.DAT	ldam	1	50	3	0	sdam@ROM\52\13.DAT,vdam@ROM\51\94.DAT		ミスラ ldam
+ROM\51\89.DAT	lhit	1	500	30	0	eflg@ROM\55\83.DAT,sho1@ROM\0\0.DAT,selg@ROM\55\83.DAT		ミスラ lhit
+ROM\51\89.DAT	ls00	1	1016	61	0	ksng@ROM\51\94.DAT		ミスラ ls00
 ROM\51\89.DAT	ls01	1	416	25	0	hwso@ROM\0\0.DAT		ミスラ ls01
 ROM\51\89.DAT	ls02	1	416	25	0	hwso@ROM\0\0.DAT		ミスラ ls02
-ROM\51\89.DAT	ls03	1	1300	78	0	ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT		ミスラ ls03
-ROM\51\89.DAT	ls04	1	2466	148	0	hwso@ROM\0\0.DAT,ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT		ミスラ ls04
-ROM\51\89.DAT	ls05	1	1250	75	0	hwso@ROM\0\0.DAT,ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT		ミスラ ls05
-ROM\51\89.DAT	ls06	1	1133	68	0	ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT		ミスラ ls06
+ROM\51\89.DAT	ls03	1	1300	78	0	kalg@ROM\55\83.DAT,ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT,lgot@ROM\55\83.DAT		ミスラ ls03
+ROM\51\89.DAT	ls04	1	2466	148	0	hwso@ROM\0\0.DAT,kalg@ROM\55\83.DAT,ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT,lgot@ROM\55\83.DAT		ミスラ ls04
+ROM\51\89.DAT	ls05	1	1250	75	0	hwso@ROM\0\0.DAT,kalg@ROM\55\83.DAT,ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT		ミスラ ls05
+ROM\51\89.DAT	ls06	1	1133	68	0	kalg@ROM\55\83.DAT,ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT,lgot@ROM\55\83.DAT		ミスラ ls06
 ROM\51\89.DAT	ls10	1	2100	126	0	stgh@ROM\0\0.DAT,eigh@ROM\0\0.DAT		ミスラ ls10
 ROM\51\89.DAT	ls11	1	2100	126	0	stgc@ROM\0\0.DAT,eigc@ROM\0\0.DAT		ミスラ ls11
 ROM\51\89.DAT	out0	0	0	0	0			ミスラ out0
@@ -487,7 +487,7 @@ ROM\51\89.DAT	shit	1	666	40	0	hwmg@ROM\0\0.DAT,ssit@ROM\51\89.DAT,wash@ROM\0\0.D
 ROM\51\89.DAT	shlg	1	33	2	0	hwso@ROM\0\0.DAT,wash@ROM\0\0.DAT		ミスラ shlg
 ROM\51\89.DAT	shnj	1	1766	106	0	hwmg@ROM\0\0.DAT,ner3@ROM\0\0.DAT,stnj@ROM\0\0.DAT,ssnj@ROM\51\89.DAT,wash@ROM\0\0.DAT		ミスラ shnj
 ROM\51\89.DAT	shsm	1	10000	600	0	hwmg@ROM\0\0.DAT,eis2@ROM\0\0.DAT,stsm@ROM\0\0.DAT,sssm@ROM\51\89.DAT,wash@ROM\0\0.DAT		ミスラ shsm
-ROM\51\89.DAT	shso	1	1683	101	0	stso@ROM\0\0.DAT,eis6@ROM\0\0.DAT,waso@ROM\0\0.DAT		ミスラ shso
+ROM\51\89.DAT	shso	1	1683	101	0	stso@ROM\0\0.DAT,kf&h@ROM\51\89.DAT,ksng@ROM\51\94.DAT,eis6@ROM\0\0.DAT,waso@ROM\0\0.DAT		ミスラ shso
 ROM\51\89.DAT	shwh	1	2350	141	0	hwmg@ROM\0\0.DAT,stwh@ROM\0\0.DAT,eis4@ROM\0\0.DAT,sswh@ROM\51\89.DAT,wash@ROM\0\0.DAT		ミスラ shwh
 ROM\51\89.DAT	sit0	0	2016	121	0			ミスラ sit0
 ROM\51\89.DAT	sit1	0	16	1	0			ミスラ sit1
@@ -500,14 +500,14 @@ ROM\51\89.DAT	sssm	0	1350	81	0			ミスラ sssm
 ROM\51\89.DAT	ssso	0	1016	61	0			ミスラ ssso
 ROM\51\89.DAT	sswh	0	1016	61	0			ミスラ sswh
 ROM\51\89.DAT	stnd	0	16	1	0			ミスラ stnd
-ROM\51\89.DAT	sway	0	16	1	0			ミスラ sway
+ROM\51\89.DAT	sway	1	16	1	0	vswy@ROM\51\94.DAT		ミスラ sway
 ROM\56\59.DAT	@tl0	0	266	16	0			ガルカ @tl0
 ROM\56\59.DAT	@tr0	0	266	16	0			ガルカ @tr0
 ROM\56\59.DAT	atb0	0	0	0	0			ガルカ atb0
 ROM\56\59.DAT	atf0	1	783	47	3	dada@ROM\0\0.DAT,atpr@ROM\0\0.DAT,crtl@ROM\0\0.DAT,dam0@ROM\0\0.DAT	ROM\10\0.DAT	ガルカ atf0
 ROM\56\59.DAT	ati0	1	1033	62	3	aloc@ROM\0\0.DAT,dada@ROM\0\0.DAT,atpr@ROM\0\0.DAT,crtl@ROM\0\0.DAT,dam0@ROM\0\0.DAT	ROM\10\0.DAT	ガルカ ati0
 ROM\56\59.DAT	ati1	1	1000	60	3	aloc@ROM\0\0.DAT,dada@ROM\0\0.DAT,atpr@ROM\0\0.DAT,crtl@ROM\0\0.DAT,dam0@ROM\0\0.DAT	ROM\10\0.DAT	ガルカ ati1
-ROM\56\59.DAT	atk0	1	33	2	3	hwat@ROM\0\0.DAT	ROM\10\0.DAT	ガルカ atk0
+ROM\56\59.DAT	atk0	1	33	2	3	hwat@ROM\0\0.DAT,vatk@ROM\10\0.DAT	ROM\10\0.DAT	ガルカ atk0
 ROM\56\59.DAT	atl0	0	0	0	0			ガルカ atl0
 ROM\56\59.DAT	atr0	0	0	0	0			ガルカ atr0
 ROM\56\59.DAT	cabk	1	10000	600	0	hwmg@ROM\0\0.DAT,ner1@ROM\0\0.DAT		ガルカ cabk
@@ -521,7 +521,7 @@ ROM\56\59.DAT	casm	1	10000	600	0	hwmg@ROM\0\0.DAT,ner4@ROM\0\0.DAT		ガルカ ca
 ROM\56\59.DAT	caso	1	10000	600	0	ner5@ROM\0\0.DAT		ガルカ caso
 ROM\56\59.DAT	cast	0	16	1	0			ガルカ cast
 ROM\56\59.DAT	cawh	1	10000	600	0	hwmg@ROM\0\0.DAT,ner2@ROM\0\0.DAT		ガルカ cawh
-ROM\56\59.DAT	chit	0	16	1	0			ガルカ chit
+ROM\56\59.DAT	chit	1	1016	61	0	se h@ROM\57\120.DAT,ef h@ROM\57\120.DAT,hit1@ROM\0\0.DAT		ガルカ chit
 ROM\56\59.DAT	cnb0	0	0	0	0			ガルカ cnb0
 ROM\56\59.DAT	cnf0	0	0	0	0			ガルカ cnf0
 ROM\56\59.DAT	cni0	0	0	0	0			ガルカ cni0
@@ -529,31 +529,31 @@ ROM\56\59.DAT	cnl0	0	0	0	0			ガルカ cnl0
 ROM\56\59.DAT	cnr0	0	0	0	0			ガルカ cnr0
 ROM\56\59.DAT	cnt0	0	0	0	0			ガルカ cnt0
 ROM\56\59.DAT	corp	0	16	1	0			ガルカ corp
-ROM\56\59.DAT	damg	0	50	3	0			ガルカ damg
-ROM\56\59.DAT	dead	0	2016	121	0			ガルカ dead
-ROM\56\59.DAT	gur1	0	50	3	0			ガルカ gur1
+ROM\56\59.DAT	damg	1	50	3	0	sdam@ROM\56\111.DAT,vdam@ROM\56\64.DAT		ガルカ damg
+ROM\56\59.DAT	dead	1	2016	121	0	vded@ROM\56\64.DAT		ガルカ dead
+ROM\56\59.DAT	gur1	1	50	3	0	sdam@ROM\56\111.DAT,vdam@ROM\56\64.DAT		ガルカ gur1
 ROM\56\59.DAT	gurd	0	16	1	0			ガルカ gurd
 ROM\56\59.DAT	in 0	0	0	0	0			ガルカ in 0
 ROM\56\59.DAT	init	1	16	1	0	hwpc@ROM\0\0.DAT		ガルカ init
 ROM\56\59.DAT	kf&h	0	16	1	0			ガルカ kf&h
-ROM\56\59.DAT	lc00	0	1016	61	0			ガルカ lc00
+ROM\56\59.DAT	lc00	1	1516	91	0	vsng@ROM\56\64.DAT		ガルカ lc00
 ROM\56\59.DAT	lc01	1	10000	600	0	hwso@ROM\0\0.DAT		ガルカ lc01
 ROM\56\59.DAT	lc02	1	10000	600	0	hwso@ROM\0\0.DAT		ガルカ lc02
-ROM\56\59.DAT	lc03	0	933	56	0			ガルカ lc03
-ROM\56\59.DAT	lc04	0	933	56	0			ガルカ lc04
-ROM\56\59.DAT	lc05	0	933	56	0			ガルカ lc05
-ROM\56\59.DAT	lc06	0	1950	117	0			ガルカ lc06
+ROM\56\59.DAT	lc03	1	933	56	0	lgin@ROM\60\53.DAT		ガルカ lc03
+ROM\56\59.DAT	lc04	1	933	56	0	lgin@ROM\60\53.DAT		ガルカ lc04
+ROM\56\59.DAT	lc05	1	933	56	0	lgin@ROM\60\53.DAT		ガルカ lc05
+ROM\56\59.DAT	lc06	1	1950	117	0	lgin@ROM\60\53.DAT		ガルカ lc06
 ROM\56\59.DAT	lc10	1	10000	600	0	stgh@ROM\0\0.DAT,negh@ROM\0\0.DAT		ガルカ lc10
 ROM\56\59.DAT	lc11	1	10000	600	0	stgc@ROM\0\0.DAT,negc@ROM\0\0.DAT		ガルカ lc11
-ROM\56\59.DAT	ldam	0	50	3	0			ガルカ ldam
-ROM\56\59.DAT	lhit	0	16	1	0			ガルカ lhit
-ROM\56\59.DAT	ls00	0	1016	61	0			ガルカ ls00
+ROM\56\59.DAT	ldam	1	50	3	0	sdam@ROM\56\111.DAT,vdam@ROM\56\64.DAT		ガルカ ldam
+ROM\56\59.DAT	lhit	1	500	30	0	eflg@ROM\60\53.DAT,sho1@ROM\0\0.DAT,selg@ROM\60\53.DAT		ガルカ lhit
+ROM\56\59.DAT	ls00	1	1016	61	0	ksng@ROM\56\64.DAT		ガルカ ls00
 ROM\56\59.DAT	ls01	1	416	25	0	hwso@ROM\0\0.DAT		ガルカ ls01
 ROM\56\59.DAT	ls02	1	416	25	0	hwso@ROM\0\0.DAT		ガルカ ls02
-ROM\56\59.DAT	ls03	1	1300	78	0	ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT		ガルカ ls03
-ROM\56\59.DAT	ls04	1	2466	148	0	hwso@ROM\0\0.DAT,ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT		ガルカ ls04
-ROM\56\59.DAT	ls05	1	1250	75	0	hwso@ROM\0\0.DAT,ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT		ガルカ ls05
-ROM\56\59.DAT	ls06	1	1133	68	0	ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT		ガルカ ls06
+ROM\56\59.DAT	ls03	1	1300	78	0	kalg@ROM\60\53.DAT,ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT,lgot@ROM\60\53.DAT		ガルカ ls03
+ROM\56\59.DAT	ls04	1	2466	148	0	hwso@ROM\0\0.DAT,kalg@ROM\60\53.DAT,ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT,lgot@ROM\60\53.DAT		ガルカ ls04
+ROM\56\59.DAT	ls05	1	1250	75	0	hwso@ROM\0\0.DAT,kalg@ROM\60\53.DAT,ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT		ガルカ ls05
+ROM\56\59.DAT	ls06	1	1133	68	0	kalg@ROM\60\53.DAT,ldad@ROM\0\0.DAT,atpr@ROM\0\0.DAT,daml@ROM\0\0.DAT,crtl@ROM\0\0.DAT,lgot@ROM\60\53.DAT		ガルカ ls06
 ROM\56\59.DAT	ls10	1	2100	126	0	stgh@ROM\0\0.DAT,eigh@ROM\0\0.DAT		ガルカ ls10
 ROM\56\59.DAT	ls11	1	2100	126	0	stgc@ROM\0\0.DAT,eigc@ROM\0\0.DAT		ガルカ ls11
 ROM\56\59.DAT	out0	0	0	0	0			ガルカ out0
@@ -570,7 +570,7 @@ ROM\56\59.DAT	shit	1	666	40	0	hwmg@ROM\0\0.DAT,ssit@ROM\56\59.DAT,wash@ROM\0\0.D
 ROM\56\59.DAT	shlg	1	33	2	0	hwso@ROM\0\0.DAT,wash@ROM\0\0.DAT		ガルカ shlg
 ROM\56\59.DAT	shnj	1	1766	106	0	hwmg@ROM\0\0.DAT,ner3@ROM\0\0.DAT,stnj@ROM\0\0.DAT,ssnj@ROM\56\59.DAT,wash@ROM\0\0.DAT		ガルカ shnj
 ROM\56\59.DAT	shsm	1	10000	600	0	hwmg@ROM\0\0.DAT,eis2@ROM\0\0.DAT,stsm@ROM\0\0.DAT,sssm@ROM\56\59.DAT,wash@ROM\0\0.DAT		ガルカ shsm
-ROM\56\59.DAT	shso	1	1683	101	0	stso@ROM\0\0.DAT,eis6@ROM\0\0.DAT,waso@ROM\0\0.DAT		ガルカ shso
+ROM\56\59.DAT	shso	1	1683	101	0	stso@ROM\0\0.DAT,kf&h@ROM\56\59.DAT,ksng@ROM\56\64.DAT,eis6@ROM\0\0.DAT,waso@ROM\0\0.DAT		ガルカ shso
 ROM\56\59.DAT	shwh	1	2350	141	0	hwmg@ROM\0\0.DAT,stwh@ROM\0\0.DAT,eis4@ROM\0\0.DAT,sswh@ROM\56\59.DAT,wash@ROM\0\0.DAT		ガルカ shwh
 ROM\56\59.DAT	sit0	0	2016	121	0			ガルカ sit0
 ROM\56\59.DAT	sit1	0	16	1	0			ガルカ sit1
@@ -583,4 +583,4 @@ ROM\56\59.DAT	sssm	0	1350	81	0			ガルカ sssm
 ROM\56\59.DAT	ssso	0	1016	61	0			ガルカ ssso
 ROM\56\59.DAT	sswh	0	1016	61	0			ガルカ sswh
 ROM\56\59.DAT	stnd	0	16	1	0			ガルカ stnd
-ROM\56\59.DAT	sway	0	16	1	0			ガルカ sway
+ROM\56\59.DAT	sway	1	16	1	0	vswy@ROM\56\64.DAT		ガルカ sway

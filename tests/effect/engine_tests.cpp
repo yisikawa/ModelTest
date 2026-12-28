@@ -2426,6 +2426,123 @@ static bool TestTimeline0x57And0x05()
     return pass;
 }
 
+// Model schedule effect (targetScheduleOwnFile=true): op 0x57 resolves the
+// nested type-7 sub-schedule from the model's own DAT (then shared DAT) even
+// without a world context; the timeline continues after 0x57.
+static bool TestModelSchedule0x57OwnFile()
+{
+    const DWORD sub1 = 0x31627573u; // 'sub1'
+    const DWORD sh2  = 0x32687320u; // 'sh2 '
+    DWORD ids[2] = { sub1, sh2 };
+    int types[2] = { 7, 7 };
+    DWORD sizes[2] = { 0x100, 0x100 };
+    BYTE* dat = MakeDatWithChunks(ids, types, sizes, 2);
+    InitEmptyTimelineChunk(dat + 16, sub1);
+    InitEmptyTimelineChunk(dat + 16 + 0x100, sh2);
+
+    FFXIFile file; ZeroMemory(&file, sizeof(file));
+    file.pdat = dat;
+    file.dwSize = 16 + 0x200;
+
+    BYTE timeline[48];
+    ZeroMemory(timeline, sizeof(timeline));
+    timeline[0] = 0x57; timeline[1] = 4;
+    *(WORD*)(timeline + 4) = 0;
+    *(DWORD*)(timeline + 8) = sub1;
+    timeline[16] = 0x57; timeline[17] = 4;
+    *(WORD*)(timeline + 20) = 0;
+    *(DWORD*)(timeline + 24) = sh2;
+    timeline[32] = 0;
+
+    Effect e;
+    e.mainChunk = dat + 16;
+    e.timeline = timeline;
+    e.file = &file;
+    e.targetScheduleOwnFile = true;
+    e.targetScheduleEnabled = true;
+
+    bool pass = true;
+    if (UpdateEffectFrame(&e) != TRUE) pass = false;
+    if ((int)e.subEffects.size() != 2) pass = false;
+    if (e.done) pass = false;
+    if (e.timeline != timeline + 32) pass = false;
+    if ((int)e.subEffects.size() == 2 && e.subEffects[0]) {
+        if (e.subEffects[0]->mainChunk != dat + 16) pass = false;
+        if (e.subEffects[0]->file != &file) pass = false;
+        if (!e.subEffects[0]->targetScheduleOwnFile) pass = false;
+    } else {
+        pass = false;
+    }
+    if ((int)e.subEffects.size() == 2 && e.subEffects[1]) {
+        if (e.subEffects[1]->mainChunk != dat + 16 + 0x100) pass = false;
+    }
+
+    FreeEffect(&e);
+    file.pdat = NULL; file.dwSize = 0;
+    delete[] dat;
+    return pass;
+}
+
+// Model schedule effect with context DATs (PC part/weapon files): op 0x57
+// falls back to a context DAT after the own DAT, and the sub-schedule keeps
+// the context file as its source file.
+static bool TestModelSchedule0x57ContextDats()
+{
+    const DWORD sub1 = 0x31627573u; // 'sub1'
+    const DWORD own1 = 0x316e776fu; // 'own1'
+    DWORD bIds[1] = { own1 };
+    int bTypes[1] = { 7 };
+    DWORD bSizes[1] = { 0x100 };
+    BYTE* baseDat = MakeDatWithChunks(bIds, bTypes, bSizes, 1);
+    InitEmptyTimelineChunk(baseDat + 16, own1);
+    FFXIFile baseFile; ZeroMemory(&baseFile, sizeof(baseFile));
+    baseFile.pdat = baseDat;
+    baseFile.dwSize = 16 + 0x100;
+
+    DWORD cIds[1] = { sub1 };
+    int cTypes[1] = { 7 };
+    DWORD cSizes[1] = { 0x100 };
+    BYTE* ctxDat = MakeDatWithChunks(cIds, cTypes, cSizes, 1);
+    InitEmptyTimelineChunk(ctxDat + 16, sub1);
+    FFXIFile ctxFile; ZeroMemory(&ctxFile, sizeof(ctxFile));
+    ctxFile.pdat = ctxDat;
+    ctxFile.dwSize = 16 + 0x100;
+
+    BYTE timeline[32];
+    ZeroMemory(timeline, sizeof(timeline));
+    timeline[0] = 0x57; timeline[1] = 4;
+    *(WORD*)(timeline + 4) = 0;
+    *(DWORD*)(timeline + 8) = sub1;
+    timeline[16] = 0;
+
+    FFXIFile* ctxFiles[1] = { &ctxFile };
+    SetModelScheduleContextFiles(ctxFiles, 1);
+    Effect e;
+    e.mainChunk = baseDat + 16;
+    e.timeline = timeline;
+    e.file = &baseFile;
+    e.targetScheduleOwnFile = true;
+    e.targetScheduleUseContext = true;
+
+    bool pass = true;
+    if (UpdateEffectFrame(&e) != TRUE) pass = false;
+    if ((int)e.subEffects.size() != 1) pass = false;
+    if ((int)e.subEffects.size() == 1 && e.subEffects[0]) {
+        if (e.subEffects[0]->mainChunk != ctxDat + 16) pass = false;
+        if (e.subEffects[0]->file != &ctxFile) pass = false;
+        if (!e.subEffects[0]->targetScheduleUseContext) pass = false;
+    } else {
+        pass = false;
+    }
+    FreeEffect(&e);
+    ClearModelScheduleContextDats();
+    baseFile.pdat = NULL; baseFile.dwSize = 0;
+    ctxFile.pdat = NULL; ctxFile.dwSize = 0;
+    delete[] baseDat;
+    delete[] ctxDat;
+    return pass;
+}
+
 static bool TestTransformTableInit()
 {
     BYTE table[8 * 0x1a];
@@ -4086,6 +4203,8 @@ int main()
     RunTest("test_timeline_0x3f_group", TestTimeline0x3fGroup);
     RunTest("test_timeline_0x3b_terminates", TestTimeline0x3bTerminates);
     RunTest("test_timeline_0x57_and_0x05", TestTimeline0x57And0x05);
+    RunTest("test_model_schedule_0x57_own_file", TestModelSchedule0x57OwnFile);
+    RunTest("test_model_schedule_0x57_context_dats", TestModelSchedule0x57ContextDats);
     RunTest("test_transform_table_init", TestTransformTableInit);
     RunTest("test_runtime_external_72", TestRuntimeExternal72);
     RunTest("test_altana_default_context", TestAltanaDefaultContext);

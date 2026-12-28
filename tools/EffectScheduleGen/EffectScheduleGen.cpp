@@ -204,6 +204,7 @@ struct ModelEntry
     std::vector<std::string> names;      // display names (PC race / NPC LST names)
     std::vector<std::string> schedules;  // 4 char schedule names (ordered union)
     std::set<std::string> battleOnlySchedules; // PC schedules only in Battle set
+    std::vector<std::string> contextDats;      // PC part/weapon DATs for 0x57
 };
 
 struct ScheduleRow
@@ -291,8 +292,8 @@ std::string FourCCToString(DWORD id)
 }
 
 // -----------------------------------------------------------------------------
-// Static sub-chunk walk (ops 0x03 / 0x3B / 0x3C), mirroring ResolveSubChunk
-// with targetScheduleOwnFile = true (model schedule semantics).
+// Static sub-chunk walk (ops 0x03 / 0x3B / 0x3C / 0x57), mirroring
+// ResolveSubChunk with targetScheduleOwnFile = true (model schedule semantics).
 // -----------------------------------------------------------------------------
 struct SubWalkState
 {
@@ -300,11 +301,14 @@ struct SubWalkState
     std::set<std::string> seenRefs;
     std::set<const BYTE*> visited;      // chunks already walked (cycle guard)
     const std::string* baseDat = NULL;
+    bool useContext = false;            // PC model schedule 0x57 context DATs
 };
 
 std::string RelPathForFile(FFXIFile* used, const std::string& baseDat)
 {
     if (used == &g_sharedFile) return std::string(kSharedRelPath);
+    const char* ctxPath = GetModelScheduleContextPath(used);
+    if (ctxPath) return std::string(ctxPath);
     return baseDat;
 }
 
@@ -343,13 +347,24 @@ void WalkScheduleChunk(FFXIFile* file, const BYTE* chunk, SubWalkState& st,
         }
         if (op == 0x69) break;
 
-        if (op == 0x03 || op == 0x3B || op == 0x3C) {
+        if (op == 0x03 || op == 0x3B || op == 0x3C || op == 0x57) {
             DWORD id = 0;
             if (len >= 0x0c) memcpy(&id, rec + 8, sizeof(id));
             FFXIFile* used = NULL;
             DATHEAD* dat = NULL;
-            if (op == 0x03 || op == 0x3C) {
-                // 0x03: current file -> shared. 0x3C with own-file: same chain.
+            if (op == 0x57 && st.useContext) {
+                // PC model schedule: current file -> context DATs -> shared.
+                if (file) {
+                    dat = file->FindChunk(id, 7);
+                    if (dat) used = file;
+                }
+                if (!dat) dat = FindModelScheduleContextChunk(id, 7, &used);
+                if (!dat && g_sharedReady && file != &g_sharedFile) {
+                    dat = g_sharedFile.FindChunk(id, 7);
+                    if (dat) used = &g_sharedFile;
+                }
+            } else if (op == 0x03 || op == 0x3C || op == 0x57) {
+                // 0x03: current file -> shared. 0x3C/0x57 with own-file: same chain.
                 dat = FindChunkFallback(file, id, 7, &used);
             } else {
                 // 0x3B: file context first (empty default context in the
@@ -368,7 +383,8 @@ void WalkScheduleChunk(FFXIFile* file, const BYTE* chunk, SubWalkState& st,
                 const BYTE* child = (const BYTE*)dat;
                 if (depth < 16 && st.visited.insert(child).second)
                     WalkScheduleChunk(used, child, st, depth + 1, schedule);
-                if (op == 0x3B || op == 0x3C) break; // timeline stops after start
+                // 0x03 / 0x57 continue the timeline; 0x3B / 0x3C end it.
+                if (op == 0x3B || op == 0x3C) break;
             } else {
                 char msg[256];
                 snprintf(msg, sizeof(msg),
@@ -433,7 +449,8 @@ struct ScheduleAnalysis
 
 ScheduleAnalysis AnalyzeSchedule(const std::string& baseDat,
                                  const std::string& sourceDat,
-                                 const std::string& schedule)
+                                 const std::string& schedule,
+                                 bool useContext)
 {
     ScheduleAnalysis result;
     if (schedule.size() != 4) return result;
@@ -466,6 +483,7 @@ ScheduleAnalysis AnalyzeSchedule(const std::string& baseDat,
     {
         SubWalkState st;
         st.baseDat = &loadDat;
+        st.useContext = useContext;
         st.visited.insert((const BYTE*)scheduleChunk);
         WalkScheduleChunk(usedFile, (const BYTE*)scheduleChunk, st, 0, schedule);
         for (size_t i = 0; i < st.refs.size(); i++) {
@@ -488,8 +506,10 @@ ScheduleAnalysis AnalyzeSchedule(const std::string& baseDat,
             return result;
         }
         // Same semantics as EffectSystem::StartScheduleEffect for model
-        // schedules: 0x3C resolves from this schedule's own DAT then shared.
+        // schedules: 0x3C resolves from this schedule's own DAT then shared;
+        // PC schedules also search context DATs for 0x57.
         e->targetScheduleOwnFile = true;
+        e->targetScheduleUseContext = useContext;
 
         bool content = false;
         int frames = 0;
@@ -546,6 +566,7 @@ std::string FormatRow(const ScheduleRow& r)
 
 std::string BuildCatalog(const std::map<std::string, ModelEntry>& entries,
                          const char* nameSep,
+                         bool useScheduleContext,
                          size_t* outRowCount,
                          size_t* outPlayableCount)
 {
@@ -554,6 +575,16 @@ std::string BuildCatalog(const std::map<std::string, ModelEntry>& entries,
          it != entries.end(); ++it) {
         const std::string& baseDat = it->first;
         const ModelEntry& me = it->second;
+        if (useScheduleContext) {
+            std::vector<const char*> ctxPtrs;
+            for (size_t c = 0; c < me.contextDats.size(); c++)
+                ctxPtrs.push_back(me.contextDats[c].c_str());
+            if (!SetModelScheduleContextDats(ctxPtrs.empty() ? NULL : &ctxPtrs[0],
+                                             (int)ctxPtrs.size())) {
+                Warnf("failed to load PC schedule context DATs for %s",
+                      baseDat.c_str());
+            }
+        }
         std::string names = JoinNames(me.names, nameSep);
         std::vector<std::string> scheds = me.schedules;
         std::sort(scheds.begin(), scheds.end());
@@ -564,7 +595,8 @@ std::string BuildCatalog(const std::map<std::string, ModelEntry>& entries,
                 CommonScheduleHasChunk(sched)) {
                 sourceDat = kCommonScheduleRelPath;
             }
-            ScheduleAnalysis a = AnalyzeSchedule(baseDat, sourceDat, sched);
+            ScheduleAnalysis a = AnalyzeSchedule(baseDat, sourceDat, sched,
+                                                 useScheduleContext);
             ScheduleRow r;
             r.baseDat = baseDat;
             r.schedule = SanitizeField(sched);
@@ -587,6 +619,7 @@ std::string BuildCatalog(const std::map<std::string, ModelEntry>& entries,
                   return a.schedule < b.schedule;
               });
 
+    if (useScheduleContext) ClearModelScheduleContextDats();
     std::string out;
     out += kCatalogHeader;
     out += '\n';
@@ -742,6 +775,17 @@ void CollectPcModels(const ewhm::EngineConfig& cfg,
         if (!baseDat.empty()) {
             for (size_t b = 0; b < battleOnly.size(); b++)
                 entries[baseDat].battleOnlySchedules.insert(battleOnly[b]);
+            ewhm::Dno parts[] = {
+                lo.race, lo.face, lo.head, lo.body, lo.hands, lo.legs, lo.feet,
+                lo.weaponR, lo.weaponL, lo.weaponRanged
+            };
+            std::vector<std::string>& ctx = entries[baseDat].contextDats;
+            for (size_t p = 0; p < sizeof(parts) / sizeof(parts[0]); p++) {
+                std::string rel = NormalizeBaseDatPath(BaseDatFromDno(parts[p]));
+                if (rel.empty()) continue;
+                if (std::find(ctx.begin(), ctx.end(), rel) == ctx.end())
+                    ctx.push_back(rel);
+            }
         }
         asset.reset();
     }
@@ -910,8 +954,8 @@ int RunGenerate(const std::string& ffxiArg, const std::string& repoArg)
 
     size_t pcRows = 0, pcPlayable = 0;
     size_t npcRows = 0, npcPlayable = 0;
-    std::string pcText = BuildCatalog(pcEntries, "/", &pcRows, &pcPlayable);
-    std::string npcText = BuildCatalog(npcEntries, ", ", &npcRows, &npcPlayable);
+    std::string pcText = BuildCatalog(pcEntries, "/", true, &pcRows, &pcPlayable);
+    std::string npcText = BuildCatalog(npcEntries, ", ", false, &npcRows, &npcPlayable);
 
     EnsureDir(repoRoot + "\\List\\Effect");
     EnsureDir(repoRoot + "\\List\\Effect\\ScheduleEffects");

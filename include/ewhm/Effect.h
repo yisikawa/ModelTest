@@ -94,6 +94,12 @@ public:
     // call when not initialized or when nothing is playing.
     void StopScheduleEffect(bool targetIsPc);
 
+    // Context DATs for model-schedule op 0x57 (e.g. PC part/weapon DATs).
+    // Replaces the previous list; stops the PC slot before replacing because
+    // active sub-schedules may reference the old DAT buffers. PC model
+    // schedules search their own DAT -> these DATs -> shared ROM\0\0.DAT.
+    Result SetScheduleContextDats(const char* const* relDatPaths, int count);
+
     // ---- Multiple effect instances (up to kMaxActiveEffects) ----
     // schedule が空なら既定選択（main -> tgt*/trg*/trs*/tar* -> 先頭）。
     // 失敗時は何も追加しない。outHandle は省略可。

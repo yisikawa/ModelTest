@@ -29,7 +29,6 @@
 #define IDC_STATIC_ANIM_TIME            1058
 #define IDC_TAB_MAIN                    1061
 #define IDC_COMBO_SCHEDULESET           1062
-#define IDC_COMBO_MOTIONSET             1063
 #define IDC_RADIO_SCHEDULE_PC           1064
 #define IDC_RADIO_MOTION_PC             1065
 #define IDC_COMBO_SCHED_PC              1066
