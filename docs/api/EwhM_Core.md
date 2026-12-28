@@ -202,6 +202,19 @@ int GetBoneParent( int boneIndex ) const;
 
 `GetBoneParent` はボーン番号の親ボーン番号を返す。範囲外・無効なアセットでは `-1`。
 
+### モデル本体 DAT
+
+```cpp
+std::string GetBaseDatPath() const;
+```
+
+モデル本体 DAT の `EngineConfig::ffxiDir` 相対パスを返します（先頭の区切り文字なし。例: `ROM\32\58.DAT`）。
+
+- PC（`LoadPC`）: `PcLoadout::race` から解決したレースベースモデル DAT の相対パス。
+- NPC（`LoadNPC`）: `NpcDef::body` の本体 DAT の相対パス。
+- パスを取得できなかった場合・無効なアセットでは空文字列を返します。
+- 返すパスは `EwhM_Effect` の `EffectSystem::SetTargetScheduleDat` にそのまま渡せます（op `0x3C` のターゲットスケジュール解決元）。
+
 ### メッシュ・テクスチャ
 
 ```cpp
@@ -258,6 +271,7 @@ bool IsVisible() const;
 const std::vector<D3DXMATRIX>& GetSkinMatrices() const;
 D3DXMATRIX GetWorldMatrix() const;
 bool GetBoneBounds( D3DXVECTOR3* outMin, D3DXVECTOR3* outMax ) const;
+bool GetBoneWorldMatrix( int boneIndex, D3DXMATRIX* out ) const;
 ```
 
 - `transform`: 位置・`rotY`(度)・スケール。変更すると即座に `GetWorldMatrix` / `GetBoneBounds` に反映される(スキン行列には含まれない)。
@@ -267,6 +281,10 @@ bool GetBoneBounds( D3DXVECTOR3* outMin, D3DXVECTOR3* outMax ) const;
 - `GetSkinMatrices()`: モデルのボーン番号順のスキン行列(`m_mInvTrans × m_mWorld`、要素数は `GetBoneCount()`、最大 128)。アセット固有のルート変換(`MirrorY`・接地補正)は含むが、インスタンスの `transform` は含まない。描画時は `GetWorldMatrix()` を別に `matWorld` として掛ける。参照は次にポーズが更新(`Update` / `Play` / `Seek` / `ReplaceAsset` 等)されるまで有効。
 - `GetWorldMatrix()`: `transform` から `Scaling * RotationY * Translation` を算出して返す。
 - `GetBoneBounds(outMin, outMax)`: 現在ポーズのボーン位置(ルートからの並進成分)を `GetWorldMatrix()` で変換したワールド空間 AABB を返す。`transform` 込み・余白なし。アセットが無い・ボーンが無い場合は `false`。`outMin` / `outMax` は省略可。
+- `GetBoneWorldMatrix(boneIndex, out)`: 現在ポーズの指定ボーンのモデル空間行列に `GetWorldMatrix()` を乗じたワールド行列を `*out` に書き出し、`true` を返す。
+  - 対象は `0 <= boneIndex < GetBoneCount()` のボーン番号。ボーン名は公開されないため番号で指定する（例: `ModelInstance::GetBoneWorldMatrix` の結果を `EwhM_Effect` の `EffectSystem::SetTargetTransforms` に渡すと Bone 追従になる）。
+  - `boneIndex` が範囲外、`out` が `nullptr`、アセットが無い・ボーンが無い場合は `false` を返し、`*out` を変更しない。
+  - ポーズは現在の状態（バインドポーズまたは `Scene::Update` / `Play` / `Seek` で評価されたポーズ）を反映する。参照ではなく値を返すため、次にポーズが更新されても書き出した行列は変化しない。
 
 ---
 
@@ -338,4 +356,6 @@ void Frame( double dt )
 | `EnsureMotionSet` 失敗 | `Result{ ok=false, message }` を返す。ログ通知はしない |
 | `AnimationPlayer::Play` 失敗 | `false` を返し、既存の再生状態・ポーズを維持 |
 | 範囲外の `GetMesh` / `GetTexture` / `GetBoneParent` | 既定値(`MeshView{}` / 空 `TextureView` / `-1`)を返す。`GetBoneCount` 等は 0 |
+| `GetBoneWorldMatrix` の範囲外・`out == nullptr`・無効アセット | `false` を返し `*out` を変更しない |
+| `GetBaseDatPath` が取得できない・無効アセット | 空文字列を返す |
 | `AddInstance` に `nullptr` アセット | インスタンス生成可(ポーズ・スキン行列は空) |

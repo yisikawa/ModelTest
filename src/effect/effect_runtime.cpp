@@ -7,6 +7,30 @@
 #include <math.h>
 
 // =============================================================================
+// Target schedule start callback (op 0x3C)
+// =============================================================================
+namespace {
+struct TargetScheduleCallbackHolder
+{
+    TargetScheduleCallback cb = NULL;
+    void* userData = NULL;
+};
+
+TargetScheduleCallbackHolder& TargetScheduleCbHolder()
+{
+    static TargetScheduleCallbackHolder holder;
+    return holder;
+}
+}
+
+void SetTargetScheduleCallback(TargetScheduleCallback cb, void* userData)
+{
+    TargetScheduleCallbackHolder& h = TargetScheduleCbHolder();
+    h.cb = cb;
+    h.userData = userData;
+}
+
+// =============================================================================
 // Channel-based particle spawning (design §5.5, AltanaView FUN_0040e650)
 // =============================================================================
 // Particle fixed fields (DWORD indices) are accessed through ChanWord so that
@@ -1214,25 +1238,32 @@ void GroupUpdate(EffectGroup* g, float dt)
 
 // Create a sub-schedule from an already resolved type-7 chunk
 // (AltanaView FUN_00410350). parentTimeline is NULL for 0x03/0x57 subschedules
-// and &this for 0x3B/0x3C subschedules.
+// and &this for 0x3B/0x3C subschedules. fileOverride/fileContextOverride
+// replace the world's file/context (shared sub-schedules and 0x3C target
+// schedules).
 static Effect* CreateSubSchedule(Effect* world, BYTE* chunk,
-                                 Effect* parentTimeline)
+                                 Effect* parentTimeline,
+                                 FFXIFile* fileOverride = NULL,
+                                 FileContext* fileContextOverride = NULL)
 {
     if (!world || !chunk || world->subEffects.size() >= MAX_EFFECT_CHILDREN) return NULL;
     Effect* sub = new Effect();
     sub->worldContext = world->worldContext;
-    sub->fileContext = world->fileContext;
-    sub->file = world->file;
+    sub->fileContext = fileContextOverride ? fileContextOverride : world->fileContext;
+    sub->file = fileOverride ? fileOverride : world->file;
     sub->parentTimeline = parentTimeline;
     sub->startTimeSec = world->remainingTime;
     sub->transformRoot = world->transformRoot;
+    sub->targetUsesPc = world->targetUsesPc;
     SetupMainChunk(sub, chunk);
     world->subEffects.push_back(sub);
     return sub;
 }
 
-static BYTE* ResolveSubChunk(Effect* e, DWORD id, int op)
+static BYTE* ResolveSubChunk(Effect* e, DWORD id, int op,
+                             FFXIFile** outUsedFile = NULL)
 {
+    if (outUsedFile) *outUsedFile = NULL;
     if (!e) return NULL;
     FileContext* fc = NULL;
     BYTE* chunk = NULL;
@@ -1248,9 +1279,30 @@ static BYTE* ResolveSubChunk(Effect* e, DWORD id, int op)
         // g_sharedFile, matching F-02.
         FFXIFile* used = NULL;
         DATHEAD* dat = FindChunkFallback(e->file, id, 7, &used);
-        return dat ? (BYTE*)dat : NULL;
+        if (!dat) return NULL;
+        if (outUsedFile) *outUsedFile = used;
+        return (BYTE*)dat;
     }
-    // 0x3B / 0x3C: shared/file context only (no current-file fallback).
+    if (op == 0x3C) {
+        // Target schedule: PC base DAT first, then the shared DAT. The
+        // current file context is not consulted.
+        if (g_targetScheduleReady) {
+            DATHEAD* dat = g_targetScheduleFile.FindChunk(id, 7);
+            if (dat) {
+                if (outUsedFile) *outUsedFile = &g_targetScheduleFile;
+                return (BYTE*)dat;
+            }
+        }
+        if (g_sharedReady) {
+            DATHEAD* dat = g_sharedFile.FindChunk(id, 7);
+            if (dat) {
+                if (outUsedFile) *outUsedFile = &g_sharedFile;
+                return (BYTE*)dat;
+            }
+        }
+        return NULL;
+    }
+    // 0x3B: file context first (no file override), then the shared DAT.
     if (e->fileContext && e->fileContext->chunkList &&
         e->fileContext->chunkList->chunks) {
         int n = e->fileContext->chunkList->count;
@@ -1262,7 +1314,10 @@ static BYTE* ResolveSubChunk(Effect* e, DWORD id, int op)
     }
     if (g_sharedReady) {
         DATHEAD* dat = g_sharedFile.FindChunk(id, 7);
-        if (dat) return (BYTE*)dat;
+        if (dat) {
+            if (outUsedFile) *outUsedFile = &g_sharedFile;
+            return (BYTE*)dat;
+        }
     }
     return NULL;
 }
@@ -1273,157 +1328,179 @@ static BYTE* ResolveSubChunk(Effect* e, DWORD id, int op)
 static BOOL UpdateEffectWithDt(Effect* e, float dt)
 {
     if (!e || !e->mainChunk) return FALSE;
-    if (e->done) return TRUE;
 
     // Groups/subschedules created by records in this call already receive a
     // single catch-up update; do not update them a second time at frame end.
     int groupsBefore = (int)e->groups.size();
     int subsBefore = (int)e->subEffects.size();
 
-    e->remainingTime -= dt;
-    while (e->remainingTime < 0.0f) {
-        BYTE* rec = e->timeline;
-        if (!rec || *rec == 0) break;
-        int op = *rec;
-        int len = RecLen(rec);
-        if (len <= 0) break;
-        int delta = (int)*(const WORD*)(rec + 4);
-        int arg = (int)*(const WORD*)(rec + 6);
-        float catchupDt = -e->remainingTime;
-        BYTE* next = NULL;
-        bool stopTimeline = false;
-        bool resetRemaining = false;
+    // A done timeline stops processing records, but existing groups and
+    // sub-schedules keep updating every frame.
+    if (!e->done) {
+        e->remainingTime -= dt;
+        while (e->remainingTime < 0.0f) {
+            BYTE* rec = e->timeline;
+            if (!rec || *rec == 0) break;
+            int op = *rec;
+            int len = RecLen(rec);
+            if (len <= 0) break;
+            int delta = (int)*(const WORD*)(rec + 4);
+            int arg = (int)*(const WORD*)(rec + 6);
+            float catchupDt = -e->remainingTime;
+            BYTE* next = NULL;
+            bool stopTimeline = false;
+            bool resetRemaining = false;
 
-        switch (op) {
-        case 0x02: {
-            size_t before = e->groups.size();
-            CreateEffectGroup(e, arg, *(int*)(rec + 8));
-            if (e->groups.size() > before) {
-                EffectGroup* g = e->groups.back();
-                if (g) GroupUpdate(g, catchupDt);
-            }
-            next = TimelineNext(rec);
-            break;
-        }
-        case 0x3F: {
-            if (len >= 0x14) {
+            switch (op) {
+            case 0x02: {
                 size_t before = e->groups.size();
-                CreateEffectGroup(e, arg, *(int*)(rec + 0x10));
+                CreateEffectGroup(e, arg, *(int*)(rec + 8));
                 if (e->groups.size() > before) {
                     EffectGroup* g = e->groups.back();
                     if (g) GroupUpdate(g, catchupDt);
                 }
-            } else {
-                static bool logged3f = false;
-                if (!logged3f) {
-                    logged3f = true;
-                    LogAppend("%4.4s: timeline op 3F record too short\r\n",
-                              (char*)e->mainChunk);
-                }
+                next = TimelineNext(rec);
+                break;
             }
-            next = TimelineNext(rec);
-            break;
-        }
-        case 0x03:
-        case 0x57: {
-            DWORD id = len >= 0x0c ? *(DWORD*)(rec + 8) : 0;
-            BYTE* chunk = ResolveSubChunk(e, id, op);
-            if (chunk) {
-                Effect* sub = CreateSubSchedule(e, chunk, NULL);
-                if (sub) UpdateEffectWithDt(sub, catchupDt);
-            } else {
-                static bool loggedSub = false;
-                if (!loggedSub) {
-                    loggedSub = true;
-                    LogAppend("%4.4s: timeline op %02X sub-schedule %4.4s not found\r\n",
-                              (char*)e->mainChunk, op, (char*)&id);
+            case 0x3F: {
+                if (len >= 0x14) {
+                    size_t before = e->groups.size();
+                    CreateEffectGroup(e, arg, *(int*)(rec + 0x10));
+                    if (e->groups.size() > before) {
+                        EffectGroup* g = e->groups.back();
+                        if (g) GroupUpdate(g, catchupDt);
+                    }
+                } else {
+                    static bool logged3f = false;
+                    if (!logged3f) {
+                        logged3f = true;
+                        LogAppend("%4.4s: timeline op 3F record too short\r\n",
+                                  (char*)e->mainChunk);
+                    }
                 }
+                next = TimelineNext(rec);
+                break;
             }
-            next = TimelineNext(rec);
-            break;
-        }
-        case 0x0A:
-        case 0x0B:
-        case 0x4A:
-        case 0x53:
-        case 0x60:
-            SpawnSoundElement(e, arg, *(int*)(rec + 8));
-            next = TimelineNext(rec);
-            break;
-        case 0x3C: {
-            if (e->targetScheduleEnabled) {
+            case 0x03:
+            case 0x57: {
                 DWORD id = len >= 0x0c ? *(DWORD*)(rec + 8) : 0;
-                BYTE* chunk = ResolveSubChunk(e, id, 0x3C);
+                FFXIFile* usedFile = NULL;
+                BYTE* chunk = ResolveSubChunk(e, id, op, &usedFile);
                 if (chunk) {
-                    Effect* sub = CreateSubSchedule(e, chunk, e);
+                    Effect* sub = CreateSubSchedule(e, chunk, NULL, usedFile, NULL);
+                    if (sub) UpdateEffectWithDt(sub, catchupDt);
+                } else {
+                    static bool loggedSub = false;
+                    if (!loggedSub) {
+                        loggedSub = true;
+                        LogAppend("%4.4s: timeline op %02X sub-schedule %4.4s not found\r\n",
+                                  (char*)e->mainChunk, op, (char*)&id);
+                    }
+                }
+                next = TimelineNext(rec);
+                break;
+            }
+            case 0x0A:
+            case 0x0B:
+            case 0x4A:
+            case 0x53:
+            case 0x60:
+                SpawnSoundElement(e, arg, *(int*)(rec + 8));
+                next = TimelineNext(rec);
+                break;
+            case 0x3C: {
+                if (e->targetScheduleEnabled) {
+                    DWORD id = len >= 0x0c ? *(DWORD*)(rec + 8) : 0;
+                    FFXIFile* usedFile = NULL;
+                    BYTE* chunk = ResolveSubChunk(e, id, 0x3C, &usedFile);
+                    if (chunk) {
+                        FileContext* ctx = GetTargetScheduleContext();
+                        if (!ctx) ctx = e->fileContext;
+                        Effect* sub = CreateSubSchedule(e, chunk, e, usedFile, ctx);
+                        if (sub) {
+                            sub->targetUsesPc = true;
+                            char scheduleName[5];
+                            memcpy(scheduleName, &id, 4);
+                            scheduleName[4] = '\0';
+                            TargetScheduleCallbackHolder& cbHolder = TargetScheduleCbHolder();
+                            if (cbHolder.cb)
+                                cbHolder.cb(scheduleName, cbHolder.userData);
+                            UpdateEffectWithDt(sub, catchupDt);
+                            e->done = true;
+                            resetRemaining = true;
+                            stopTimeline = true;
+                        }
+                    } else {
+                        static bool logged3c = false;
+                        if (!logged3c) {
+                            logged3c = true;
+                            LogAppend("%4.4s: timeline op 3C target schedule %4.4s not found\r\n",
+                                      (char*)e->mainChunk, (char*)&id);
+                        }
+                    }
+                }
+                next = TimelineNext(rec);
+                break;
+            }
+            case 0x3D:
+                next = TimelineSkipToAfter(rec, 0x3E);
+                break;
+            case 0x69:
+                next = TimelineSkipToEnd(rec);
+                e->done = true;
+                stopTimeline = true;
+                break;
+            case 0x3B: {
+                DWORD id = len >= 0x0c ? *(DWORD*)(rec + 8) : 0;
+                FFXIFile* usedFile = NULL;
+                BYTE* chunk = ResolveSubChunk(e, id, 0x3B, &usedFile);
+                bool created = false;
+                if (chunk) {
+                    Effect* sub = CreateSubSchedule(e, chunk, e, usedFile, NULL);
                     if (sub) {
                         UpdateEffectWithDt(sub, catchupDt);
+                        next = TimelineSkipToEnd(rec);
                         e->done = true;
                         resetRemaining = true;
                         stopTimeline = true;
+                        created = true;
                     }
                 }
-            }
-            next = TimelineNext(rec);
-            break;
-        }
-        case 0x3D:
-            next = TimelineSkipToAfter(rec, 0x3E);
-            break;
-        case 0x69:
-            next = TimelineSkipToEnd(rec);
-            e->done = true;
-            stopTimeline = true;
-            break;
-        case 0x3B: {
-            DWORD id = len >= 0x0c ? *(DWORD*)(rec + 8) : 0;
-            BYTE* chunk = ResolveSubChunk(e, id, 0x3B);
-            bool created = false;
-            if (chunk) {
-                Effect* sub = CreateSubSchedule(e, chunk, e);
-                if (sub) {
-                    UpdateEffectWithDt(sub, catchupDt);
-                    next = TimelineSkipToEnd(rec);
-                    e->done = true;
-                    resetRemaining = true;
-                    stopTimeline = true;
-                    created = true;
+                if (!created) {
+                    static bool logged3b = false;
+                    if (!logged3b) {
+                        logged3b = true;
+                        LogAppend("%4.4s: timeline op 3B sub-schedule %4.4s not found\r\n",
+                                  (char*)e->mainChunk, (char*)&id);
+                    }
+                    next = TimelineNext(rec);
                 }
+                break;
             }
-            if (!created) {
-                static bool logged3b = false;
-                if (!logged3b) {
-                    logged3b = true;
-                    LogAppend("%4.4s: timeline op 3B sub-schedule %4.4s not found\r\n",
+            case 0x05: {
+                static bool logged05 = false;
+                if (!logged05) {
+                    logged05 = true;
+                    DWORD id = len >= 0x0c ? *(DWORD*)(rec + 8) : 0;
+                    LogAppend("%4.4s: timeline op 05 world action %4.4s unsupported, skipped\r\n",
                               (char*)e->mainChunk, (char*)&id);
                 }
                 next = TimelineNext(rec);
+                break;
             }
-            break;
-        }
-        case 0x05: {
-            static bool logged05 = false;
-            if (!logged05) {
-                logged05 = true;
-                DWORD id = len >= 0x0c ? *(DWORD*)(rec + 8) : 0;
-                LogAppend("%4.4s: timeline op 05 world action %4.4s unsupported, skipped\r\n",
-                          (char*)e->mainChunk, (char*)&id);
+            default:
+                next = TimelineNext(rec);
+                break;
             }
-            next = TimelineNext(rec);
-            break;
-        }
-        default:
-            next = TimelineNext(rec);
-            break;
-        }
 
-        if (!next || next <= rec) break; // malformed: stop safely
-        e->timeline = next;
-        e->eventTime += delta;
-        e->remainingTime += (float)delta / 60.0f;
-        if (resetRemaining) e->remainingTime = 0.0f;
-        if (stopTimeline) break;
-    }
+            if (!next || next <= rec) break; // malformed: stop safely
+            e->timeline = next;
+            e->eventTime += delta;
+            e->remainingTime += (float)delta / 60.0f;
+            if (resetRemaining) e->remainingTime = 0.0f;
+            if (stopTimeline) break;
+        }
+    } // !e->done
 
     for (int i = 0; i < groupsBefore && (size_t)i < e->groups.size(); i++)
         GroupUpdate(e->groups[i], 1.0f / 60.0f);
@@ -1448,6 +1525,61 @@ BOOL UpdateEffectFrame(Effect* e)
 // =============================================================================
 // RenderList (AltanaView FUN_0040e300) and group rendering
 // =============================================================================
+namespace {
+struct EffectTargetMatrixHolder
+{
+    D3DXMATRIX matrix;   // active draw matrix (swapped per effect in DrawEffectFrame)
+    D3DXMATRIX base;     // instance category matrix (SetEffectTargetMatrix)
+    D3DXMATRIX pc;       // PC target matrix (SetEffectPcTargetMatrix)
+    EffectTargetMatrixHolder()
+    {
+        D3DXMatrixIdentity(&matrix);
+        D3DXMatrixIdentity(&base);
+        D3DXMatrixIdentity(&pc);
+    }
+};
+EffectTargetMatrixHolder& TargetMatrixHolder()
+{
+    static EffectTargetMatrixHolder holder;
+    return holder;
+}
+}
+
+void SetEffectTargetMatrix(const D3DXMATRIX* matrix)
+{
+    EffectTargetMatrixHolder& h = TargetMatrixHolder();
+    if (matrix) {
+        h.base = *matrix;
+        h.matrix = *matrix;
+    } else {
+        D3DXMatrixIdentity(&h.base);
+        D3DXMatrixIdentity(&h.matrix);
+    }
+}
+
+const D3DXMATRIX& GetEffectTargetMatrix()
+{
+    return TargetMatrixHolder().matrix;
+}
+
+void SetEffectPcTargetMatrix(const D3DXMATRIX* matrix)
+{
+    if (matrix) TargetMatrixHolder().pc = *matrix;
+    else D3DXMatrixIdentity(&TargetMatrixHolder().pc);
+}
+
+const D3DXMATRIX& GetEffectPcTargetMatrix()
+{
+    return TargetMatrixHolder().pc;
+}
+
+void ComposeEffectParticleMatrix(const D3DMATRIX& particle,
+                                 const D3DXMATRIX& target, D3DMATRIX* out)
+{
+    if (!out) return;
+    D3DXMatrixMultiply(out, &particle, &target);
+}
+
 void BuildRenderList(EffectGroup* g, RenderList* list,
                      const float cameraForward[3])
 {
@@ -1477,9 +1609,14 @@ void BuildRenderList(EffectGroup* g, RenderList* list,
         if (w[P_DW_RATIO].f >= 1.0f) continue;
 
         BuildParticleMatrix(g, p, (g->groupFlags & 1u) != 0, true);
-        float depth = w[P_DW_MATRIX + 12].f * fwd[0] +
-                      w[P_DW_MATRIX + 13].f * fwd[1] +
-                      w[P_DW_MATRIX + 14].f * fwd[2];
+        // Depth is computed from particle * target; the stored particle
+        // matrix is left untouched.
+        D3DMATRIX particleMatrix, merged;
+        memcpy(&particleMatrix, &w[P_DW_MATRIX], 16 * sizeof(float));
+        ComposeEffectParticleMatrix(particleMatrix, GetEffectTargetMatrix(), &merged);
+        float depth = merged._41 * fwd[0] +
+                      merged._42 * fwd[1] +
+                      merged._43 * fwd[2];
         w[P_DW_DEPTH].f = depth;
 
         // Descending depth, equal keys keep insertion order.
@@ -1507,8 +1644,9 @@ static void DrawGroupParticles(EffectGroup* g, int stride, RenderList* list,
         if (!p) continue;
         ChanWord* w = (ChanWord*)p;
 
-        D3DMATRIX world;
-        memcpy(&world, &w[P_DW_MATRIX], 16 * sizeof(float));
+        D3DMATRIX particleMatrix, world;
+        memcpy(&particleMatrix, &w[P_DW_MATRIX], 16 * sizeof(float));
+        ComposeEffectParticleMatrix(particleMatrix, GetEffectTargetMatrix(), &world);
         DWORD colorMul = PackColorRGBA(w[P_DW_COLOR].f,     w[P_DW_COLOR + 1].f,
                                        w[P_DW_COLOR + 2].f, w[P_DW_COLOR + 3].f);
         float uvU = w[P_DW_UV].f;
@@ -1594,11 +1732,21 @@ static void DrawGroupTree(EffectGroup* g)
 // draw groups, sub-effects, start sounds
 BOOL DrawEffectFrame(Effect* e)
 {
+    if (!e) return FALSE;
+    // Each effect draws under its own matrix: 0x3C target-schedule subtrees use
+    // the PC matrix, everything else the instance category matrix set by
+    // SetEffectTargetMatrix. Saved/restored so recursion picks the right one.
+    EffectTargetMatrixHolder& h = TargetMatrixHolder();
+    D3DXMATRIX saved = h.matrix;
+    h.matrix = e->targetUsesPc ? h.pc : h.base;
+
     for (size_t i = 0; i < e->groups.size(); i++)
         DrawGroupTree(e->groups[i]);
 
     for (size_t i = 0; i < e->subEffects.size(); i++)
         DrawEffectFrame(e->subEffects[i]);
+
+    h.matrix = saved;
 
     for (size_t i = 0; i < e->sounds.size(); i++) {
         SoundElement* s = e->sounds[i];

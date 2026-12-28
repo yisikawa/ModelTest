@@ -48,6 +48,7 @@ struct AppState {
     std::string effectListPath = "effect_renew.txt";
     std::string effectStatus;
     bool effectUpdating = false;    // Effect タブのプログラム更新中の再入防止
+    int effectBoneIndex = -1;       // エフェクト追従ボーン（-1: モデルルート/インスタンス Transform）
 
     bool dispToon = true;
     bool dispToon2 = true;
@@ -329,6 +330,17 @@ static bool PlayPcMotion( AppState& app, const std::string& name, bool schedule 
 	return true;
 }
 
+// 0x3C ターゲットスケジュール開始時に PC モデルの同名スケジュールを 1 回再生する
+// （非ループで最終ポーズを保持。PC スケジュールセットに無い名前は false）
+static bool PlayPcScheduleOnce( AppState& app, const std::string& name )
+{
+	if ( !app.pcInst || name.empty() ) return false;
+	if ( !app.pcInst->animation().Play( name, ewhm::PlayOptions{ app.pcScheduleSet, false, 1.0f, true } ) )
+		return false;
+	if ( app.animPaused ) app.pcInst->animation().SetSpeed( 0.0f );
+	return true;
+}
+
 static bool PlayNpcMotion( AppState& app, const std::string& name, bool schedule = false )
 {
 	if ( !app.npcInst || name.empty() ) return false;
@@ -558,6 +570,7 @@ static const int kTabDisplayControls[] = {
 static const int kTabEffectControls[] = {
 	IDC_STATIC_EFFECT_CATEGORY, IDC_COMBO_EFFECT_CATEGORY,
 	IDC_STATIC_EFFECT_LIST, IDC_LIST_EFFECT,
+	IDC_STATIC_EFFECT_BONE, IDC_COMBO_EFFECT_BONE,
 	IDC_STATIC_EFFECT_SCHEDULE, IDC_COMBO_EFFECT_SCHEDULE,
 	IDC_BTN_EFFECT_RESET, IDC_BTN_EFFECT_STOP, IDC_STATIC_EFFECT_STATUS,
 };
@@ -674,6 +687,44 @@ static void PopulateEffectList( AppState& app, HWND dlg, int cat )
 	app.effectUpdating = prevUpdating;
 }
 
+// Bone コンボ: 先頭 "Root (Transform)"（インスタンス Transform 追従）、
+// 以降は PC/NPC の最大ボーン数分の "Bone %d"。両インスタンス無し、または
+// エフェクト一覧が利用できない（未初期化/読込失敗）場合は空＋無効化。
+static void UpdateEffectBoneCombo( AppState& app, HWND dlg )
+{
+	HWND combo = GetDlgItem( dlg, IDC_COMBO_EFFECT_BONE );
+	if ( !combo ) return;
+	const int pcBones = ( app.pcInst && app.pcInst->GetAsset() ) ? app.pcInst->GetAsset()->GetBoneCount() : 0;
+	const int npcBones = ( app.npcInst && app.npcInst->GetAsset() ) ? app.npcInst->GetAsset()->GetBoneCount() : 0;
+	const int maxBones = pcBones > npcBones ? pcBones : npcBones;
+	const bool listAvailable = app.effects && app.effects->GetEffectCount() > 0;
+	const bool prevUpdating = app.effectUpdating;
+	app.effectUpdating = true;
+	SendMessageA( combo, CB_RESETCONTENT, 0, 0 );
+	if ( !listAvailable || maxBones <= 0 ) {
+		SendMessageA( combo, CB_SETCURSEL, (WPARAM)-1, 0 );
+		EnableWindow( combo, FALSE );
+		app.effectBoneIndex = -1;
+		app.effectUpdating = prevUpdating;
+		return;
+	}
+	EnableWindow( combo, TRUE );
+	SendMessageA( combo, CB_ADDSTRING, 0, (LPARAM)"Root (Transform)" );
+	for ( int i = 0; i < maxBones; ++i ) {
+		char label[32];
+		wsprintfA( label, "Bone %d", i );
+		SendMessageA( combo, CB_ADDSTRING, 0, (LPARAM)label );
+	}
+	int sel = 0;
+	if ( app.effectBoneIndex >= 0 && app.effectBoneIndex < maxBones ) {
+		sel = app.effectBoneIndex + 1;
+	} else {
+		app.effectBoneIndex = -1;
+	}
+	SendMessageA( combo, CB_SETCURSEL, (WPARAM)sel, 0 );
+	app.effectUpdating = prevUpdating;
+}
+
 static void ClearEffectScheduleCombo( AppState& app, HWND dlg )
 {
 	HWND combo = GetDlgItem( dlg, IDC_COMBO_EFFECT_SCHEDULE );
@@ -685,8 +736,8 @@ static void ClearEffectScheduleCombo( AppState& app, HWND dlg )
 	app.effectUpdating = prevUpdating;
 }
 
-// ロード中エフェクトのスケジュール一覧をコンボへ入れ、選択中スケジュールを選ぶ
-static void UpdateEffectScheduleCombo( AppState& app, HWND dlg )
+// 指定ハンドルのスケジュール一覧をコンボへ入れ、選択中スケジュールを選ぶ（0 は空）
+static void UpdateEffectScheduleCombo( AppState& app, HWND dlg, ewhm::EffectHandle handle )
 {
 	HWND combo = GetDlgItem( dlg, IDC_COMBO_EFFECT_SCHEDULE );
 	if ( !combo ) return;
@@ -694,9 +745,9 @@ static void UpdateEffectScheduleCombo( AppState& app, HWND dlg )
 	app.effectUpdating = true;
 	SendMessageA( combo, CB_RESETCONTENT, 0, 0 );
 	int sel = -1;
-	if ( app.effects ) {
-		const std::vector<std::string> schedules = app.effects->GetSchedules();
-		const std::string selected = app.effects->GetSelectedSchedule();
+	if ( app.effects && handle != 0 ) {
+		const std::vector<std::string> schedules = app.effects->GetSchedules( handle );
+		const std::string selected = app.effects->GetSelectedSchedule( handle );
 		for ( size_t i = 0; i < schedules.size(); ++i ) {
 			SendMessageA( combo, CB_ADDSTRING, 0, (LPARAM)schedules[i].c_str() );
 			if ( schedules[i] == selected ) sel = (int)i;
@@ -710,6 +761,125 @@ static void SetEffectStatus( AppState& app, HWND dlg, const std::string& text )
 {
 	app.effectStatus = text;
 	if ( dlg ) SetDlgItemTextA( dlg, IDC_STATIC_EFFECT_STATUS, text.c_str() );
+}
+
+// フォーカスされている選択行（LB_GETCURSEL）を返す。無ければ最初の選択行、選択も無ければ -1
+static int FocusedEffectRow( HWND dlg )
+{
+	HWND list = GetDlgItem( dlg, IDC_LIST_EFFECT );
+	if ( !list ) return -1;
+	const int cur = (int)SendMessageA( list, LB_GETCURSEL, 0, 0 );
+	if ( cur >= 0 && SendMessageA( list, LB_GETSEL, (WPARAM)cur, 0 ) > 0 ) return cur;
+	const int count = (int)SendMessageA( list, LB_GETCOUNT, 0, 0 );
+	for ( int i = 0; i < count; ++i ) {
+		if ( SendMessageA( list, LB_GETSEL, (WPARAM)i, 0 ) > 0 ) return i;
+	}
+	return -1;
+}
+
+// 行番号に対応する再生中インスタンスのハンドルを返す（無ければ 0）
+static ewhm::EffectHandle ActiveEffectHandleForRow( const AppState& app, HWND dlg, int row )
+{
+	if ( !app.effects || row < 0 ) return 0;
+	const int cat = (int)SendMessageA( GetDlgItem( dlg, IDC_COMBO_EFFECT_CATEGORY ), CB_GETCURSEL, 0, 0 );
+	int index = -1;
+	if ( !EffectListEntryIndex( *app.effects, cat, row, index ) ) return 0;
+	const std::vector<ewhm::ActiveEffectInfo> active = app.effects->GetActiveEffects();
+	for ( size_t i = 0; i < active.size(); ++i ) {
+		if ( active[i].effectIndex == index ) return active[i].handle;
+	}
+	return 0;
+}
+
+// リストの選択行と再生中インスタンスを突き合わせ、選択状態を再生状態へ反映する
+static void SyncEffectSelection( AppState& app, HWND dlg )
+{
+	HWND list = GetDlgItem( dlg, IDC_LIST_EFFECT );
+	if ( !list || !app.effects ) return;
+	const bool prevUpdating = app.effectUpdating;
+	app.effectUpdating = true;
+
+	const int cat = (int)SendMessageA( GetDlgItem( dlg, IDC_COMBO_EFFECT_CATEGORY ), CB_GETCURSEL, 0, 0 );
+	const int rowCount = (int)SendMessageA( list, LB_GETCOUNT, 0, 0 );
+
+	// 選択行 → エフェクトインデックス
+	struct SelectedRow { int row; int index; };
+	std::vector<SelectedRow> selected;
+	for ( int row = 0; row < rowCount; ++row ) {
+		if ( SendMessageA( list, LB_GETSEL, (WPARAM)row, 0 ) <= 0 ) continue;
+		int index = -1;
+		if ( EffectListEntryIndex( *app.effects, cat, row, index ) )
+			selected.push_back( SelectedRow{ row, index } );
+	}
+
+	// 選択されなくなったインスタンスを解除
+	std::vector<ewhm::ActiveEffectInfo> active = app.effects->GetActiveEffects();
+	for ( size_t i = 0; i < active.size(); ++i ) {
+		bool wanted = false;
+		for ( size_t j = 0; j < selected.size(); ++j ) {
+			if ( selected[j].index == active[i].effectIndex ) { wanted = true; break; }
+		}
+		if ( !wanted ) app.effects->RemoveEffect( active[i].handle );
+	}
+	active = app.effects->GetActiveEffects();
+
+	// 未ロードの選択行を追加（失敗した行は選択解除してエラーを保持）
+	std::string error;
+	for ( size_t j = 0; j < selected.size(); ++j ) {
+		const int index = selected[j].index;
+		bool loaded = false;
+		for ( size_t k = 0; k < active.size(); ++k ) {
+			if ( active[k].effectIndex == index ) { loaded = true; break; }
+		}
+		if ( loaded ) continue;
+		ewhm::EffectHandle handle = 0;
+		const ewhm::Result r = app.effects->AddEffect( index, &handle );
+		if ( r.ok ) {
+			ewhm::ActiveEffectInfo info;
+			info.handle = handle;
+			info.effectIndex = index;
+			info.name = app.effects->GetEffect( index ).name;
+			active.push_back( info );
+		} else {
+			SendMessageA( list, LB_SETSEL, FALSE, (LPARAM)selected[j].row );
+			if ( error.empty() ) error = r.message;
+		}
+	}
+
+	// フォーカス行のスケジュールコンボを更新
+	const ewhm::EffectHandle focusHandle = ActiveEffectHandleForRow( app, dlg, FocusedEffectRow( dlg ) );
+	UpdateEffectScheduleCombo( app, dlg, focusHandle );
+
+	// ステータス: エラー優先、無ければ名前連結（0 件は未選択）
+	if ( !error.empty() ) {
+		SetEffectStatus( app, dlg, error );
+	} else if ( active.empty() ) {
+		SetEffectStatus( app, dlg, "未選択" );
+	} else {
+		std::string status;
+		for ( size_t i = 0; i < active.size(); ++i ) {
+			if ( !status.empty() ) status += ", ";
+			status += active[i].name;
+		}
+		SetEffectStatus( app, dlg, status );
+	}
+	app.effectUpdating = prevUpdating;
+}
+
+// リスト選択・スケジュールコンボ・ステータスを未選択状態にする
+// （再生中インスタンスの解除は呼び出し側で行う）
+static void ClearEffectSelectionUI( AppState& app, HWND dlg )
+{
+	HWND list = GetDlgItem( dlg, IDC_LIST_EFFECT );
+	if ( list ) {
+		const bool prevUpdating = app.effectUpdating;
+		app.effectUpdating = true;
+		SendMessageA( list, LB_SETSEL, FALSE, (LPARAM)-1 );
+		SendMessageA( list, LB_SETCURSEL, (WPARAM)-1, 0 );
+		app.effectUpdating = prevUpdating;
+	}
+	ClearEffectScheduleCombo( app, dlg );
+	SetEffectStatus( app, dlg, "未選択" );
 }
 
 // Effect タブの操作系コントロール（カテゴリ・リスト・スケジュール・Reset・停止）の有効/無効を切り替える
@@ -741,9 +911,12 @@ static void InitEffectTab( AppState& app, HWND dlg )
 	if ( list ) SendMessageA( list, LB_SETCURSEL, (WPARAM)-1, 0 );
 	app.effectUpdating = prevUpdating;
 	ClearEffectScheduleCombo( app, dlg );
+	UpdateEffectBoneCombo( app, dlg );
 
 	if ( !app.effects || app.effects->GetEffectCount() == 0 ) {
 		SetEffectControlsEnabled( dlg, false );
+		HWND boneCombo = GetDlgItem( dlg, IDC_COMBO_EFFECT_BONE );
+		if ( boneCombo ) EnableWindow( boneCombo, FALSE );
 		std::string msg;
 		if ( app.effects && !app.effectStatus.empty() ) {
 			// 一覧の読み込みに失敗した（EffectSystem は初期化済みだが一覧が空）
@@ -988,6 +1161,10 @@ int __stdcall WinMain( HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show )
 			if ( !lr.ok ) app.effectStatus = lr.message;
 		}
 	}
+	if ( app.effects && app.pcAsset ) {
+		// ターゲットスケジュール DAT は PC ベース DAT から解決する（失敗は onLog で警告済み）
+		app.effects->SetTargetScheduleDat( app.pcAsset->GetBaseDatPath().c_str() );
+	}
 	app.renderer.SetEffectPass( [&app]( ID3D11DeviceContext*, const D3DXMATRIX&, const D3DXMATRIX& ) {
 		if ( app.effects ) app.effects->Render();
 	} );
@@ -1028,11 +1205,27 @@ int __stdcall WinMain( HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show )
 			LastFrameTime = NowTime;
 			app.scene.Update( dt );
 
+			D3DXMATRIX pcTarget, npcTarget;
+			D3DXMatrixIdentity( &pcTarget );
+			D3DXMatrixIdentity( &npcTarget );
+			if ( app.pcInst ) {
+				if ( app.effectBoneIndex < 0 || !app.pcInst->GetBoneWorldMatrix( app.effectBoneIndex, &pcTarget ) )
+					pcTarget = app.pcInst->GetWorldMatrix();
+			}
+			if ( app.npcInst ) {
+				if ( app.effectBoneIndex < 0 || !app.npcInst->GetBoneWorldMatrix( app.effectBoneIndex, &npcTarget ) )
+					npcTarget = app.npcInst->GetWorldMatrix();
+			}
+			if ( app.effects ) app.effects->SetTargetTransforms( pcTarget, npcTarget );
+
 			D3DXMATRIX effectView, effectProj;
 			app.renderer.GetViewProj( &effectView, &effectProj );
 			if ( app.effects ) {
 				app.effects->SetViewProj( effectView, effectProj );
 				app.effects->Update( (float)dt );
+				const std::vector<std::string> targetSchedules = app.effects->TakeTargetScheduleEvents();
+				for ( const std::string& scheduleName : targetSchedules )
+					PlayPcScheduleOnce( app, scheduleName );
 			}
 
 			if ( (NowTime - BeforeTime-25*cnt) >= 25 ) {
@@ -1263,6 +1456,25 @@ static void ReloadPcAsset( AppState& app, HWND dlg )
 	app.scene.ReplaceAsset( *app.pcInst, newAsset );
 	app.pcAsset = newAsset;
 
+	if ( app.effects ) {
+		// 新アセットのベース DAT にターゲットスケジュール DAT を差し替える
+		// （パスが変わる場合は実行中のエフェクトがクリアされる）
+		app.effects->SetTargetScheduleDat( app.pcAsset->GetBaseDatPath().c_str() );
+		if ( app.effects->GetEffectCount() > 0 && app.effects->GetActiveEffects().empty() ) {
+			// DAT 差し替えで全解除された場合、UI の選択状態も解除する
+			HWND list = GetDlgItem( dlg, IDC_LIST_EFFECT );
+			bool anySelected = false;
+			if ( list ) {
+				const int count = (int)SendMessageA( list, LB_GETCOUNT, 0, 0 );
+				for ( int i = 0; i < count; ++i ) {
+					if ( SendMessageA( list, LB_GETSEL, (WPARAM)i, 0 ) > 0 ) { anySelected = true; break; }
+				}
+			}
+			if ( anySelected ) ClearEffectSelectionUI( app, dlg );
+		}
+	}
+
+	UpdateEffectBoneCombo( app, dlg );
 	UpdatePcActionCombos( app, dlg );
 
 	// ラジオが Schedule で、新アセットにもスケジュールがあるならスケジュールを維持／再生する
@@ -1306,6 +1518,7 @@ static void ReloadNpcAsset( AppState& app, HWND dlg )
 	app.scene.ReplaceAsset( *app.npcInst, newAsset );
 	app.npcAsset = newAsset;
 
+	UpdateEffectBoneCombo( app, dlg );
 	UpdateNpcActionCombos( app, dlg );
 
 	// ラジオが Schedule で、新アセットにもスケジュールがあるならスケジュールを維持／再生する
@@ -1659,25 +1872,16 @@ LRESULT CALLBACK Dlg2Proc( HWND in_hWnd, UINT in_Message, WPARAM in_wParam, LPAR
 					break;
 				case IDC_COMBO_EFFECT_CATEGORY:
 					if (HIWORD(in_wParam) == CBN_SELCHANGE && !app->effectUpdating) {
-						// カテゴリ変更: リストを差し替えるだけ（再生中エフェクトは変更しない）
+						// カテゴリ変更: 再生中エフェクトを全解除し、リストを差し替える
+						if (app->effects) app->effects->RemoveAllEffects();
 						const int cat = (int)SendMessageA(GetDlgItem(in_hWnd, IDC_COMBO_EFFECT_CATEGORY), CB_GETCURSEL, 0, 0);
 						PopulateEffectList(*app, in_hWnd, cat);
+						ClearEffectSelectionUI(*app, in_hWnd);
 					}
 					break;
 				case IDC_LIST_EFFECT:
 					if (HIWORD(in_wParam) == LBN_SELCHANGE && !app->effectUpdating && app->effects) {
-						const int cat = (int)SendMessageA(GetDlgItem(in_hWnd, IDC_COMBO_EFFECT_CATEGORY), CB_GETCURSEL, 0, 0);
-						const int sel = (int)SendMessageA(GetDlgItem(in_hWnd, IDC_LIST_EFFECT), LB_GETCURSEL, 0, 0);
-						int index = -1;
-						if (!EffectListEntryIndex(*app->effects, cat, sel, index)) break;
-						const ewhm::Result r = app->effects->LoadEffect(index);
-						if (r.ok) {
-							UpdateEffectScheduleCombo(*app, in_hWnd);
-							SetEffectStatus(*app, in_hWnd, app->effects->GetLoadedEffectName());
-						} else {
-							ClearEffectScheduleCombo(*app, in_hWnd);
-							SetEffectStatus(*app, in_hWnd, r.message);
-						}
+						SyncEffectSelection(*app, in_hWnd);
 					}
 					break;
 				case IDC_COMBO_EFFECT_SCHEDULE:
@@ -1685,39 +1889,48 @@ LRESULT CALLBACK Dlg2Proc( HWND in_hWnd, UINT in_Message, WPARAM in_wParam, LPAR
 						HWND combo = GetDlgItem(in_hWnd, IDC_COMBO_EFFECT_SCHEDULE);
 						const int sel = (int)SendMessageA(combo, CB_GETCURSEL, 0, 0);
 						if (sel < 0) break;
+						const int row = FocusedEffectRow(in_hWnd);
+						const ewhm::EffectHandle handle = ActiveEffectHandleForRow(*app, in_hWnd, row);
+						if (handle == 0) {
+							UpdateEffectScheduleCombo(*app, in_hWnd, 0);
+							break;
+						}
 						char schedText[64] = {};
 						SendMessageA(combo, CB_GETLBTEXT, (WPARAM)sel, (LPARAM)schedText);
-						const ewhm::Result r = app->effects->SetSchedule(schedText);
+						const ewhm::Result r = app->effects->SetEffectSchedule(handle, schedText);
 						if (r.ok) {
-							UpdateEffectScheduleCombo(*app, in_hWnd);
-							SetEffectStatus(*app, in_hWnd, app->effects->GetLoadedEffectName());
+							SyncEffectSelection(*app, in_hWnd);
 						} else {
-							// 失敗時は未ロード状態になるためスケジュールを再同期（空）する
-							ClearEffectScheduleCombo(*app, in_hWnd);
+							// 失敗したインスタンスは破棄されるため、該当行を選択解除して再同期する
+							HWND list = GetDlgItem(in_hWnd, IDC_LIST_EFFECT);
+							if (list && row >= 0) {
+								app->effectUpdating = true;
+								SendMessageA(list, LB_SETSEL, FALSE, (LPARAM)row);
+								app->effectUpdating = false;
+							}
+							SyncEffectSelection(*app, in_hWnd);
 							SetEffectStatus(*app, in_hWnd, r.message);
 						}
+					}
+					break;
+				case IDC_COMBO_EFFECT_BONE:
+					if (HIWORD(in_wParam) == CBN_SELCHANGE && !app->effectUpdating) {
+						const int sel = (int)SendMessageA(GetDlgItem(in_hWnd, IDC_COMBO_EFFECT_BONE), CB_GETCURSEL, 0, 0);
+						if (sel >= 0) app->effectBoneIndex = (sel <= 0) ? -1 : sel - 1;
 					}
 					break;
 				case IDC_BTN_EFFECT_RESET:
 					// 一覧が利用できない場合は無効化されている想定。エラー表示を上書きしないよう何もしない
 					if (HIWORD(in_wParam) == BN_CLICKED && !app->effectUpdating && app->effects && app->effects->GetEffectCount() > 0) {
-						const ewhm::Result r = app->effects->Restart();
-						if (r.ok) {
-							UpdateEffectScheduleCombo(*app, in_hWnd);
-							SetEffectStatus(*app, in_hWnd, app->effects->GetLoadedEffectName());
-						} else {
-							SetEffectStatus(*app, in_hWnd, r.message);
-						}
+						const ewhm::Result r = app->effects->RestartAllEffects();
+						SyncEffectSelection(*app, in_hWnd);
+						if (!r.ok) SetEffectStatus(*app, in_hWnd, r.message);
 					}
 					break;
 				case IDC_BTN_EFFECT_STOP:
 					if (HIWORD(in_wParam) == BN_CLICKED && !app->effectUpdating && app->effects && app->effects->GetEffectCount() > 0) {
-						if (app->effects) app->effects->UnloadEffect();
-						ClearEffectScheduleCombo(*app, in_hWnd);
-						app->effectUpdating = true;
-						SendMessageA(GetDlgItem(in_hWnd, IDC_LIST_EFFECT), LB_SETCURSEL, (WPARAM)-1, 0);
-						app->effectUpdating = false;
-						SetEffectStatus(*app, in_hWnd, "未選択");
+						app->effects->RemoveAllEffects();
+						ClearEffectSelectionUI(*app, in_hWnd);
 					}
 					break;
 				case IDOK:

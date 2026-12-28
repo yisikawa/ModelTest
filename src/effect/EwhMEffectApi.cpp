@@ -1,11 +1,12 @@
 // EwhM_Effect public API implementation (ewhm::EffectSystem).
-// Host-side effect list state, lifecycle and per-frame stepping for the
-// imported Palladium effect engine.
+// Host-side effect list state, handle-based multi-instance lifecycle and
+// per-frame stepping for the imported Palladium effect engine.
 #include "ewhm/Effect.h"
 #include "palladium.h"
 #include "effect_renderer.h"
 #include "EffectSupport.h"
 
+#include <cwchar>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -26,17 +27,6 @@ static bool s_active = false;
 
 namespace ewhm {
 
-struct EffectSystem::Impl
-{
-    EngineConfig config;
-    bool initialized = false;
-    bool ownsComInit = false;   // this instance initialized STA COM on the caller thread
-    int loadedIndex = -1;
-    std::string loadedName;
-    std::string selectedSchedule;
-    ewhm_effect_internal::StepScheduler scheduler;
-};
-
 namespace {
 
 const char kWarnSoundInit[] = "XAudio2 initialization failed; continuing without sound";
@@ -49,7 +39,197 @@ void ClearListState()
     g_effectNameCount = 0;
 }
 
+// One active effect instance. Owned via std::unique_ptr so that effectFile
+// stays at a stable address: Effect / EffectGroup store raw pointers into
+// effectFile's DAT buffer and to effectFile itself.
+struct EffectInstance
+{
+    EffectHandle handle = 0;
+    int effectIndex = -1;
+    std::string name;
+    FFXIFile effectFile;
+    EffectPtr effect;
+    std::vector<std::string> schedules;
+    std::string selectedSchedule;
+    ewhm_effect_internal::StepScheduler scheduler;
+    bool targetIsPc = false;
+};
+
+// Category names "アビリティー" (Abilities) and "アイテム" (Items) target the
+// PC model; all other categories target the NPC model. Names come from
+// effect_renew.txt converted to ANSI (CP932 / CP_ACP), so compare after
+// decoding with CP_ACP against wide literals.
+bool IsPcTargetCategory(const char* ansiName)
+{
+    if (!ansiName || ansiName[0] == '\0') return false;
+    wchar_t wide[64];
+    const int n = MultiByteToWideChar(CP_ACP, 0, ansiName, -1, wide,
+                                      (int)(sizeof(wide) / sizeof(wide[0])));
+    if (n <= 0) return false;
+    return std::wcscmp(wide, L"アビリティー") == 0 ||
+           std::wcscmp(wide, L"アイテム") == 0;
+}
+
+bool IsPcTargetEffect(int effectIndex)
+{
+    if (effectIndex < 0 || effectIndex >= g_effectNameCount) return false;
+    const int cat = g_effectNames[effectIndex].category;
+    if (cat < 0 || cat >= g_categoryCount) return false;
+    return IsPcTargetCategory(g_categories[cat].name);
+}
+
+// Loads effectIndex into inst (DAT, schedules, texture chunks, main chunk).
+// On failure inst may hold a partially loaded file/effect; the caller owns
+// and destroys inst in that case. selectedSchedule is kept on success.
+Result LoadInstance(EffectInstance& inst, int effectIndex, std::string_view requestedSchedule)
+{
+    if (effectIndex < 0 || effectIndex >= g_effectNameCount)
+        return Result{false, "Effect index is out of range"};
+
+    const EffectNameEntry entry = g_effectNames[effectIndex];
+    if (!inst.effectFile.LoadDirect(entry.path))
+        return Result{false, std::string("Failed to load effect DAT: ") + entry.path};
+
+    // EnumerateSchedules / ChooseDefaultSchedule write into the shared
+    // global arrays; copy the result immediately into this instance.
+    EnumerateSchedules(&inst.effectFile);
+    inst.schedules.clear();
+    for (int i = 0; i < g_scheduleCount; i++)
+        inst.schedules.push_back(std::string(g_schedules[i]));
+
+    const std::string requested(requestedSchedule);
+    if (requested.empty()) {
+        g_selectedSchedule[0] = '\0';
+        ChooseDefaultSchedule();
+        inst.selectedSchedule = g_selectedSchedule;
+    } else {
+        bool found = false;
+        if (requested.size() == 4) {
+            for (size_t i = 0; i < inst.schedules.size(); i++) {
+                if (inst.schedules[i].size() == 4 &&
+                    memcmp(inst.schedules[i].data(), requested.data(), 4) == 0) {
+                    found = true;
+                    break;
+                }
+            }
+        }
+        if (!found)
+            return Result{false, std::string("Schedule not found: ") + requested};
+        inst.selectedSchedule = requested;
+    }
+
+    bool ok = false;
+    FFXIFile& file = inst.effectFile;
+    if (file.pdat && file.dwSize >= 16) {
+        BYTE* pdat = file.pdat;
+        DWORD rootFlags = 0;
+        memcpy(&rootFlags, pdat + 4, sizeof(rootFlags));
+        DWORD rootNext = (rootFlags >> 7) & 0x7ffff;
+        if (rootNext != 0 && (size_t)rootNext * 16u <= (size_t)file.dwSize &&
+            (rootFlags & 0x7f) == 1) {
+            // register all type 0x20 image chunks (bounds-checked chain walk)
+            size_t chunkOff = 0;
+            while (chunkOff + 16 <= (size_t)file.dwSize) {
+                ChunkView view = GetChunkView(pdat + chunkOff, &file);
+                if (!view.IsValid()) break;
+                if (ChunkIsType(view, 0x20) && view.size > 0x10) {
+                    RegisterTextureChunk((BYTE*)(view.data + 0x10), view.size - 0x10);
+                }
+                chunkOff += view.size;
+            }
+
+            Effect* e = new Effect();
+            DWORD scheduleId = MAKEFOURCC('m', 'a', 'i', 'n');
+            if (inst.selectedSchedule.size() == 4)
+                memcpy(&scheduleId, inst.selectedSchedule.data(), 4);
+            if (FindMainChunk(e, &file, scheduleId)) {
+                inst.effect.reset(e);
+                ok = true;
+            } else {
+                delete e;
+            }
+        }
+    }
+    if (!ok)
+        return Result{false, std::string("Failed to load effect: ") + entry.path};
+
+    inst.effectIndex = effectIndex;
+    inst.name = entry.name;
+    inst.scheduler = ewhm_effect_internal::StepScheduler();
+    inst.targetIsPc = IsPcTargetEffect(effectIndex);
+    return Result{true, {}};
+}
+
 } // namespace
+
+struct EffectSystem::Impl
+{
+    EngineConfig config;
+    bool initialized = false;
+    bool ownsComInit = false;   // this instance initialized STA COM on the caller thread
+    int nextHandle = 1;
+    std::vector<std::unique_ptr<EffectInstance>> instances;
+    std::string targetSchedulePath;
+    D3DXMATRIX pcTarget;
+    D3DXMATRIX npcTarget;
+    std::vector<std::string> pendingTargetSchedules;
+
+    Impl()
+    {
+        D3DXMatrixIdentity(&pcTarget);
+        D3DXMatrixIdentity(&npcTarget);
+    }
+
+    static void OnTargetSchedule(const char* scheduleName4, void* userData)
+    {
+        if (!scheduleName4 || !userData) return;
+        Impl* self = static_cast<Impl*>(userData);
+        self->pendingTargetSchedules.push_back(std::string(scheduleName4, 4));
+    }
+
+    void CleanupIfEmpty()
+    {
+        if (!instances.empty()) return;
+        // No effect instance can reference cached textures or x64 pointer
+        // handles anymore. Other instances (if any) keep them alive.
+        g_textureCache.Clear();
+#if defined(_WIN64)
+        ChanPtrTable::Get().Clear();
+#endif
+    }
+
+    void ClearAll()
+    {
+        instances.clear();
+        g_textureCache.Clear();
+#if defined(_WIN64)
+        ChanPtrTable::Get().Clear();
+#endif
+        g_debugLog[0] = '\0';
+        pendingTargetSchedules.clear();
+    }
+
+    // Reloads inst in place (same handle). The new instance is built first;
+    // on success it replaces the old one, on failure the old one is removed.
+    Result Reload(EffectHandle handle, std::string_view schedule)
+    {
+        for (size_t i = 0; i < instances.size(); i++) {
+            if (instances[i]->handle != handle) continue;
+            const int effectIndex = instances[i]->effectIndex;
+            std::unique_ptr<EffectInstance> fresh(new EffectInstance());
+            Result r = LoadInstance(*fresh, effectIndex, schedule);
+            if (!r.ok) {
+                instances.erase(instances.begin() + (std::ptrdiff_t)i);
+                CleanupIfEmpty();
+                return r;
+            }
+            fresh->handle = handle;
+            instances[i] = std::move(fresh);
+            return Result{true, {}};
+        }
+        return Result{false, "Effect handle not found"};
+    }
+};
 
 EffectSystem::EffectSystem()
     : m_impl(new Impl())
@@ -103,6 +283,13 @@ Result EffectSystem::Initialize(const EngineConfig& cfg, ID3D11Device* device, I
             m_impl->config.onLog(LogLevel::Warning, kWarnSoundInit);
     }
 
+    D3DXMatrixIdentity(&m_impl->pcTarget);
+    D3DXMatrixIdentity(&m_impl->npcTarget);
+    SetEffectTargetMatrix(NULL);
+    SetEffectPcTargetMatrix(NULL);
+
+    m_impl->pendingTargetSchedules.clear();
+    SetTargetScheduleCallback(&Impl::OnTargetSchedule, m_impl.get());
     m_impl->initialized = true;
     s_active = true;
     return Result{true, {}};
@@ -112,8 +299,15 @@ void EffectSystem::Shutdown()
 {
     if (!m_impl || !m_impl->initialized) return;
 
-    UnloadEffect();
-    g_textureCache.Clear();
+    SetTargetScheduleCallback(NULL, NULL);
+    m_impl->pendingTargetSchedules.clear();
+    RemoveAllEffects();
+    ClearTargetScheduleFile();
+    m_impl->targetSchedulePath.clear();
+    D3DXMatrixIdentity(&m_impl->pcTarget);
+    D3DXMatrixIdentity(&m_impl->npcTarget);
+    SetEffectTargetMatrix(NULL);
+    SetEffectPcTargetMatrix(NULL);
     CleanUpDS();
     if (m_impl->ownsComInit) {
         CoUninitialize();
@@ -212,157 +406,177 @@ EffectEntryInfo EffectSystem::GetEffect(int index) const
     return info;
 }
 
-Result EffectSystem::LoadEffect(int effectIndex, std::string_view schedule)
+Result EffectSystem::AddEffect(int effectIndex, EffectHandle* outHandle, std::string_view schedule)
 {
-    g_pEffect.reset();
-    g_textureCache.Clear();
-    g_debugLog[0] = '\0';
-
-    const std::string requested(schedule);
-
-    auto markUnloaded = [this]() {
-        g_scheduleCount = 0;
-        g_selectedSchedule[0] = '\0';
-        m_impl->loadedIndex = -1;
-        m_impl->loadedName.clear();
-        m_impl->selectedSchedule.clear();
-        m_impl->scheduler = ewhm_effect_internal::StepScheduler();
-    };
-
-    if (effectIndex < 0 || effectIndex >= g_effectNameCount) {
-        markUnloaded();
+    if (!m_impl || !m_impl->initialized)
+        return Result{false, "EffectSystem is not initialized"};
+    if (effectIndex < 0 || effectIndex >= g_effectNameCount)
         return Result{false, "Effect index is out of range"};
-    }
+    if ((int)m_impl->instances.size() >= kMaxActiveEffects)
+        return Result{false, "Maximum active effects reached"};
 
-    const EffectNameEntry entry = g_effectNames[effectIndex];
-    if (!g_effectFile.LoadDirect(entry.path)) {
-        markUnloaded();
-        return Result{false, std::string("Failed to load effect DAT: ") + entry.path};
-    }
+    std::unique_ptr<EffectInstance> inst(new EffectInstance());
+    Result r = LoadInstance(*inst, effectIndex, schedule);
+    if (!r.ok)
+        return r;
 
-    EnumerateSchedules(&g_effectFile);
-    if (!requested.empty()) {
-        bool found = false;
-        if (requested.size() == 4) {
-            for (int i = 0; i < g_scheduleCount; i++) {
-                if (memcmp(g_schedules[i], requested.data(), 4) == 0) {
-                    found = true;
-                    break;
-                }
-            }
-        }
-        if (!found) {
-            markUnloaded();
-            return Result{false, std::string("Schedule not found: ") + requested};
-        }
-        memcpy(g_selectedSchedule, requested.data(), 4);
-        g_selectedSchedule[4] = '\0';
-    } else {
-        g_selectedSchedule[0] = '\0';
-        ChooseDefaultSchedule();
-    }
-
-    // Construction portion of Palladium's palladium_main.cpp LoadEffect.
-    bool ok = false;
-    if (g_effectFile.pdat && g_effectFile.dwSize >= 16) {
-        BYTE* pdat = g_effectFile.pdat;
-        DWORD rootFlags = 0;
-        memcpy(&rootFlags, pdat + 4, sizeof(rootFlags));
-        DWORD rootNext = (rootFlags >> 7) & 0x7ffff;
-        if (rootNext != 0 && (size_t)rootNext * 16u <= (size_t)g_effectFile.dwSize &&
-            (rootFlags & 0x7f) == 1) {
-            // register all type 0x20 image chunks (bounds-checked chain walk)
-            size_t chunkOff = 0;
-            while (chunkOff + 16 <= (size_t)g_effectFile.dwSize) {
-                ChunkView view = GetChunkView(pdat + chunkOff, &g_effectFile);
-                if (!view.IsValid()) break;
-                if (ChunkIsType(view, 0x20) && view.size > 0x10) {
-                    RegisterTextureChunk((BYTE*)(view.data + 0x10), view.size - 0x10);
-                }
-                chunkOff += view.size;
-            }
-
-            g_pEffect.reset(new Effect());
-            DWORD scheduleId = MAKEFOURCC('m', 'a', 'i', 'n');
-            if (g_selectedSchedule[0] != '\0')
-                memcpy(&scheduleId, g_selectedSchedule, 4);
-            if (FindMainChunk(g_pEffect.get(), &g_effectFile, scheduleId))
-                ok = true;
-            else
-                g_pEffect.reset();
-        }
-    }
-    if (!ok) {
-        markUnloaded();
-        return Result{false, std::string("Failed to load effect: ") + entry.path};
-    }
-
-    m_impl->loadedIndex = effectIndex;
-    m_impl->loadedName = entry.name;
-    m_impl->selectedSchedule = g_selectedSchedule;
-    m_impl->scheduler = ewhm_effect_internal::StepScheduler();
+    inst->handle = m_impl->nextHandle++;
+    if (outHandle) *outHandle = inst->handle;
+    m_impl->instances.push_back(std::move(inst));
     return Result{true, {}};
 }
 
-Result EffectSystem::Restart()
+Result EffectSystem::RestartEffect(EffectHandle handle)
 {
-    if (m_impl->loadedIndex < 0)
-        return Result{false, "No effect is loaded"};
-    const int index = m_impl->loadedIndex;
-    const std::string schedule = m_impl->selectedSchedule;
-    return LoadEffect(index, schedule);
+    if (!m_impl || !m_impl->initialized)
+        return Result{false, "EffectSystem is not initialized"};
+    EffectInstance* inst = NULL;
+    for (size_t i = 0; i < m_impl->instances.size(); i++) {
+        if (m_impl->instances[i]->handle == handle) {
+            inst = m_impl->instances[i].get();
+            break;
+        }
+    }
+    if (!inst)
+        return Result{false, "Effect handle not found"};
+    const std::string schedule = inst->selectedSchedule;
+    return m_impl->Reload(handle, schedule);
 }
 
-void EffectSystem::UnloadEffect()
+Result EffectSystem::RestartAllEffects()
 {
-    g_pEffect.reset();
-#if defined(_WIN64)
-    // The effect (and its particles) is gone; release the x64 pointer handles.
-    ChanPtrTable::Get().Clear();
-#endif
-    g_textureCache.Clear();
-    g_effectFile.Release();
-    // g_sharedReady / g_sharedFile are kept across effect unloads.
-    g_scheduleCount = 0;
-    g_selectedSchedule[0] = '\0';
-    if (m_impl) {
-        m_impl->loadedIndex = -1;
-        m_impl->loadedName.clear();
-        m_impl->selectedSchedule.clear();
-        m_impl->scheduler = ewhm_effect_internal::StepScheduler();
+    if (!m_impl || !m_impl->initialized)
+        return Result{false, "EffectSystem is not initialized"};
+    std::vector<EffectHandle> handles;
+    handles.reserve(m_impl->instances.size());
+    for (size_t i = 0; i < m_impl->instances.size(); i++)
+        handles.push_back(m_impl->instances[i]->handle);
+
+    bool anyFailed = false;
+    std::string firstError;
+    for (size_t i = 0; i < handles.size(); i++) {
+        Result r = RestartEffect(handles[i]);
+        if (!r.ok && !anyFailed) {
+            anyFailed = true;
+            firstError = r.message;
+        }
+    }
+    if (anyFailed)
+        return Result{false, firstError};
+    return Result{true, {}};
+}
+
+Result EffectSystem::SetEffectSchedule(EffectHandle handle, std::string_view schedule)
+{
+    if (!m_impl || !m_impl->initialized)
+        return Result{false, "EffectSystem is not initialized"};
+    return m_impl->Reload(handle, schedule);
+}
+
+void EffectSystem::RemoveEffect(EffectHandle handle)
+{
+    if (!m_impl) return;
+    std::vector<std::unique_ptr<EffectInstance>>& vec = m_impl->instances;
+    for (size_t i = 0; i < vec.size(); i++) {
+        if (vec[i]->handle == handle) {
+            vec.erase(vec.begin() + (std::ptrdiff_t)i);
+            m_impl->CleanupIfEmpty();
+            return;
+        }
     }
 }
 
-int EffectSystem::GetLoadedEffectIndex() const
+void EffectSystem::RemoveAllEffects()
 {
-    return m_impl ? m_impl->loadedIndex : -1;
+    if (!m_impl) return;
+    m_impl->ClearAll();
 }
 
-std::string EffectSystem::GetLoadedEffectName() const
+std::vector<ActiveEffectInfo> EffectSystem::GetActiveEffects() const
 {
-    return m_impl ? m_impl->loadedName : std::string();
-}
-
-std::vector<std::string> EffectSystem::GetSchedules() const
-{
-    std::vector<std::string> out;
-    for (int i = 0; i < g_scheduleCount; i++)
-        out.push_back(std::string(g_schedules[i]));
+    std::vector<ActiveEffectInfo> out;
+    if (!m_impl) return out;
+    out.reserve(m_impl->instances.size());
+    for (size_t i = 0; i < m_impl->instances.size(); i++) {
+        const EffectInstance& inst = *m_impl->instances[i];
+        ActiveEffectInfo info;
+        info.handle = inst.handle;
+        info.effectIndex = inst.effectIndex;
+        info.name = inst.name;
+        info.schedule = inst.selectedSchedule;
+        info.targetIsPc = inst.targetIsPc;
+        out.push_back(std::move(info));
+    }
     return out;
 }
 
-std::string EffectSystem::GetSelectedSchedule() const
+std::vector<std::string> EffectSystem::GetSchedules(EffectHandle handle) const
 {
-    return std::string(g_selectedSchedule);
+    if (m_impl) {
+        for (size_t i = 0; i < m_impl->instances.size(); i++) {
+            if (m_impl->instances[i]->handle == handle)
+                return m_impl->instances[i]->schedules;
+        }
+    }
+    return std::vector<std::string>();
 }
 
-Result EffectSystem::SetSchedule(std::string_view schedule)
+std::string EffectSystem::GetSelectedSchedule(EffectHandle handle) const
 {
-    if (m_impl->loadedIndex < 0)
-        return Result{false, "No effect is loaded"};
-    const int index = m_impl->loadedIndex;
-    const std::string requested(schedule);
-    return LoadEffect(index, requested);
+    if (m_impl) {
+        for (size_t i = 0; i < m_impl->instances.size(); i++) {
+            if (m_impl->instances[i]->handle == handle)
+                return m_impl->instances[i]->selectedSchedule;
+        }
+    }
+    return std::string();
+}
+
+void EffectSystem::SetTargetTransforms(const D3DXMATRIX& pcWorld, const D3DXMATRIX& npcWorld)
+{
+    if (!m_impl) return;
+    m_impl->pcTarget = pcWorld;
+    m_impl->npcTarget = npcWorld;
+}
+
+Result EffectSystem::SetTargetScheduleDat(const char* relDatPath)
+{
+    if (!m_impl || !m_impl->initialized)
+        return Result{false, "EffectSystem is not initialized"};
+
+    if (!relDatPath || relDatPath[0] == '\0') {
+        RemoveAllEffects();
+        ClearTargetScheduleFile();
+        m_impl->targetSchedulePath.clear();
+        return Result{true, {}};
+    }
+
+    if (m_impl->targetSchedulePath == relDatPath && g_targetScheduleReady)
+        return Result{true, {}};
+
+    // Sub-schedules created by timeline op 0x3C keep raw pointers into the
+    // target DAT buffer. Release every active effect before the old buffer is
+    // freed / replaced, otherwise their next update or draw would read freed
+    // memory.
+    RemoveAllEffects();
+    if (!LoadTargetScheduleFile(relDatPath)) {
+        m_impl->targetSchedulePath.clear();
+        const std::string msg =
+            std::string("Failed to load target schedule DAT: ") + relDatPath;
+        if (m_impl->config.onLog)
+            m_impl->config.onLog(LogLevel::Warning, msg.c_str());
+        return Result{false, msg};
+    }
+    m_impl->targetSchedulePath = relDatPath;
+    return Result{true, {}};
+}
+
+std::vector<std::string> EffectSystem::TakeTargetScheduleEvents()
+{
+    std::vector<std::string> events;
+    if (!m_impl) return events;
+    events.swap(m_impl->pendingTargetSchedules);
+    return events;
 }
 
 void EffectSystem::SetViewProj(const D3DXMATRIX& view, const D3DXMATRIX& proj)
@@ -372,23 +586,30 @@ void EffectSystem::SetViewProj(const D3DXMATRIX& view, const D3DXMATRIX& proj)
 
 void EffectSystem::Update(float dtSeconds)
 {
-    if (!m_impl || !m_impl->initialized || m_impl->loadedIndex < 0 || !g_pEffect)
+    if (!m_impl || !m_impl->initialized)
         return;
-    const int steps = m_impl->scheduler.Advance(dtSeconds);
-    for (int i = 0; i < steps; i++)
-        UpdateEffectFrame(g_pEffect.get());
+    for (size_t i = 0; i < m_impl->instances.size(); i++) {
+        EffectInstance& inst = *m_impl->instances[i];
+        if (!inst.effect) continue;
+        const int steps = inst.scheduler.Advance(dtSeconds);
+        for (int s = 0; s < steps; s++)
+            UpdateEffectFrame(inst.effect.get());
+    }
 }
 
 void EffectSystem::Render()
 {
-    if (!m_impl || !m_impl->initialized || m_impl->loadedIndex < 0 || !g_pEffect)
+    if (!m_impl || !m_impl->initialized)
         return;
-    DrawEffectFrame(g_pEffect.get());
-}
-
-bool EffectSystem::IsLoaded() const
-{
-    return m_impl && m_impl->loadedIndex >= 0;
+    SetEffectPcTargetMatrix(&m_impl->pcTarget);
+    for (size_t i = 0; i < m_impl->instances.size(); i++) {
+        EffectInstance& inst = *m_impl->instances[i];
+        if (!inst.effect) continue;
+        SetEffectTargetMatrix(inst.targetIsPc ? &m_impl->pcTarget : &m_impl->npcTarget);
+        DrawEffectFrame(inst.effect.get());
+    }
+    SetEffectTargetMatrix(NULL);
+    SetEffectPcTargetMatrix(NULL);
 }
 
 const char* EffectSystem::GetDebugLog() const

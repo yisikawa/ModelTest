@@ -5,6 +5,7 @@
 #include "../../src/effect/effect_channel.h"
 #include "../../src/effect/effect_elements.h"
 #include <math.h>
+#include <string>
 #ifdef _DEBUG
 #include <crtdbg.h>
 #endif
@@ -2838,6 +2839,42 @@ static bool TestResolveRuntimeChunk()
     return true;
 }
 
+// Synthetic DAT/global state used by the 0x3C target-schedule tests. Tests
+// only assign non-owned buffers, so restoring the saved fields and clearing
+// the target chunk list leaves no state behind for later tests.
+struct ScheduleFileState
+{
+    BYTE* targetPdat;
+    DWORD targetSize;
+    bool  targetReady;
+    BYTE* sharedPdat;
+    DWORD sharedSize;
+    bool  sharedReady;
+};
+
+static ScheduleFileState SaveScheduleFileState()
+{
+    ScheduleFileState s;
+    s.targetPdat  = g_targetScheduleFile.pdat;
+    s.targetSize  = g_targetScheduleFile.dwSize;
+    s.targetReady = g_targetScheduleReady;
+    s.sharedPdat  = g_sharedFile.pdat;
+    s.sharedSize  = g_sharedFile.dwSize;
+    s.sharedReady = g_sharedReady;
+    return s;
+}
+
+static void RestoreScheduleFileState(const ScheduleFileState& s)
+{
+    ClearTargetScheduleFile(); // drops the owned type-7 chunk list
+    g_targetScheduleFile.pdat = s.targetPdat;
+    g_targetScheduleFile.dwSize = s.targetSize;
+    g_targetScheduleReady = s.targetReady;
+    g_sharedFile.pdat = s.sharedPdat;
+    g_sharedFile.dwSize = s.sharedSize;
+    g_sharedReady = s.sharedReady;
+}
+
 static bool TestTargetSchedule0x3C()
 {
     const DWORD sub1 = 0x31627573u;
@@ -2851,6 +2888,12 @@ static bool TestTargetSchedule0x3C()
     BYTE* sharedChunks[1] = { dat + 16 };
     ChunkList sharedList = { sharedChunks, 1 };
     FileContext sharedCtx = { &sharedList };
+
+    // 0x3C resolves from g_targetScheduleFile / g_sharedFile, no longer from
+    // e->fileContext: configure the shared DAT globals instead.
+    ScheduleFileState saved = SaveScheduleFileState();
+    g_sharedFile.pdat = dat; g_sharedFile.dwSize = 16 + 0x100;
+    g_sharedReady = true;
 
     BYTE timeline[32];
     ZeroMemory(timeline, sizeof(timeline));
@@ -2870,12 +2913,460 @@ static bool TestTargetSchedule0x3C()
     e2.targetScheduleEnabled = true;
     if (UpdateEffectFrame(&e2) != TRUE) pass = false;
     if ((int)e2.subEffects.size() != 1 || !e2.done) pass = false;
-    if ((int)e2.subEffects.size() == 1 && e2.subEffects[0] &&
-        e2.subEffects[0]->parentTimeline != &e2) pass = false;
+    if ((int)e2.subEffects.size() == 1 && e2.subEffects[0]) {
+        if (e2.subEffects[0]->parentTimeline != &e2) pass = false;
+        if (e2.subEffects[0]->file != &g_sharedFile) pass = false;
+    }
 
     FreeEffect(&e); FreeEffect(&e2);
+    RestoreScheduleFileState(saved);
     file.pdat = NULL; file.dwSize = 0;
     delete[] dat;
+    return pass;
+}
+
+struct TargetScheduleCapture
+{
+    int count = 0;
+    std::string last;
+    void* lastUserData = NULL;
+};
+
+static void CaptureTargetSchedule(const char* scheduleName4, void* userData)
+{
+    TargetScheduleCapture* cap = (TargetScheduleCapture*)userData;
+    if (!cap) return;
+    cap->count++;
+    cap->last = scheduleName4 ? std::string(scheduleName4) : std::string();
+    cap->lastUserData = userData;
+}
+
+// 0x3C resolves the target schedule from the PC base DAT (target schedule
+// file) first: the spawned sub-schedule uses the target chunk/file/context.
+static bool TestTargetSchedule0x3CFromTargetFile()
+{
+    const DWORD shwh = 0x68776873u; // 'shwh'
+    const DWORD othr = 0x7268746fu; // 'othr'
+    ScheduleFileState saved = SaveScheduleFileState();
+
+    DWORD tIds[1] = { shwh };
+    int tTypes[1] = { 7 };
+    DWORD tSizes[1] = { 0x100 };
+    BYTE* targetDat = MakeDatWithChunks(tIds, tTypes, tSizes, 1);
+    InitEmptyTimelineChunk(targetDat + 16, shwh);
+    // shwh timeline: op 0x03 spawns 'othr' (resolved from the shared DAT),
+    // which must inherit targetUsesPc = true from the 0x3C subtree.
+    BYTE* shwhRec = targetDat + 16 + 0x30;
+    shwhRec[0] = 0x03; shwhRec[1] = 4;
+    *(WORD*)(shwhRec + 4) = 0;
+    *(DWORD*)(shwhRec + 8) = othr;
+    shwhRec[16] = 0;
+    g_targetScheduleFile.pdat = targetDat;
+    g_targetScheduleFile.dwSize = 16 + 0x100;
+    g_targetScheduleReady = true;
+
+    // Shared DAT has the unrelated schedule (and its 0x03 child source).
+    DWORD sIds[1] = { othr };
+    int sTypes[1] = { 7 };
+    DWORD sSizes[1] = { 0x100 };
+    BYTE* sharedDat = MakeDatWithChunks(sIds, sTypes, sSizes, 1);
+    InitEmptyTimelineChunk(sharedDat + 16, othr);
+    g_sharedFile.pdat = sharedDat;
+    g_sharedFile.dwSize = 16 + 0x100;
+    g_sharedReady = true;
+
+    BYTE timeline[32];
+    ZeroMemory(timeline, sizeof(timeline));
+    timeline[0] = 0x3C; timeline[1] = 4;
+    *(WORD*)(timeline + 4) = 0;
+    *(DWORD*)(timeline + 8) = shwh;
+    timeline[16] = 0;
+
+    Effect e;
+    e.mainChunk = targetDat + 16;
+    e.timeline = timeline;
+    e.file = &g_targetScheduleFile;
+    e.targetScheduleEnabled = true;
+
+    TargetScheduleCapture capture;
+    SetTargetScheduleCallback(CaptureTargetSchedule, &capture);
+
+    bool pass = true;
+    if (BuildTargetScheduleContext() != TRUE) pass = false;
+    if (!GetTargetScheduleContext()) pass = false;
+    if (UpdateEffectFrame(&e) != TRUE) pass = false;
+    // The 0x3C target schedule start notifies the callback once with "shwh".
+    if (capture.count != 1) pass = false;
+    if (capture.last != "shwh") pass = false;
+    if (capture.lastUserData != &capture) pass = false;
+    if ((int)e.subEffects.size() != 1) pass = false;
+    if (!e.done) pass = false;
+    if (e.targetUsesPc) pass = false; // root main effect stays on instance matrix
+    Effect* sub = (int)e.subEffects.size() == 1 ? e.subEffects[0] : NULL;
+    if (!sub) {
+        pass = false;
+    } else {
+        if (sub->mainChunk != targetDat + 16) pass = false;
+        if (sub->file != &g_targetScheduleFile) pass = false;
+        if (sub->parentTimeline != &e) pass = false;
+        if (sub->fileContext != GetTargetScheduleContext()) pass = false;
+        if (!sub->targetUsesPc) pass = false; // 0x3C target schedule -> PC
+        if ((int)sub->subEffects.size() != 1) {
+            pass = false;
+        } else if (sub->subEffects[0]) {
+            // 0x03 child inside the 0x3C subtree inherits PC target.
+            if (!sub->subEffects[0]->targetUsesPc) pass = false;
+            if (sub->subEffects[0]->mainChunk != sharedDat + 16) pass = false;
+        }
+    }
+    if (e.timeline != timeline + 16) pass = false;
+
+    SetTargetScheduleCallback(NULL, NULL);
+    FreeEffect(&e);
+    RestoreScheduleFileState(saved);
+    delete[] targetDat;
+    delete[] sharedDat;
+    return pass;
+}
+
+// 0x3C falls back to the shared DAT when the target schedule DAT lacks the id.
+static bool TestTargetSchedule0x3CSharedFallback()
+{
+    const DWORD shwh = 0x68776873u; // 'shwh'
+    const DWORD othr = 0x7268746fu; // 'othr'
+    ScheduleFileState saved = SaveScheduleFileState();
+
+    DWORD tIds[1] = { othr };
+    int tTypes[1] = { 7 };
+    DWORD tSizes[1] = { 0x100 };
+    BYTE* targetDat = MakeDatWithChunks(tIds, tTypes, tSizes, 1);
+    InitEmptyTimelineChunk(targetDat + 16, othr);
+    g_targetScheduleFile.pdat = targetDat;
+    g_targetScheduleFile.dwSize = 16 + 0x100;
+    g_targetScheduleReady = true;
+
+    DWORD sIds[1] = { shwh };
+    int sTypes[1] = { 7 };
+    DWORD sSizes[1] = { 0x100 };
+    BYTE* sharedDat = MakeDatWithChunks(sIds, sTypes, sSizes, 1);
+    InitEmptyTimelineChunk(sharedDat + 16, shwh);
+    g_sharedFile.pdat = sharedDat;
+    g_sharedFile.dwSize = 16 + 0x100;
+    g_sharedReady = true;
+
+    BYTE timeline[32];
+    ZeroMemory(timeline, sizeof(timeline));
+    timeline[0] = 0x3C; timeline[1] = 4;
+    *(WORD*)(timeline + 4) = 0;
+    *(DWORD*)(timeline + 8) = shwh;
+    timeline[16] = 0;
+
+    Effect e;
+    e.mainChunk = targetDat + 16;
+    e.timeline = timeline;
+    e.file = &g_targetScheduleFile;
+    e.targetScheduleEnabled = true;
+
+    bool pass = true;
+    if (BuildTargetScheduleContext() != TRUE) pass = false;
+    if (UpdateEffectFrame(&e) != TRUE) pass = false;
+    if ((int)e.subEffects.size() != 1) pass = false;
+    if (!e.done) pass = false;
+    Effect* sub = (int)e.subEffects.size() == 1 ? e.subEffects[0] : NULL;
+    if (!sub) {
+        pass = false;
+    } else {
+        if (sub->mainChunk != sharedDat + 16) pass = false;
+        if (sub->file != &g_sharedFile) pass = false;
+        if (sub->parentTimeline != &e) pass = false;
+        if (sub->fileContext != GetTargetScheduleContext()) pass = false;
+    }
+
+    FreeEffect(&e);
+    RestoreScheduleFileState(saved);
+    delete[] targetDat;
+    delete[] sharedDat;
+    return pass;
+}
+
+// 0x3C with an id missing from both the target and shared DATs is a no-op:
+// no sub-schedule, not done, and a record shorter than 0x0C bytes is safe.
+static bool TestTargetScheduleMissingIsNoop()
+{
+    const DWORD shwh = 0x68776873u; // 'shwh'
+    const DWORD othr = 0x7268746fu; // 'othr'
+    const DWORD none = 0x656e6f6eu; // 'none'
+    ScheduleFileState saved = SaveScheduleFileState();
+
+    DWORD tIds[1] = { othr };
+    int tTypes[1] = { 7 };
+    DWORD tSizes[1] = { 0x100 };
+    BYTE* targetDat = MakeDatWithChunks(tIds, tTypes, tSizes, 1);
+    InitEmptyTimelineChunk(targetDat + 16, othr);
+    g_targetScheduleFile.pdat = targetDat;
+    g_targetScheduleFile.dwSize = 16 + 0x100;
+    g_targetScheduleReady = true;
+
+    DWORD sIds[1] = { shwh };
+    int sTypes[1] = { 7 };
+    DWORD sSizes[1] = { 0x100 };
+    BYTE* sharedDat = MakeDatWithChunks(sIds, sTypes, sSizes, 1);
+    InitEmptyTimelineChunk(sharedDat + 16, shwh);
+    g_sharedFile.pdat = sharedDat;
+    g_sharedFile.dwSize = 16 + 0x100;
+    g_sharedReady = true;
+
+    TargetScheduleCapture capture;
+    SetTargetScheduleCallback(CaptureTargetSchedule, &capture);
+
+    bool pass = true;
+    if (BuildTargetScheduleContext() != TRUE) pass = false;
+
+    BYTE timeline[32];
+    ZeroMemory(timeline, sizeof(timeline));
+    timeline[0] = 0x3C; timeline[1] = 4;
+    *(WORD*)(timeline + 4) = 0;
+    *(DWORD*)(timeline + 8) = none;
+    timeline[16] = 0;
+
+    Effect e;
+    e.mainChunk = targetDat + 16;
+    e.timeline = timeline;
+    e.file = &g_targetScheduleFile;
+    e.targetScheduleEnabled = true;
+    if (UpdateEffectFrame(&e) != TRUE) pass = false;
+    if ((int)e.subEffects.size() != 0) pass = false;
+    if (e.done) pass = false;
+    if (e.frame != 1) pass = false;
+
+    // Record length 8 (< 0x0C): the id must not be read; no crash, no-op.
+    BYTE shortTl[16];
+    ZeroMemory(shortTl, sizeof(shortTl));
+    shortTl[0] = 0x3C; shortTl[1] = 2;
+    shortTl[8] = 0;
+    Effect e2;
+    e2.mainChunk = targetDat + 16;
+    e2.timeline = shortTl;
+    e2.file = &g_targetScheduleFile;
+    e2.targetScheduleEnabled = true;
+    if (UpdateEffectFrame(&e2) != TRUE) pass = false;
+    if ((int)e2.subEffects.size() != 0) pass = false;
+    if (e2.done) pass = false;
+    if (e2.timeline != shortTl + 8) pass = false;
+
+    // Target/shared DATs not ready: 0x3C does nothing.
+    g_targetScheduleReady = false;
+    g_sharedReady = false;
+    Effect e3;
+    e3.mainChunk = targetDat + 16;
+    e3.timeline = timeline;
+    e3.file = &g_targetScheduleFile;
+    e3.targetScheduleEnabled = true;
+    if (UpdateEffectFrame(&e3) != TRUE) pass = false;
+    if ((int)e3.subEffects.size() != 0) pass = false;
+    if (e3.done) pass = false;
+    // No schedule was resolved, so the callback must not fire.
+    if (capture.count != 0) pass = false;
+
+    SetTargetScheduleCallback(NULL, NULL);
+    FreeEffect(&e); FreeEffect(&e2); FreeEffect(&e3);
+    RestoreScheduleFileState(saved);
+    delete[] targetDat;
+    delete[] sharedDat;
+    return pass;
+}
+
+// After done is set (0x3B with a sub-schedule), UpdateEffectFrame keeps
+// updating existing groups and recursively updates sub-schedules.
+static bool TestDoneTimelineContinuesUpdating()
+{
+    const DWORD grp1 = 0x31707267u; // 'grp1'
+    const DWORD grpA = 0x41707267u; // 'grpA'
+    const DWORD sub1 = 0x31627573u; // 'sub1'
+    DWORD ids[3] = { grp1, grpA, sub1 };
+    int types[3] = { 5, 5, 7 };
+    DWORD sizes[3] = { 0x100, 0x100, 0x100 };
+    BYTE* dat = MakeDatWithChunks(ids, types, sizes, 3);
+    InitSimpleGroupChunk(dat + 16, 0x100, grp1);
+    InitSimpleGroupChunk(dat + 16 + 0x100, 0x100, grpA);
+    BYTE* subChunk = dat + 16 + 0x200;
+    InitEmptyTimelineChunk(subChunk, sub1);
+    // sub1 timeline: 0x02 create grpA, then terminator.
+    BYTE* subRec = subChunk + 0x30;
+    subRec[0] = 0x02; subRec[1] = 4;
+    *(WORD*)(subRec + 4) = 0; *(WORD*)(subRec + 6) = 60;
+    *(DWORD*)(subRec + 8) = grpA;
+    subRec[16] = 0;
+    FFXIFile file; ZeroMemory(&file, sizeof(file));
+    file.pdat = dat; file.dwSize = 16 + 0x300;
+    BYTE* sharedChunks[1] = { subChunk };
+    ChunkList sharedList = { sharedChunks, 1 };
+    FileContext sharedCtx = { &sharedList };
+
+    BYTE timeline[48];
+    ZeroMemory(timeline, sizeof(timeline));
+    BYTE* r0 = timeline;
+    r0[0] = 0x02; r0[1] = 4; *(WORD*)(r0 + 4) = 0; *(WORD*)(r0 + 6) = 60;
+    *(DWORD*)(r0 + 8) = grp1;
+    BYTE* r1 = timeline + 16;
+    r1[0] = 0x3B; r1[1] = 4; *(WORD*)(r1 + 4) = 0; *(WORD*)(r1 + 6) = 0;
+    *(DWORD*)(r1 + 8) = sub1;
+    timeline[32] = 0;
+
+    Effect e;
+    e.mainChunk = dat + 16;
+    e.timeline = timeline;
+    e.file = &file;
+    e.fileContext = &sharedCtx;
+
+    bool pass = true;
+    if (UpdateEffectFrame(&e) != TRUE) pass = false;
+    if (!e.done) pass = false;
+    if ((int)e.groups.size() != 1 || (int)e.subEffects.size() != 1) pass = false;
+    Effect* sub = (int)e.subEffects.size() == 1 ? e.subEffects[0] : NULL;
+    if (!sub || (int)sub->groups.size() != 1) {
+        pass = false;
+    } else {
+        if (!Approx(e.groups[0]->frameAccum, 1.0f / 60.0f)) pass = false;
+        if (!Approx(sub->groups[0]->frameAccum, 1.0f / 60.0f)) pass = false;
+        const float gBase = e.groups[0]->frameAccum;
+        const float sBase = sub->groups[0]->frameAccum;
+
+        if (UpdateEffectFrame(&e) != TRUE) pass = false;
+        if (UpdateEffectFrame(&e) != TRUE) pass = false;
+        if (!Approx(e.groups[0]->frameAccum, gBase + 2.0f / 60.0f)) pass = false;
+        if (!Approx(sub->groups[0]->frameAccum, sBase + 2.0f / 60.0f)) pass = false;
+        if (!e.done) pass = false;
+        if ((int)e.groups.size() != 1 || (int)e.subEffects.size() != 1) pass = false;
+        if (e.frame != 3) pass = false;
+    }
+
+    FreeEffect(&e);
+    file.pdat = NULL; file.dwSize = 0;
+    delete[] dat;
+    return pass;
+}
+
+// SetupMainChunk always enables target schedule execution (AltanaView's
+// "Play target's schedules" equivalent).
+static bool TestSetupMainChunkEnablesTargetSchedule()
+{
+    BYTE mainChunk[0x100];
+    ZeroMemory(mainChunk, sizeof(mainChunk));
+    *(DWORD*)(mainChunk + 4) = 7u | ((0x100u / 16u) << 7);
+    Effect e;
+    if (SetupMainChunk(&e, mainChunk) != TRUE) return false;
+    if (!e.targetScheduleEnabled) return false;
+    return true;
+}
+
+// Sub-schedules resolved from the shared DAT (op 0x03 FindChunkFallback and
+// op 0x3B shared fallback) must carry g_sharedFile as their file so type-5
+// groups inside them (e.g. shared 'eis4' -> 'ge4s') load from that DAT.
+static bool TestSharedSubScheduleFileContext()
+{
+    const DWORD eff1 = 0x31666665u; // 'eff1'
+    const DWORD sub1 = 0x31627573u; // 'sub1'
+    const DWORD grp1 = 0x31707267u; // 'grp1'
+    const DWORD sub2 = 0x32627573u; // 'sub2'
+
+    // Effect DAT: only its own schedule, no sub1/sub2/grp1.
+    DWORD eIds[1] = { eff1 };
+    int eTypes[1] = { 7 };
+    DWORD eSizes[1] = { 0x100 };
+    BYTE* effectDat = MakeDatWithChunks(eIds, eTypes, eSizes, 1);
+    InitEmptyTimelineChunk(effectDat + 16, eff1);
+    FFXIFile effectFile; ZeroMemory(&effectFile, sizeof(effectFile));
+    effectFile.pdat = effectDat; effectFile.dwSize = 16 + 0x100;
+
+    // Shared DAT: sub1 (0x02 -> grp1) and sub2 exist only here.
+    DWORD sIds[3] = { sub1, grp1, sub2 };
+    int sTypes[3] = { 7, 5, 7 };
+    DWORD sSizes[3] = { 0x100, 0x100, 0x100 };
+    BYTE* sharedDat = MakeDatWithChunks(sIds, sTypes, sSizes, 3);
+    BYTE* sub1Chunk = sharedDat + 16;
+    BYTE* grp1Chunk = sharedDat + 16 + 0x100;
+    BYTE* sub2Chunk = sharedDat + 16 + 0x200;
+    InitEmptyTimelineChunk(sub1Chunk, sub1);
+    BYTE* subRec = sub1Chunk + 0x30;
+    subRec[0] = 0x02; subRec[1] = 4;
+    *(WORD*)(subRec + 4) = 0; *(WORD*)(subRec + 6) = 60;
+    *(DWORD*)(subRec + 8) = grp1;
+    subRec[16] = 0;
+    InitSimpleGroupChunk(grp1Chunk, 0x100, grp1);
+    InitEmptyTimelineChunk(sub2Chunk, sub2);
+
+    ScheduleFileState saved = SaveScheduleFileState();
+    g_sharedFile.pdat = sharedDat;
+    g_sharedFile.dwSize = 16 + 0x300;
+    g_sharedReady = true;
+
+    bool pass = true;
+
+    // op 0x03: effect DAT lacks sub1, FindChunkFallback picks g_sharedFile.
+    BYTE tl03[32];
+    ZeroMemory(tl03, sizeof(tl03));
+    tl03[0] = 0x03; tl03[1] = 4;
+    *(WORD*)(tl03 + 4) = 0;
+    *(DWORD*)(tl03 + 8) = sub1;
+    tl03[16] = 0;
+
+    Effect e;
+    e.mainChunk = effectDat + 16;
+    e.timeline = tl03;
+    e.file = &effectFile;
+    if (UpdateEffectFrame(&e) != TRUE) pass = false;
+    if (e.targetUsesPc) pass = false;
+    if ((int)e.subEffects.size() != 1) pass = false;
+    Effect* sub = (int)e.subEffects.size() == 1 ? e.subEffects[0] : NULL;
+    if (!sub) {
+        pass = false;
+    } else {
+        if (sub->mainChunk != sub1Chunk) pass = false;
+        if (sub->file != &g_sharedFile) pass = false;
+        if (sub->parentTimeline != NULL) pass = false;
+        if (sub->targetUsesPc) pass = false; // 0x03 sub keeps instance matrix
+        if ((int)sub->groups.size() != 1) pass = false;
+        if ((int)sub->groups.size() == 1 && sub->groups[0]) {
+            if (sub->groups[0]->chunk != grp1Chunk) pass = false;
+            if (sub->groups[0]->id != grp1) pass = false;
+        } else {
+            pass = false;
+        }
+    }
+
+    // op 0x3B: no fileContext, shared DAT fallback supplies sub2.
+    BYTE tl3b[32];
+    ZeroMemory(tl3b, sizeof(tl3b));
+    tl3b[0] = 0x3B; tl3b[1] = 4;
+    *(WORD*)(tl3b + 4) = 0;
+    *(DWORD*)(tl3b + 8) = sub2;
+    tl3b[16] = 0;
+
+    Effect e3b;
+    e3b.mainChunk = effectDat + 16;
+    e3b.timeline = tl3b;
+    e3b.file = &effectFile;
+    if (UpdateEffectFrame(&e3b) != TRUE) pass = false;
+    if (!e3b.done) pass = false;
+    if (e3b.targetUsesPc) pass = false;
+    if ((int)e3b.subEffects.size() != 1) pass = false;
+    Effect* sub3b = (int)e3b.subEffects.size() == 1 ? e3b.subEffects[0] : NULL;
+    if (!sub3b) {
+        pass = false;
+    } else {
+        if (sub3b->mainChunk != sub2Chunk) pass = false;
+        if (sub3b->file != &g_sharedFile) pass = false;
+        if (sub3b->parentTimeline != &e3b) pass = false;
+        if (sub3b->targetUsesPc) pass = false; // 0x3B sub keeps instance matrix
+    }
+
+    FreeEffect(&e);
+    FreeEffect(&e3b);
+    RestoreScheduleFileState(saved);
+    effectFile.pdat = NULL; effectFile.dwSize = 0;
+    delete[] effectDat;
+    delete[] sharedDat;
     return pass;
 }
 
@@ -3042,6 +3533,135 @@ static bool TestRenderListCapacity()
     bool pass = true;
     if (list.Count() != 5) pass = false;
     if (list.particles.capacity() < (size_t)list.Count()) pass = false;
+    return pass;
+}
+
+static bool TestTargetMatrixComposition()
+{
+    D3DXMATRIX particle, target;
+    D3DXMatrixTranslation(&particle, 1.0f, 0.0f, 0.0f);
+    D3DXMatrixTranslation(&target, 0.0f, 0.0f, 2.0f);
+
+    // Row-vector composition: particle * target.
+    D3DMATRIX composed;
+    ComposeEffectParticleMatrix(particle, target, &composed);
+    bool pass = true;
+    if (!Approx(composed._41, 1.0f) || !Approx(composed._42, 0.0f) ||
+        !Approx(composed._43, 2.0f)) pass = false;
+    if (!Approx(composed._11, 1.0f) || !Approx(composed._22, 1.0f) ||
+        !Approx(composed._33, 1.0f) || !Approx(composed._44, 1.0f)) pass = false;
+
+    // Order check: translate(1,0,0) then rotate Y +90deg moves to (0,0,-1),
+    // whereas target * particle would stay at (1,0,0).
+    D3DXMATRIX rot;
+    D3DXMatrixRotationY(&rot, 1.57079632679f);
+    ComposeEffectParticleMatrix(particle, rot, &composed);
+    if (!Approx(composed._41, 0.0f) || !Approx(composed._42, 0.0f) ||
+        !Approx(composed._43, -1.0f)) pass = false;
+
+    // Global setter/getter.
+    SetEffectTargetMatrix(&target);
+    const D3DXMATRIX& got = GetEffectTargetMatrix();
+    if (!Approx(got._41, 0.0f) || !Approx(got._42, 0.0f) || !Approx(got._43, 2.0f))
+        pass = false;
+
+    // NULL resets to identity.
+    SetEffectTargetMatrix(NULL);
+    const D3DXMATRIX& ident = GetEffectTargetMatrix();
+    if (!Approx(ident._41, 0.0f) || !Approx(ident._42, 0.0f) || !Approx(ident._43, 0.0f) ||
+        !Approx(ident._11, 1.0f) || !Approx(ident._22, 1.0f) ||
+        !Approx(ident._33, 1.0f) || !Approx(ident._44, 1.0f)) pass = false;
+    return pass;
+}
+
+static bool TestPcTargetMatrixSetterGetter()
+{
+    D3DXMATRIX pc;
+    D3DXMatrixTranslation(&pc, 1.0f, 2.0f, 3.0f);
+    SetEffectPcTargetMatrix(&pc);
+    const D3DXMATRIX& got = GetEffectPcTargetMatrix();
+    bool pass = true;
+    if (!Approx(got._41, 1.0f) || !Approx(got._42, 2.0f) || !Approx(got._43, 3.0f))
+        pass = false;
+
+    // The PC matrix is independent of the instance category matrix.
+    SetEffectTargetMatrix(NULL);
+    if (!Approx(GetEffectPcTargetMatrix()._41, 1.0f) ||
+        !Approx(GetEffectPcTargetMatrix()._43, 3.0f)) pass = false;
+
+    // NULL resets to identity.
+    SetEffectPcTargetMatrix(NULL);
+    const D3DXMATRIX& ident = GetEffectPcTargetMatrix();
+    if (!Approx(ident._41, 0.0f) || !Approx(ident._42, 0.0f) || !Approx(ident._43, 0.0f) ||
+        !Approx(ident._11, 1.0f) || !Approx(ident._22, 1.0f) ||
+        !Approx(ident._33, 1.0f) || !Approx(ident._44, 1.0f)) pass = false;
+    return pass;
+}
+
+static bool TestRenderListTargetMatrixDepth()
+{
+    const int count = 3;
+    const int stride = PARTICLE_BASE_BYTES;
+    EffectElementRing el;
+    EffectGroup g;
+    BYTE* buf = InitTestParticles(g, stride, count);
+    SetupListParticle(buf + 0 * stride, stride, 1.0f);
+    SetupListParticle(buf + 1 * stride, stride, 3.0f);
+    SetupListParticle(buf + 2 * stride, stride, 2.0f);
+    g.element = &el;
+    g.particles.SetCount(count);
+    g.groupFlags = 0x200000u;
+    float fwd[3] = { 0.0f, 0.0f, 1.0f };
+
+    // Identity target keeps the existing descending-z order.
+    RenderList list;
+    BuildRenderList(&g, &list, fwd);
+    bool pass = true;
+    if (list.Count() != 3) pass = false;
+    if (list.Count() == 3) {
+        if (!Approx(((ChanWord*)list.particles[0])[P_DW_DEPTH].f, 3.0f)) pass = false;
+        if (!Approx(((ChanWord*)list.particles[1])[P_DW_DEPTH].f, 2.0f)) pass = false;
+        if (!Approx(((ChanWord*)list.particles[2])[P_DW_DEPTH].f, 1.0f)) pass = false;
+    }
+
+    // Target Z+10: depth uses the translated position (z + 10).
+    D3DXMATRIX target;
+    D3DXMatrixTranslation(&target, 0.0f, 0.0f, 10.0f);
+    SetEffectTargetMatrix(&target);
+    BuildRenderList(&g, &list, fwd);
+    if (list.Count() != 3) pass = false;
+    if (list.Count() == 3) {
+        if (!Approx(((ChanWord*)list.particles[0])[P_DW_DEPTH].f, 13.0f)) pass = false;
+        if (!Approx(((ChanWord*)list.particles[1])[P_DW_DEPTH].f, 12.0f)) pass = false;
+        if (!Approx(((ChanWord*)list.particles[2])[P_DW_DEPTH].f, 11.0f)) pass = false;
+    }
+
+    // Target rotY(180) * translate(Z+10): depth becomes 10 - z, reversing order.
+    D3DXMATRIX rot;
+    D3DXMatrixRotationY(&rot, 3.14159265f);
+    D3DXMatrixMultiply(&target, &rot, &target);
+    SetEffectTargetMatrix(&target);
+    BuildRenderList(&g, &list, fwd);
+    if (list.Count() != 3) pass = false;
+    if (list.Count() == 3) {
+        if (!Approx(((ChanWord*)list.particles[0])[P_DW_DEPTH].f, 9.0f)) pass = false;
+        if (!Approx(((ChanWord*)list.particles[1])[P_DW_DEPTH].f, 8.0f)) pass = false;
+        if (!Approx(((ChanWord*)list.particles[2])[P_DW_DEPTH].f, 7.0f)) pass = false;
+        float z0 = ((ChanWord*)list.particles[0])[P_DW_POS + 2].f;
+        if (!Approx(z0, 1.0f)) pass = false; // z=1 particle is now first
+    }
+
+    // The particle's stored matrix must not be overwritten by composition.
+    const float zs[3] = { 1.0f, 3.0f, 2.0f };
+    for (int i = 0; i < count; i++) {
+        ChanWord* w = (ChanWord*)(buf + i * stride);
+        if (!Approx(w[P_DW_MATRIX + 14].f, zs[i])) pass = false;
+        if (!Approx(w[P_DW_MATRIX + 12].f, 0.0f)) pass = false;
+    }
+
+    SetEffectTargetMatrix(NULL);
+    if (!Approx(GetEffectTargetMatrix()._41, 0.0f) ||
+        !Approx(GetEffectTargetMatrix()._43, 0.0f)) pass = false;
     return pass;
 }
 
@@ -3285,11 +3905,20 @@ int main()
     RunTest("test_timeline_catch_up", TestTimelineCatchUp);
     RunTest("test_resolve_runtime_chunk", TestResolveRuntimeChunk);
     RunTest("test_target_schedule_0x3C", TestTargetSchedule0x3C);
+    RunTest("test_target_schedule_0x3c_from_target_file", TestTargetSchedule0x3CFromTargetFile);
+    RunTest("test_target_schedule_0x3c_shared_fallback", TestTargetSchedule0x3CSharedFallback);
+    RunTest("test_target_schedule_missing_is_noop", TestTargetScheduleMissingIsNoop);
+    RunTest("test_done_timeline_continues_updating", TestDoneTimelineContinuesUpdating);
+    RunTest("test_setup_main_chunk_enables_target_schedule", TestSetupMainChunkEnablesTargetSchedule);
+    RunTest("test_shared_sub_schedule_file_context", TestSharedSubScheduleFileContext);
     RunTest("test_element_c_weights", TestElementCWeights);
     RunTest("test_element_c_setup", TestElementCSetup);
     RunTest("test_element_transform_helpers", TestElementTransformHelpers);
     RunTest("test_render_list_sort", TestRenderListSort);
     RunTest("test_render_list_capacity", TestRenderListCapacity);
+    RunTest("test_target_matrix_composition", TestTargetMatrixComposition);
+    RunTest("test_pc_target_matrix_setter_getter", TestPcTargetMatrixSetterGetter);
+    RunTest("test_render_list_target_matrix_depth", TestRenderListTargetMatrixDepth);
     RunTest("test_spawn_0x07", TestSpawn0x07);
     RunTest("test_dx_math_compat", TestDxMathCompat);
     RunTest("test_gfx_null_renderer_contracts", TestGfxNullRendererContracts);

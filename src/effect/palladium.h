@@ -521,6 +521,7 @@ struct Effect
     Effect*         parentTimeline = NULL;
     float           startTimeSec = 0.0f;
     bool            targetScheduleEnabled = false;
+    bool            targetUsesPc = false; // 0x3C target-schedule subtree draws with the PC matrix
     float           remainingTime = 0.0f;
     bool            done = false;
     AltanaTransformRoot* transformRoot = NULL;
@@ -599,6 +600,8 @@ extern TextureCache        g_textureCache;
 extern FFXIFile            g_effectFile;
 extern FFXIFile            g_sharedFile;
 extern bool                g_sharedReady;
+extern FFXIFile            g_targetScheduleFile;   // PC base model DAT (target schedule source)
+extern bool                g_targetScheduleReady;
 extern EffectPtr           g_pEffect;
 
 extern EffectCategory      g_categories[MAX_EFFECT_CATEGORIES];
@@ -624,6 +627,10 @@ float InterpKeyframe(const float* key, float t);
 
 // ffxi_file
 void InitSharedFile(void);
+void ClearTargetScheduleFile(void);
+BOOL BuildTargetScheduleContext(void);
+FileContext* GetTargetScheduleContext(void);
+BOOL LoadTargetScheduleFile(const char* relDatPath);
 DATHEAD* FindChunkFallback(FFXIFile* primary, DWORD id, int type, FFXIFile** usedFile);
 ChunkView GetChunkView(const BYTE* chunk, const FFXIFile* owner);
 bool EqualId16NoCase(const void* a, const void* b);
@@ -711,3 +718,18 @@ bool ResolveRuntimeChunk(RuntimeContext* w, DWORD id, int type,
                          FileContext** outCtx, BYTE** outChunk);
 void BuildRenderList(EffectGroup* g, RenderList* list,
                      const float cameraForward[3]);
+// Render-root target matrix applied on top of every particle matrix at draw
+// time (model/bone attachment). NULL resets to identity.
+void SetEffectTargetMatrix(const D3DXMATRIX* matrix);
+const D3DXMATRIX& GetEffectTargetMatrix();
+// PC target matrix applied to effects whose targetUsesPc is true (0x3C target
+// schedules). NULL resets to identity.
+void SetEffectPcTargetMatrix(const D3DXMATRIX* matrix);
+const D3DXMATRIX& GetEffectPcTargetMatrix();
+// Process-global notification when timeline op 0x3C starts a target schedule
+// (scheduleName4 is a NUL-terminated 4-char name, e.g. "shwh"). NULL clears.
+typedef void (*TargetScheduleCallback)(const char* scheduleName4, void* userData);
+void SetTargetScheduleCallback(TargetScheduleCallback cb, void* userData);
+// Row-vector composition particle * target.
+void ComposeEffectParticleMatrix(const D3DMATRIX& particle,
+                                 const D3DXMATRIX& target, D3DMATRIX* out);

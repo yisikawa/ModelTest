@@ -135,7 +135,9 @@ BOOL SetupMainChunk(Effect* e, BYTE* chunk)
     e->sounds.clear();
     e->remainingTime = 0.0f;
     e->done = false;
-    e->targetScheduleEnabled = false;
+    // Target schedule execution (op 0x3C) is always enabled; the schedule is
+    // resolved from the target schedule DAT, matching AltanaView's default.
+    e->targetScheduleEnabled = true;
     if (!e->worldContext) e->worldContext = &g_defaultRuntimeContext;
     if (!e->fileContext) e->fileContext = &g_defaultFileContext;
     g_defaultRuntimeContext.contexts[0] = &g_defaultFileContext;

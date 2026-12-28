@@ -158,6 +158,8 @@ player.animation().Play( "idl", { ewhm::MotionSet::Default, true, 1.0f } );
 
 - `ModelInstance::transform` はそのまま変更できます（`GetWorldMatrix()` が transform からワールド行列を算出）。
 - `ModelAsset::GetBoneParent( boneIndex )` で親ボーン番号を取得できます（範囲外は `-1`）。`GetBoneCount()` と併用します。
+- `ModelInstance::GetBoneWorldMatrix( boneIndex, &m )` で指定ボーンのワールド行列（ボーンのモデル空間行列 × `GetWorldMatrix()`）を取得できます。範囲外・`out == nullptr`・無効アセットは `false` を返します。ボーン名は公開されていないため番号（`0`〜`GetBoneCount()-1`）で指定します。エフェクトをボーンに追従させる際に使います。
+- `ModelAsset::GetBaseDatPath()` でモデル本体 DAT の `ffxiDir` 相対パス（PC はレースベースモデル DAT、NPC は本体 DAT。例: `ROM\32\58.DAT`）を取得できます。エフェクトのターゲットスケジュール DAT に使います。
 - 装備変更などでアセットを差し替える場合は `Scene::ReplaceAsset` を使います。再生中のモーション名・時刻・ループ・速度・transform・表示状態を引き継ぎます（新しいアセットに同名モーションが無い場合は停止）。
 - 検証用の最小ホスト `samples/ScenarioSample` が `src/app/render/` の参照レンダラを取り込み、`samples/scenario.json` を再生します。
 
@@ -297,8 +299,11 @@ if ( instance.GetBoneBounds( &bbMin, &bbMax ) ) {
 - 公開 API の詳細は [EwhM_Effect API リファレンス](api/EwhM_Effect.md) を参照してください。
 - エフェクト DAT は `EngineConfig::ffxiDir` 基準で解決されます（`meshRedirectPath` / `texRedirectPath` は適用されません）。
 - エフェクト一覧は `effect_renew.txt`（UTF-8、Palladium 形式、リポジトリ直下に同梱）を使います。ModelTest では `.ini` の任意キー `EFFECT_PATH` でパスを変更できます（未指定時はカレントディレクトリ基準で `effect_renew.txt`）。
+- 1 つの `EffectSystem` で最大 `EffectSystem::kMaxActiveEffects`（8）件のエフェクトを同時に再生できます。各エフェクトはハンドル（`EffectHandle`）で識別します。
+- エフェクトはカテゴリに応じて PC / NPC モデルに追従します（`SetTargetTransforms`）。カテゴリ名（CP932）が `アビリティー` / `アイテム` なら PC、それ以外は NPC です（`ActiveEffectInfo::targetIsPc`）。
+- ターゲットスケジュール（op `0x3C`、例: Cure の `shwh`）は常時有効で、`SetTargetScheduleDat` で設定した PC ベースモデル DAT → 共有 `ROM\0\0.DAT` の順で解決・再生されます。PC ベースモデル DAT にしか無い `shwh` 等を再生するには設定が必要です。
 
-### 初期化・一覧・選択
+### 初期化・一覧・複数インスタンス
 
 ```cpp
 #include <ewhm/Effect.h>
@@ -325,20 +330,71 @@ for ( int i = 0; i < effects.GetEffectCount(); ++i ) {
     ewhm::EffectEntryInfo entry = effects.GetEffect( i );      // entry.path / entry.name
 }
 
-// 選択（entryIndex は GetEffect の番号。schedule 省略時は既定スケジュール）
-r = effects.LoadEffect( entryIndex );
+// 再生開始（entryIndex は GetEffect の番号。schedule 省略時は既定スケジュール）
+ewhm::EffectHandle handle = 0;
+r = effects.AddEffect( entryIndex, &handle );
+if ( !r.ok ) {
+    // r.message を表示（範囲外・上限 8 件・DAT 読込失敗・スケジュール不一致など）
+}
 
-// スケジュール（DAT 内の 4 文字名）の列挙・切替
-std::vector<std::string> schedules = effects.GetSchedules();
-r = effects.SetSchedule( schedules.back() );
+// 再生中の一覧（生成順）
+std::vector<ewhm::ActiveEffectInfo> active = effects.GetActiveEffects();
+// active[i].handle / effectIndex / name / schedule / targetIsPc
 
-// Reset（同じエフェクト・スケジュールで先頭から再生） / 停止
-r = effects.Restart();
-effects.UnloadEffect();
+// スケジュール（DAT 内の 4 文字名）の列挙・切替（インスタンスごと）
+std::vector<std::string> schedules = effects.GetSchedules( handle );
+r = effects.SetEffectSchedule( handle, schedules.back() );
+
+// Reset（全インスタンスを同じ index・スケジュールで先頭から再生し直す）
+r = effects.RestartAllEffects();
+
+// 個別解除 / 全解除
+effects.RemoveEffect( handle );
+effects.RemoveAllEffects();
 ```
 
-- 1 回再生のタイムラインは終端で停止し、自動ループ・自動アンロードはしません（Reset = `Restart()` で先頭から再生し直します）。
-- エフェクト切替・スケジュール切替・`Restart` は先頭から再生されます。失敗時は `Result{ false, message }` を返します。
+- 1 回再生のタイムラインは終端で停止し、自動ループ・自動除去はしません（Reset = `RestartEffect()` / `RestartAllEffects()` で先頭から再生し直します）。終端後も残ったパーティクルと、op `0x3C` / `0x3B` で生成したサブスケジュールは更新を継続します。
+- 追加・スケジュール切替・再読込は先頭から再生されます。失敗時は `Result{ false, message }` を返します。追加失敗は他の再生中インスタンスに影響しません。`SetEffectSchedule` / `RestartEffect` の再読込に失敗した場合はそのインスタンスが除去されます。
+- `RemoveAllEffects()` は再生中の全エフェクト・テクスチャキャッシュ・デバッグログをクリアします（ターゲットスケジュール DAT とターゲット行列は保持）。`RemoveEffect` で再生中が 0 件になるとテクスチャキャッシュをクリアします。
+
+### モデル追従（ターゲット行列）
+
+```cpp
+// renderRoot: ルート追従なら GetWorldMatrix()、ボーン追従なら GetBoneWorldMatrix()
+D3DXMATRIX pcTarget, npcTarget;
+D3DXMatrixIdentity( &pcTarget );
+D3DXMatrixIdentity( &npcTarget );
+if ( pcInst ) {
+    if ( boneIndex < 0 || !pcInst->GetBoneWorldMatrix( boneIndex, &pcTarget ) )
+        pcTarget = pcInst->GetWorldMatrix();          // Root またはボーン範囲外
+}
+if ( npcInst ) {
+    if ( boneIndex < 0 || !npcInst->GetBoneWorldMatrix( boneIndex, &npcTarget ) )
+        npcTarget = npcInst->GetWorldMatrix();
+}
+effects.SetTargetTransforms( pcTarget, npcTarget );
+```
+
+- ホストは PC・NPC 両方の行列を毎フレーム `SetViewProj` / `Update` の前（`Render` まで）に渡します。各インスタンスは `targetIsPc` に応じて `pcWorld` か `npcWorld` を描画ルート行列に使います。既定は両方単位行列です。
+- カテゴリ `アビリティー` / `アイテム` → PC、それ以外（カテゴリ外を含む）→ NPC です。判定は一覧のカテゴリ名で行うため、`effect_renew.txt` のカテゴリ名を変えると追従先も変わります。
+- 行列は描画時に各パーティクルの行列へ乗算されます。`0x3C` で生成したターゲットスケジュールのサブスケジュールツリー（その子孫を含む）には `pcWorld`、メインエフェクトと `0x03` / `0x3B` のサブスケジュールにはインスタンスのカテゴリ行列（`targetIsPc` に応じた `pcWorld` / `npcWorld`）が適用されます。同時表示の ON/OFF で処理は変わりません（対象モデルが無い側は単位行列）。
+- エフェクト DAT にボーン指定は無いため、ボーン追従はホストが `Bone` 番号から選んだ `GetBoneWorldMatrix()` の結果を渡す方式です。番号がモデルのボーン数以上なら Root（`GetWorldMatrix()`）にフォールバックします。
+
+### ターゲットスケジュール（PC ベース DAT）
+
+```cpp
+// PC モデルの読み込み後・再読込後に呼ぶ（ffxiDir 相対パス）
+if ( pcAsset ) {
+    ewhm::Result r = effects.SetTargetScheduleDat( pcAsset->GetBaseDatPath().c_str() );
+    // 失敗時は警告ログ済み。r.ok == false ならステータス表示など
+}
+```
+
+- タイムライン op `0x3C`（`shwh` 等）のターゲットスケジュールは常時有効です（AltanaView の "Play target's schedules" ON 相当）。解決順は **ターゲットスケジュール DAT の type-7 → 共有 `ROM\0\0.DAT` の type-7** で、どちらにも無ければ no-op です。ターゲット DAT 未設定時は共有 DAT のみ参照します。
+- 見つかった場合はサブスケジュールを生成し、親タイムラインは終端（done）として残りの命令を処理しません。以降はサブスケジュールが進行し、親 done 後も毎フレーム更新を継続します。サブ内の op `0x03` は参照元ファイル（ターゲット DAT または共有 DAT）→ 共有 DAT の順で解決されます。ターゲット DAT の type `0x20` テクスチャもキャッシュに登録されます。
+- 異なるパスへ変更する場合、`SetTargetScheduleDat` は旧 DAT を参照するサブスケジュールが残らないよう**先に再生中の全エフェクトを解除**してから切り替えます。同じパスなら何もしません（再生中を維持）。`NULL` / 空文字列で解除します（このときも先に全解除）。
+- 読み込み失敗時は `cfg.onLog( Warning, "Failed to load target schedule DAT: ..." )` を通知し `Result{ false, message }` を返します。ターゲットスケジュールは無効（共有 DAT のみ）となり、エフェクト本体は通常再生できます。
+- `Update()` の後に `TakeTargetScheduleEvents()` を呼ぶと、前回呼び出し以降に op `0x3C` で開始されたターゲットスケジュール名（4 文字、例: `"shwh"`）の一覧を取得できます（取得と同時にキューはクリア）。ModelTest はこれを使って PC モデルの同名スケジュールを非ループで 1 回再生します（最終ポーズを保持）。ホストでも同じように `pcInst->animation().Play( name, { pcScheduleSet, false, 1.0f, true } )` で PC モーション・エフェクトを同期できます。
 
 ### AppRenderer との統合（`SetEffectPass` / `GetViewProj`）
 
@@ -354,11 +410,22 @@ renderer.SetEffectPass( [&effects]( ID3D11DeviceContext*, const D3DXMATRIX&, con
     effects.Render();
 } );
 
-// 毎フレーム: SetViewProj → Update → (Render はコールバック経由)
+// 毎フレーム: ターゲット行列設定 → SetViewProj → Update → (Render はコールバック経由)
 void Frame( app::AppRenderer& renderer, ewhm::Scene& scene, ewhm::EffectSystem& effects,
+           ewhm::ModelInstance* pcInst, ewhm::ModelInstance* npcInst, int boneIndex,
            double dt, const float clearColor[4] )
 {
     scene.Update( dt );
+
+    // PC / NPC の追従先行列（boneIndex < 0 は Root = インスタンス Transform）
+    D3DXMATRIX pcTarget, npcTarget;
+    D3DXMatrixIdentity( &pcTarget );
+    D3DXMatrixIdentity( &npcTarget );
+    if ( pcInst && ( boneIndex < 0 || !pcInst->GetBoneWorldMatrix( boneIndex, &pcTarget ) ) )
+        pcTarget = pcInst->GetWorldMatrix();
+    if ( npcInst && ( boneIndex < 0 || !npcInst->GetBoneWorldMatrix( boneIndex, &npcTarget ) ) )
+        npcTarget = npcInst->GetWorldMatrix();
+    effects.SetTargetTransforms( pcTarget, npcTarget );
 
     D3DXMATRIX view, proj;
     renderer.GetViewProj( &view, &proj );
@@ -377,15 +444,17 @@ void Frame( app::AppRenderer& renderer, ewhm::Scene& scene, ewhm::EffectSystem& 
 ### 音声
 
 - 音声は XAudio2 で再生されます（`Initialize` 内で初期化、`Shutdown` で解放）。v1 は音声 ON 固定で、ミュート・音量調整の UI / API はありません。
+- 同時に複数再生している場合、各エフェクトの音声は XAudio2 の複数ボイスで同時に再生されます。
 - XAudio2 の初期化に失敗した場合は `cfg.onLog( Warning, "XAudio2 initialization failed; continuing without sound" )` を通知するだけで、成功として無音のまま継続します。音声ファイルが見つからない場合も無音です。
-- エフェクト切替・スケジュール切替・`Restart`・`UnloadEffect` では旧エフェクトが破棄されるため、その音声も停止します。
+- `RemoveEffect` / `RemoveAllEffects` / `RestartEffect` / `RestartAllEffects` / `SetEffectSchedule` / ターゲット DAT のパス変更・解除では旧エフェクトが破棄されるため、その音声も停止します。
 
 ### 制約
 
 - **単一インスタンス**: エンジンがプロセス全体のグローバル状態を使うため、同時に `Initialize` できる `EffectSystem` はプロセス内で 1 個のみです（`Shutdown` 後の再 `Initialize` は可能）。
 - **メインスレッドのみ**: UI / D3D スレッドから単一スレッドで呼び出します（スレッドセーフではありません）。
 - **device / context の所有権**: device / context はホストが所有し、`Initialize` から `Shutdown` まで有効である必要があります。
-- **配置（v1）**: エフェクトはワールド原点 `(0, 0, 0)` に配置されます（モデルへの追従・アタッチなし）。同時再生は 1 エフェクトのみです。
+- **同時再生数・配置**: 同時再生は最大 `kMaxActiveEffects`（8）件です。既定の描画ルート行列は単位行列（ワールド原点）で、`SetTargetTransforms` で渡した PC / NPC の行列（Transform またはボーン行列）へカテゴリ別に追従します。
+- **ターゲットスケジュール**: 常時有効です。PC ベースモデル DAT にしか無いスケジュール（`shwh` 等）は `SetTargetScheduleDat` で PC ベース DAT を設定しないと再生されません（共有 DAT のみ参照）。
 - **描画対象**: 4面図・シャドウパスにはエフェクトは描画されません。
 
 ## シナリオ
@@ -488,7 +557,7 @@ ewhm::Result r3 = ewhm::ExportX( *asset, "out\\model.x", ewhm::MotionSet::Defaul
 
 - **描画はホストの責務**: `EwhM_Core` / `EwhM_Scenario` / `EwhM_Export` は描画 API に依存せず、GPU リソースも作成しません。DX11 レンダラは `ModelTest` の `src/app/render/` にある参照実装（`AppRenderer`）をソースごと取り込んで利用するか、ホストで実装します。`EwhM_Effect` はホストから渡された device / context に描画しますが、device・スワップチェーン・レンダーターゲットの管理はホスト側です。
 - **単一スレッド**: `ModelAsset` の読込・`EnsureMotionSet` を含め、ライブラリは単一スレッドからの呼び出しを前提とします。`EffectSystem` もメインスレッド（UI / D3D スレッド）からのみ呼び出し、同時に 1 インスタンスだけ使用します。
-- **エフェクトの制約（v1）**: エフェクトはワールド原点に配置され、同時再生は 1 個のみで、モデルへの追従・複数同時再生には未対応です。音声は ON 固定（ミュート UI なし）で、XAudio2 初期化失敗時は警告ログのみで無音継続します。詳細は [docs/api/EwhM_Effect.md](api/EwhM_Effect.md) を参照してください。
+- **エフェクトの制約**: 同時再生は最大 8 件（`EffectSystem::kMaxActiveEffects`）です。エフェクトはカテゴリに応じて PC（`アビリティー` / `アイテム`）または NPC（その他）の描画ルート行列に追従し、ボーン追従はホストが `ModelInstance::GetBoneWorldMatrix` の結果を `SetTargetTransforms` に渡して行います。op `0x3C` のターゲットスケジュールは常時有効で、PC ベースモデル DAT（`ModelAsset::GetBaseDatPath`）を `SetTargetScheduleDat` に設定します。音声は ON 固定（ミュート UI なし）で、XAudio2 初期化失敗時は警告ログのみで無音継続します。詳細は [docs/api/EwhM_Effect.md](api/EwhM_Effect.md) を参照してください。
 - **メッセージボックスを出さない**: 失敗は `Result` と `EngineConfig::onLog` で通知します。
 - **モデルアセットの共有と不変性**: 焼き込み済み頂点・テクスチャ・モーションライブラリは `ModelAsset` が保持し、複数の `ModelInstance` で共有できます。装備変更などは新しい `ModelAsset` を読み込んで `Scene::ReplaceAsset` で差し替えます。
 - **モーションブレンドなし**: v1 は単一モーションの再生・ループ・シークのみです（ハード切替）。
@@ -498,13 +567,13 @@ ewhm::Result r3 = ewhm::ExportX( *asset, "out\\model.x", ewhm::MotionSet::Defaul
 
 ## 実装状況
 
-2026-12-28 時点で移行フェーズ1〜5および Palladium エフェクト統合が完了しています。
+2026-12-28 時点で移行フェーズ1〜5および Palladium エフェクト統合（第2段階: 複数同時再生・モデル追従・ターゲットスケジュール）が完了しています。
 
-- `EwhM_Core`: モデル・モーション読込、公開 API（`EngineConfig` / `ModelAsset` / `ModelInstance` / `AnimationPlayer` / `Scene`）、描画用データビュー、`ParseDno` / `FormatDno`、`ModelAsset::GetBoneParent`。
+- `EwhM_Core`: モデル・モーション読込、公開 API（`EngineConfig` / `ModelAsset` / `ModelInstance` / `AnimationPlayer` / `Scene`）、描画用データビュー、`ParseDno` / `FormatDno`、`ModelAsset::GetBoneParent` / `GetBaseDatPath`、`ModelInstance::GetBoneWorldMatrix`。
 - `EwhM_Scenario`: 最小 JSON 入出力、`Scenario`、`ScenarioRunner`。
 - `EwhM_Export`: `ExportFbx` / `ExportMqo` / `ExportX` とテクスチャ PNG（GPU 非依存）。
-- `EwhM_Effect`: Palladium エフェクトエンジン（DX11）の取り込み、公開 API（`EffectSystem`）、XAudio2 音声再生。
-- `ModelTest`: UI と `AppRenderer`（`src/app/`、`src/app/render/`、`src/app/shaders/`）。旧モデル内部アクセスとグローバル状態は除去済み。操作パネルに Effect タブ（カテゴリ / エフェクト一覧 / Schedule / Reset / 停止 / ステータス）を追加。
+- `EwhM_Effect`: Palladium エフェクトエンジン（DX11）の取り込み、ハンドルベースの複数インスタンス公開 API（`EffectSystem`、最大 8 件）、カテゴリ別モデル追従（`SetTargetTransforms`）、ターゲットスケジュール（`SetTargetScheduleDat`、op `0x3C` 常時有効）、XAudio2 音声再生（複数同時再生）。
+- `ModelTest`: UI と `AppRenderer`（`src/app/`、`src/app/render/`、`src/app/shaders/`）。旧モデル内部アクセスとグローバル状態は除去済み。操作パネルに Effect タブ（カテゴリ / エフェクト一覧の複数選択 / Bone / Schedule / Reset / 停止 / ステータス）を追加。
 - `samples/ScenarioSample` と `samples/scenario.json` で複数モデルの同時表示とシナリオ再生を検証できます（ScenarioSample は `EwhM_Effect` をリンクしません）。
 
 詳細な設計は [設計書](superpowers/specs/2026-12-18-ewhm-library-redesign-design.md) を参照してください。

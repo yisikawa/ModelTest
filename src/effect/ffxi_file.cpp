@@ -5,6 +5,14 @@ char g_ffxiDir[512];
 FFXIFile g_effectFile;
 FFXIFile g_sharedFile;           // ROM\0\0.DAT (shared common effect chunks)
 bool     g_sharedReady = false;
+FFXIFile g_targetScheduleFile;   // PC base model DAT (target schedule source)
+bool     g_targetScheduleReady = false;
+
+// Type-7 chunk list of g_targetScheduleFile, exposed as a FileContext for
+// sub-schedules spawned by timeline op 0x3C (target schedule execution).
+static std::vector<BYTE*> g_targetScheduleChunks;
+static ChunkList          g_targetScheduleChunkList = { NULL, 0 };
+static FileContext        g_targetScheduleContext = { &g_targetScheduleChunkList };
 
 // -----------------------------------------------------------------------------
 // FFXI install folder (old_src/ffxi.cpp). DAT files are opened by relative
@@ -16,6 +24,82 @@ bool     g_sharedReady = false;
 void InitSharedFile(void)
 {
     g_sharedReady = g_sharedFile.LoadDirect("ROM\\0\\0.DAT");
+}
+
+// Target schedule DAT (PC base model DAT): source of type-7 schedules for
+// timeline op 0x3C. LoadTargetScheduleFile owns the file and the chunk list.
+void ClearTargetScheduleFile(void)
+{
+    g_targetScheduleFile.Release();
+    g_targetScheduleReady = false;
+    g_targetScheduleChunks.clear();
+    g_targetScheduleChunkList.chunks = NULL;
+    g_targetScheduleChunkList.count = 0;
+    g_targetScheduleContext.chunkList = &g_targetScheduleChunkList;
+}
+
+// Collect the type-7 schedule chunks of g_targetScheduleFile into the owned
+// static list and expose them through the target FileContext.
+BOOL BuildTargetScheduleContext(void)
+{
+    g_targetScheduleChunks.clear();
+    g_targetScheduleChunkList.chunks = NULL;
+    g_targetScheduleChunkList.count = 0;
+    g_targetScheduleContext.chunkList = &g_targetScheduleChunkList;
+
+    BYTE* pdat = g_targetScheduleFile.pdat;
+    DWORD dwSize = g_targetScheduleFile.dwSize;
+    if (!pdat || dwSize < 16) return FALSE;
+
+    size_t off = 0;
+    while (off + 16 <= (size_t)dwSize) {
+        BYTE* p = pdat + off;
+        DWORD flags = 0;
+        memcpy(&flags, p + 4, sizeof(flags));
+        if ((flags & 0x7f) == 7) g_targetScheduleChunks.push_back(p);
+        DWORD nxt = (flags >> 7) & 0x7ffff;
+        if (nxt == 0) break;
+        size_t step = (size_t)nxt * 16u;
+        if (step > (size_t)dwSize - off) break;
+        off += step;
+    }
+    if (!g_targetScheduleChunks.empty()) {
+        g_targetScheduleChunkList.chunks = &g_targetScheduleChunks[0];
+        g_targetScheduleChunkList.count = (int)g_targetScheduleChunks.size();
+    }
+    return TRUE;
+}
+
+FileContext* GetTargetScheduleContext(void)
+{
+    if (!g_targetScheduleReady) return NULL;
+    return &g_targetScheduleContext;
+}
+
+// Load the target schedule DAT (path relative to g_ffxiDir), build its
+// context, then register its type-0x20 image chunks in the texture cache.
+BOOL LoadTargetScheduleFile(const char* relDatPath)
+{
+    ClearTargetScheduleFile();
+    if (!relDatPath || !relDatPath[0]) return FALSE;
+    if (!g_targetScheduleFile.LoadDirect(relDatPath)) return FALSE;
+    if (!BuildTargetScheduleContext()) {
+        ClearTargetScheduleFile();
+        return FALSE;
+    }
+    g_targetScheduleReady = true;
+
+    BYTE* pdat = g_targetScheduleFile.pdat;
+    DWORD dwSize = g_targetScheduleFile.dwSize;
+    size_t off = 0;
+    while (off + 16 <= (size_t)dwSize) {
+        ChunkView view = GetChunkView(pdat + off, &g_targetScheduleFile);
+        if (!view.IsValid()) break;
+        if (ChunkIsType(view, 0x20) && view.size > 0x10)
+            RegisterTextureChunk((BYTE*)(view.data + 0x10), view.size - 0x10);
+        off += view.size;
+    }
+    return TRUE;
 }
 
 void FFXIFile::Release()

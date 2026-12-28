@@ -942,7 +942,13 @@ GfxTexture* TextureCache::Find(const void* id16) const
 
 bool TextureCache::Register(BYTE* payload, size_t payloadBytes)
 {
-    if (!payload || payloadBytes <= 0x11 || m_entries.size() >= MAX_TEXTURES)
+    if (!payload || payloadBytes <= 0x11)
+        return false;
+    // Multiple effect instances / DATs can carry the same image id16; the
+    // first registered texture wins and later duplicates are skipped.
+    if (Find(payload + 1))
+        return true;
+    if (m_entries.size() >= MAX_TEXTURES)
         return false;
     Entry entry;
     memcpy(entry.id, payload + 1, 16);
@@ -980,8 +986,8 @@ GfxTexture* ResolveElementTexture(FFXIFile* sourceFile, const void* id16)
     size_t payloadBytes = 0;
     if (sourceFile)
         payload = FindTextureChunkById16(sourceFile, id16, &payloadBytes);
-    if (!payload && sourceFile != &g_effectFile)
-        payload = FindTextureChunkById16(&g_effectFile, id16, &payloadBytes);
+    if (!payload && g_targetScheduleReady && sourceFile != &g_targetScheduleFile)
+        payload = FindTextureChunkById16(&g_targetScheduleFile, id16, &payloadBytes);
     if (!payload && g_sharedReady && sourceFile != &g_sharedFile)
         payload = FindTextureChunkById16(&g_sharedFile, id16, &payloadBytes);
     if (!payload || payloadBytes <= 0x11) return NULL;
