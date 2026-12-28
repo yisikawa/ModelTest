@@ -76,6 +76,8 @@ CModel::CModel()
 	for( int i=0 ; i<4 ; i++ ) {
 		m_motionSets[i].Init();
 		m_motionSetLoaded[i] = false;
+		m_schedules[i].clear();
+		m_scheduleSetLoaded[i] = false;
 	}
 
 	strcpy(m_MotionName,"idl");
@@ -93,7 +95,10 @@ CModel::~CModel()
 	for( int i=0 ; i<128 ; i++ ) m_Bones[i].InitData();
 	for( int i=0 ; i<128 ; i++ ) m_MotionArray[i].InitData();
 	m_motions.Release();
-	for( int i=0 ; i<4 ; i++ ) m_motionSets[i].Release();
+	for( int i=0 ; i<4 ; i++ ) {
+		m_motionSets[i].Release();
+		m_schedules[i].clear();
+	}
 	m_Meshs.Release();
 	m_Materials.Release();
 }
@@ -185,7 +190,11 @@ HRESULT CModel::LoadBoneFromFile( char *FileName )
 					m_Bones[i].LoadBone( pdat+pos+0x14+(i*30));
 				}
 				for( int i=0 ; i<m_nBone ; i++ ) {
-					m_Bones[i].m_pParent = (CBone*)&m_Bones[m_Bones[i].m_mParent];
+					if( m_Bones[i].m_mParent==i ) {
+						m_Bones[i].m_pParent = nullptr;
+					} else {
+						m_Bones[i].m_pParent = (CBone*)&m_Bones[m_Bones[i].m_mParent];
+					}
 				}
 				break;
 		}
@@ -419,9 +428,75 @@ HRESULT CModel::LoadMotionFromFile( char *FileName )
 }
 
 //======================================================================
+//		モーション／スケジュールフレームの追加（同名があれば置換）
+//======================================================================
+static void UpsertMotionFrame( CList& dest, const char* pdat )
+{
+	CMotionFrame *pMotionFrame;
+	pMotionFrame = (CMotionFrame*)dest.Top();
+	while( pMotionFrame ) {
+		CMotionFrame *pNext = (CMotionFrame*)pMotionFrame->Next;
+		if( !strncmp(pdat, pMotionFrame->GetMotionName(), 4) ) {
+			pMotionFrame->InitData();
+			dest.Erase(pMotionFrame);
+			pMotionFrame->Release();
+		}
+		pMotionFrame = pNext;
+	}
+	pMotionFrame = new CMotionFrame;
+	pMotionFrame->LoadMotionSet( const_cast<char*>(pdat) );
+	dest.InsertEnd(pMotionFrame);
+}
+
+//======================================================================
+//		スケジュール [07] の追加（同名があれば置換）
+//		命令列はチャンク +0x50 起点。各命令は
+//		  op = p[0], lenWords = p[1] & 0x1F, size = lenWords * 4
+//		  delay = u16 @ +4（60fps フレーム）, param = u16 @ +6, name = 4 文字 @ +8
+//		（op == 0 または lenWords == 0 で終端）
+//======================================================================
+static void UpsertSchedule( std::vector<ModelSchedule>& dest, const char* pdat, int chunkSize )
+{
+	if( chunkSize < 4 ) return;
+
+	ModelSchedule s;
+	memcpy( s.name, pdat, 4 );
+	s.name[4] = '\0';
+
+	const int kProgStart = 0x50;
+	if( chunkSize > kProgStart ) {
+		int off = kProgStart;
+		while( off + 8 <= chunkSize ) {
+			const unsigned char* p = (const unsigned char*)( pdat + off );
+			const unsigned char op = p[0];
+			const int lenWords = p[1] & 0x1F;
+			if( op == 0 || lenWords == 0 ) break;
+			const int size = lenWords * 4;
+			if( size < 8 || off + size > chunkSize ) break;
+
+			ModelScheduleInst in = {};
+			in.op = op;
+			memcpy( &in.delay, p + 4, 2 );
+			memcpy( &in.param, p + 6, 2 );
+			if( size >= 12 ) memcpy( in.name, p + 8, 4 );
+			s.insts.push_back( in );
+			off += size;
+		}
+	}
+
+	for( size_t i = 0; i < dest.size(); ) {
+		if( strncmp( dest[i].name, s.name, 4 ) == 0 )
+			dest.erase( dest.begin() + i );
+		else
+			++i;
+	}
+	dest.push_back( std::move( s ) );
+}
+
+//======================================================================
 //		モーションの読み込み（出力先リスト指定）
 //======================================================================
-HRESULT CModel::LoadMotionFromFileTo( char *FileName, CList& dest )
+HRESULT CModel::LoadMotionFromFileTo( char *FileName, CList& dest, std::vector<ModelSchedule>* scheduleDest )
 {
 	HRESULT hr							= S_OK;
 
@@ -453,22 +528,11 @@ HRESULT CModel::LoadMotionFromFileTo( char *FileName, CList& dest )
 		type = *((int*)(pdat+pos+4));type &=0x7f;
 		switch( type ) {
 			case 0x2b : // Motion
-				{
-					CMotionFrame *pMotionFrame;
-					pMotionFrame = (CMotionFrame*)dest.Top();
-					while( pMotionFrame ) {
-						CMotionFrame *pNext = (CMotionFrame*)pMotionFrame->Next;
-						if( !strncmp(pdat+pos,pMotionFrame->GetMotionName(),4) ) {
-							pMotionFrame->InitData();
-							dest.Erase(pMotionFrame);
-							pMotionFrame->Release();
-						}
-						pMotionFrame = pNext;
-					}
-					pMotionFrame = new CMotionFrame;
-					pMotionFrame->LoadMotionSet( pdat+pos );
-					dest.InsertEnd(pMotionFrame);
-				}
+				UpsertMotionFrame( dest, pdat+pos );
+				break;
+			case 0x07 : // Schedule（命令ストリーム）
+				if( scheduleDest != NULL )
+					UpsertSchedule( *scheduleDest, pdat+pos, next );
 				break;
 		}
 		pos+=next;
@@ -593,6 +657,84 @@ std::vector<std::string> CModel::GetMotionNamesFromSet( ewhm::MotionSet set ) co
 		}
 		if ( !found ) names.push_back( name );
 		pMotionFrame = (const CMotionFrame*)pMotionFrame->Next;
+	}
+	return names;
+}
+
+bool CModel::EnsureScheduleSetLoaded( ewhm::MotionSet set )
+{
+	(void)set;
+	return false;
+}
+
+const ModelSchedule* CModel::FindScheduleFromSet( ewhm::MotionSet set, const char* scheduleName4 ) const
+{
+	int idx = (int)set;
+	if ( idx < 0 || idx >= 4 || scheduleName4 == NULL ) return NULL;
+	for ( size_t i = 0; i < m_schedules[idx].size(); ++i ) {
+		if ( strncmp( scheduleName4, m_schedules[idx][i].name, 4 ) == 0 )
+			return &m_schedules[idx][i];
+	}
+	return NULL;
+}
+
+bool CModel::ResolveScheduleMotionFromSet( ewhm::MotionSet set, const char* name4, std::string* motionKey ) const
+{
+	int idx = (int)set;
+	if ( idx < 0 || idx >= 4 || name4 == NULL || name4[0] == '\0' ) return false;
+	const CMotionFrame *pMotionFrame = (const CMotionFrame*)const_cast<CList&>(m_motionSets[idx]).Top();
+	while ( pMotionFrame ) {
+		const char *n = pMotionFrame->m_Name;
+		// 4 文字完全一致、または既存の 3 文字前方一致（末尾 '?' のワイルドカード名も 3 文字で一致する）
+		if ( !strncmp( name4, n, 4 ) || !strncmp( name4, n, 3 ) ) {
+			if ( motionKey ) {
+				size_t len = 0;
+				while ( len < 3 && n[len] != '\0' ) len++;
+				motionKey->assign( n, len );
+			}
+			return true;
+		}
+		pMotionFrame = (const CMotionFrame*)pMotionFrame->Next;
+	}
+	return false;
+}
+
+float CModel::GetMotionFinalTimeFromSet( ewhm::MotionSet set, const char* motionKey ) const
+{
+	int idx = (int)set;
+	if ( idx < 0 || idx >= 4 || motionKey == NULL ) return 0.f;
+	float maxTime = 0.f;
+	const CMotionFrame *pMotionFrame = (const CMotionFrame*)const_cast<CList&>(m_motionSets[idx]).Top();
+	while ( pMotionFrame ) {
+		if ( !strncmp( motionKey, pMotionFrame->m_Name, 3 ) ) {
+			const CMotionElement *pMotionElement = (const CMotionElement*)const_cast<CList&>(pMotionFrame->m_MotionEList).Top();
+			while ( pMotionElement ) {
+				float t = const_cast<CMotionElement*>(pMotionElement)->GetFinalTime();
+				if ( t > maxTime ) maxTime = t;
+				pMotionElement = (const CMotionElement*)pMotionElement->Next;
+			}
+		}
+		pMotionFrame = (const CMotionFrame*)pMotionFrame->Next;
+	}
+	return maxTime;
+}
+
+std::vector<std::string> CModel::GetScheduleNamesFromSet( ewhm::MotionSet set ) const
+{
+	std::vector<std::string> names;
+	int idx = (int)set;
+	if ( idx < 0 || idx >= 4 ) return names;
+	for ( size_t i = 0; i < m_schedules[idx].size(); ++i ) {
+		const ModelSchedule& s = m_schedules[idx][i];
+		size_t len = 0;
+		while ( len < 4 && s.name[len] != '\0' ) len++;
+		if ( len == 0 ) continue;
+		std::string name( s.name, len );
+		bool found = false;
+		for ( size_t j = 0; j < names.size(); j++ ) {
+			if ( names[j] == name ) { found = true; break; }
+		}
+		if ( !found ) names.push_back( name );
 	}
 	return names;
 }
@@ -1058,24 +1200,24 @@ bool CPC::LoadDefaultMotion( void )
 	return LoadDefaultMotionTo( m_motions );
 }
 
-bool CPC::LoadDefaultMotionTo( CList& dest )
+bool CPC::LoadDefaultMotionTo( CList& dest, std::vector<ModelSchedule>* scheduleDest )
 {
 	char	FileName[128];
 
 	ResolveDno( FileName, (DWORD)(0x10000+g_mBaseMotionFileNo[GetType()]) );
-	LoadMotionFromFileTo( FileName, dest );
+	LoadMotionFromFileTo( FileName, dest, scheduleDest );
 	// Body 1
 	if( GetInfoLWeapon()==1 )
 		ResolveDno( FileName, (DWORD)(0x10000+g_mBaseMotionFileNo[GetType()]+2) );
 	else
 		ResolveDno( FileName, (DWORD)(0x10000+g_mBaseMotionFileNo[GetType()]+1) );
-	LoadMotionFromFileTo( FileName, dest );
+	LoadMotionFromFileTo( FileName, dest, scheduleDest );
 	// Legs 2
 	if( GetInfoBody()==2 )
 		ResolveDno( FileName, (DWORD)(0x10000+g_mBaseMotionFileNo[GetType()]+4) );
 	else
 		ResolveDno( FileName, (DWORD)(0x10000+g_mBaseMotionFileNo[GetType()]+3) );
-	LoadMotionFromFileTo( FileName, dest );
+	LoadMotionFromFileTo( FileName, dest, scheduleDest );
 	return true;
 }
 
@@ -1231,44 +1373,53 @@ bool CPC::EnsureMotionSetLoaded( ewhm::MotionSet set )
 	int idx = (int)set;
 	if ( idx < 0 || idx >= 4 ) return false;
 	if ( m_motionSetLoaded[idx] ) return true;
-	if ( !LoadPCMotionTo( idx, m_motionSets[idx] ) ) return false;
+	if ( !LoadPCMotionTo( idx, m_motionSets[idx], &m_schedules[idx] ) ) return false;
 	m_motionSetLoaded[idx] = true;
+	m_scheduleSetLoaded[idx] = true;
 	return true;
 }
 
-bool CPC::LoadPCMotionTo( int motionType, CList& dest )
+bool CPC::EnsureScheduleSetLoaded( ewhm::MotionSet set )
+{
+	int idx = (int)set;
+	if ( idx < 0 || idx >= 4 ) return false;
+	if ( !EnsureMotionSetLoaded( set ) ) return false;
+	return m_scheduleSetLoaded[idx];
+}
+
+bool CPC::LoadPCMotionTo( int motionType, CList& dest, std::vector<ModelSchedule>* scheduleDest )
 {
 	//unsigned long FVF = (D3DFVF_XYZ | D3DFVF_NORMAL | D3DFVF_TEX1);
 	//unsigned long FVF1 = (D3DFVF_XYZ|D3DFVF_NORMAL|D3DFVF_DIFFUSE|D3DFVF_TEX1);
 	char	FileName[128];
 	BYTE	idx;
-	LoadDefaultMotionTo( dest );
+	LoadDefaultMotionTo( dest, scheduleDest );
 	switch (motionType) {
 		case 1:
 			idx = GetInfoRWeapon() & 0x0f;
 			if (idx == g_mkatanaINFO[GetType()]) {
 				ResolveDno(FileName, (DWORD)(0x10000 +
 					g_mMotionB2FileNo[GetType()] + 1));
-				LoadMotionFromFileTo(FileName, dest);
+				LoadMotionFromFileTo(FileName, dest, scheduleDest);
 				if (GetInfoBody() == 2)
 					ResolveDno(FileName, (DWORD)(0x10000 +
 					g_mMotionB2FileNo[GetType()] + g_mmotionB2num[GetType()] * 2 + 1));
 				else
 					ResolveDno(FileName, (DWORD)(0x10000 +
 					g_mMotionB2FileNo[GetType()] + g_mmotionB2num[GetType()] + 1));
-				LoadMotionFromFileTo(FileName, dest);
+				LoadMotionFromFileTo(FileName, dest, scheduleDest);
 			}
 			else if (idx == g_msinobiINFO[GetType()]) {
 				ResolveDno(FileName, (DWORD)(0x10000 +
 					g_mMotionB2FileNo[GetType()]));
-				LoadMotionFromFileTo(FileName, dest);
+				LoadMotionFromFileTo(FileName, dest, scheduleDest);
 				if (GetInfoBody() == 2)
 					ResolveDno(FileName, (DWORD)(0x10000 +
 					g_mMotionB2FileNo[GetType()] + g_mmotionB2num[GetType()] * 2));
 				else
 					ResolveDno(FileName, (DWORD)(0x10000 +
 					g_mMotionB2FileNo[GetType()] + g_mmotionB2num[GetType()]));
-				LoadMotionFromFileTo(FileName, dest);
+				LoadMotionFromFileTo(FileName, dest, scheduleDest);
 			}
 			else {
 				if (idx == 0xa) {
@@ -1280,51 +1431,51 @@ bool CPC::LoadPCMotionTo( int motionType, CList& dest )
 				}
 				ResolveDno(FileName, (DWORD)(0x10000 +
 					g_mMotionBFileNo[GetType()] + idx));
-				LoadMotionFromFileTo(FileName, dest);
+				LoadMotionFromFileTo(FileName, dest, scheduleDest);
 				if (GetInfoBody() == 2)
 					ResolveDno(FileName, (DWORD)(0x10000 +
 					g_mMotionBFileNo[GetType()] + g_mmotionBnum[GetType()] * 2 + idx));
 				else
 					ResolveDno(FileName, (DWORD)(0x10000 +
 					g_mMotionBFileNo[GetType()] + g_mmotionBnum[GetType()] + idx));
-				LoadMotionFromFileTo(FileName, dest);
+				LoadMotionFromFileTo(FileName, dest, scheduleDest);
 			}
 			//			if( GetInfoLWeapon()==0 && (BYTE)GetInfoLWeapon2()<g_mmotionBLnum[GetType()] ) {
 			if (GetInfoLWeapon() == 0 && GetInfoLWeapon2() >= 0 && GetInfoRWeapon() >= 0) {
 				ResolveDno(FileName, (DWORD)(0x10000 +
 					g_mMotionBLFileNo[GetType()] + g_mBLCnvTbl[GetType()][GetInfoLWeapon2()]));
-				LoadMotionFromFileTo(FileName, dest);
+				LoadMotionFromFileTo(FileName, dest, scheduleDest);
 				ResolveDno(FileName, (DWORD)(0x10000 + g_mMotionBLFileNo[GetType()] +
 					g_mmotionBLnum[GetType()] * 3 + g_mBLCnvTbl[GetType()][GetInfoRWeapon()]));
-				LoadMotionFromFileTo(FileName, dest);
+				LoadMotionFromFileTo(FileName, dest, scheduleDest);
 				if (GetInfoBody() == 2) {
 					ResolveDno(FileName, (DWORD)(0x10000 + g_mMotionBLFileNo[GetType()] +
 						g_mmotionBLnum[GetType()] * 2 + g_mBLCnvTbl[GetType()][GetInfoLWeapon2()]));
-					LoadMotionFromFileTo(FileName, dest);
+					LoadMotionFromFileTo(FileName, dest, scheduleDest);
 					ResolveDno(FileName, (DWORD)(0x10000 + g_mMotionBLFileNo[GetType()] +
 						g_mmotionBLnum[GetType()] * 5 + g_mBLCnvTbl[GetType()][GetInfoLWeapon2()]));
-					LoadMotionFromFileTo(FileName, dest);
+					LoadMotionFromFileTo(FileName, dest, scheduleDest);
 				}
 				else {
 					ResolveDno(FileName, (DWORD)(0x10000 + g_mMotionBLFileNo[GetType()] +
 						g_mmotionBLnum[GetType()] * 1 + g_mBLCnvTbl[GetType()][GetInfoRWeapon()]));
-					LoadMotionFromFileTo(FileName, dest);
+					LoadMotionFromFileTo(FileName, dest, scheduleDest);
 					ResolveDno(FileName, (DWORD)(0x10000 + g_mMotionBLFileNo[GetType()] +
 						g_mmotionBLnum[GetType()] * 4 + g_mBLCnvTbl[GetType()][GetInfoRWeapon()]));
-					LoadMotionFromFileTo(FileName, dest);
+					LoadMotionFromFileTo(FileName, dest, scheduleDest);
 				}
 			}
 			break;
 		case 2:
 			ResolveDno(FileName, (DWORD)(0x10000 + g_mMotionEFileNo[GetType()] ));
-			LoadMotionFromFileTo(FileName, dest);
+			LoadMotionFromFileTo(FileName, dest, scheduleDest);
 			if (GetInfoBody() == 2)
 				ResolveDno(FileName, (DWORD)(0x10000 +
 				g_mMotionEFileNo[GetType()] + g_mmotionEnum * 2));
 			else
 				ResolveDno(FileName, (DWORD)(0x10000 +
 				g_mMotionAFileNo[GetType()] + g_mmotionEnum ));
-			LoadMotionFromFileTo(FileName, dest);
+			LoadMotionFromFileTo(FileName, dest, scheduleDest);
 			break;
 		default:
 			break;
@@ -1433,21 +1584,29 @@ bool CNPC::LoadNPCMotion()
 	return true;
 }
 
-bool CNPC::LoadNPCMotionTo( CList& dest )
+bool CNPC::LoadNPCMotionTo( CList& dest, std::vector<ModelSchedule>* scheduleDest )
 {
 	char FileName[512];
 	if( (GetBody()&0xffff) == 0 ) return false;
 	ResolveDno(FileName,GetBody());
-	return SUCCEEDED( LoadMotionFromFileTo( FileName, dest ) );
+	return SUCCEEDED( LoadMotionFromFileTo( FileName, dest, scheduleDest ) );
 }
 
 bool CNPC::EnsureMotionSetLoaded( ewhm::MotionSet set )
 {
 	if ( set != ewhm::MotionSet::Default ) return false;
 	if ( m_motionSetLoaded[0] ) return true;
-	if ( !LoadNPCMotionTo( m_motionSets[0] ) ) return false;
+	if ( !LoadNPCMotionTo( m_motionSets[0], &m_schedules[0] ) ) return false;
 	m_motionSetLoaded[0] = true;
+	m_scheduleSetLoaded[0] = true;
 	return true;
+}
+
+bool CNPC::EnsureScheduleSetLoaded( ewhm::MotionSet set )
+{
+	if ( set != ewhm::MotionSet::Default ) return false;
+	if ( !EnsureMotionSetLoaded( set ) ) return false;
+	return m_scheduleSetLoaded[0];
 }
 //======================================================================
 //

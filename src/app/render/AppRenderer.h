@@ -15,9 +15,9 @@ namespace app {
 // カメラ（現行 Render.cpp の g_mFov / g_mEye / g_mAt / g_mUp 相当）
 //======================================================================
 struct Camera {
-	D3DXVECTOR3 eye{ 0.f, 1.1f, 3.f };
-	D3DXVECTOR3 at{ 0.f, 1.1f, 0.f };
-	D3DXVECTOR3 up{ 0.f, 1.f, 0.f };
+	D3DXVECTOR3 eye{ 3.f, -1.1f, 0.f };
+	D3DXVECTOR3 at{ 0.f, -1.1f, 0.f };
+	D3DXVECTOR3 up{ 0.f, -1.f, 0.f };
 	float fovY  = 0.785398f;
 	float nearZ = 0.1f;
 	float farZ  = 400.f;
@@ -27,7 +27,7 @@ struct Camera {
 // ライト（direction は光の進行方向。正規化して CB へ入れる）
 //======================================================================
 struct Light {
-	D3DXVECTOR3 direction{ -0.3f, -1.f, -0.3f };
+	D3DXVECTOR3 direction{ -0.3f, 1.f, 0.3f };
 	float diffuse[4]{ 0.8f, 0.8f, 0.8f, 1.f };
 	float ambient[4]{ 0.5f, 0.5f, 0.5f, 1.f };
 	float specular[4]{ 0.5f, 0.5f, 0.5f, 1.f };

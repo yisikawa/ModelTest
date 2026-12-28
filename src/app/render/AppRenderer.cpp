@@ -131,14 +131,14 @@ bool CompileShaderBlob( const wchar_t* file, const char* entry, const char* prof
 	return true;
 }
 
-// ライト進行方向を正規化（ゼロベクトルは真下にフォールバック）
+// ライト進行方向を正規化（ゼロベクトルは真下にフォールバック。データ基準で下は +Y）
 D3DXVECTOR3 NormalizeLightDirection( const app::Light& light )
 {
 	D3DXVECTOR3 dir = light.direction;
 	if ( D3DXVec3LengthSq( &dir ) > 1e-12f ) {
 		D3DXVec3Normalize( &dir, &dir );
 	} else {
-		dir = D3DXVECTOR3( 0.f, -1.f, 0.f );
+		dir = D3DXVECTOR3( 0.f, 1.f, 0.f );
 	}
 	return dir;
 }
@@ -745,9 +745,10 @@ struct app::AppRenderer::Impl
 
 		//==============================================================================
 		// 床用頂点バッファ生成（y≒0 のクアッド、TRIANGLESTRIP用、POSITIONのみ）
+		// データ基準では上は -Y なので、地面 y=0 のわずかに下（+Y 側）に置く
 		//==============================================================================
 		{
-			const float floorY = -0.001f;
+			const float floorY = 0.001f;
 			// 大型モデル（翼を広げた大鳥など）の影が床からはみ出さないよう±10単位
 			float floorVerts[4][3] = {
 				{ -10.0f, floorY, -10.0f },
@@ -968,9 +969,9 @@ struct app::AppRenderer::Impl
 	{
 		const Camera& cam = owner->camera;
 		D3DXVECTOR3 lightPos = cam.at + 1.5f * ( -lightDir );
-		D3DXMatrixLookAtLH( &outView, &lightPos, &cam.at, &cam.up );
+		XMStoreFloat4x4( &outView, XMMatrixLookAtRH( XMLoadFloat3( &lightPos ), XMLoadFloat3( &cam.at ), XMLoadFloat3( &cam.up ) ) );
 		XMStoreFloat4x4( static_cast<XMFLOAT4X4*>( &outProj ),
-		                 XMMatrixOrthographicLH( 4.0f, 4.0f, 0.1f, 10.0f ) );
+		                 XMMatrixOrthographicRH( 4.0f, 4.0f, 0.1f, 10.0f ) );
 	}
 
 	void ComputeShadowLightMatrices( const std::vector<ewhm::ModelInstance*>& visible,
@@ -1022,13 +1023,18 @@ struct app::AppRenderer::Impl
 		const D3DXVECTOR3 up = ( fabsf( lightDir.y ) > 0.99f )
 			? D3DXVECTOR3( 0.f, 0.f, 1.f )
 			: owner->camera.up;
-		D3DXMatrixLookAtLH( &outView, &lightPos, &center, &up );
+		XMStoreFloat4x4( &outView, XMMatrixLookAtRH( XMLoadFloat3( &lightPos ), XMLoadFloat3( &center ), XMLoadFloat3( &up ) ) );
 
 		// far: 中心の先 radius 分に加え、床(y=0)まで届く距離と余白を確保
-		float centerY = center.y > 0.f ? center.y : 0.f;
-		float farZ = dist + radius + centerY + 2.0f;
+		// 床までの距離は lightDir に沿った符号付き距離で求める
+		float floorDist = 0.f;
+		if ( fabsf( lightDir.y ) > 1e-4f ) {
+			floorDist = -center.y / lightDir.y;
+			if ( floorDist < 0.f ) floorDist = 0.f;
+		}
+		float farZ = dist + radius + floorDist + 2.0f;
 		XMStoreFloat4x4( static_cast<XMFLOAT4X4*>( &outProj ),
-		                 XMMatrixOrthographicLH( radius * 2.0f, radius * 2.0f, 0.1f, farZ ) );
+		                 XMMatrixOrthographicRH( radius * 2.0f, radius * 2.0f, 0.1f, farZ ) );
 	}
 
 	//==================================================================
@@ -1295,9 +1301,9 @@ struct app::AppRenderer::Impl
 
 		const Camera& cam = owner->camera;
 		D3DXMATRIX view, proj;
-		D3DXMatrixLookAtLH( &view, &cam.eye, &cam.at, &cam.up );
+		XMStoreFloat4x4( &view, XMMatrixLookAtRH( XMLoadFloat3( &cam.eye ), XMLoadFloat3( &cam.at ), XMLoadFloat3( &cam.up ) ) );
 		const float aspect = ( height > 0 ) ? (float)width / (float)height : 1.f;
-		D3DXMatrixPerspectiveFovLH( &proj, cam.fovY, aspect, cam.nearZ, cam.farZ );
+		XMStoreFloat4x4( &proj, XMMatrixPerspectiveFovRH( cam.fovY, aspect, cam.nearZ, cam.farZ ) );
 
 		const D3DXVECTOR3 lightDir = NormalizeLightDirection( owner->light );
 		if ( owner->options.shadows ) {
@@ -1407,7 +1413,7 @@ struct app::AppRenderer::Impl
 		//----------------------------------------------------------
 		D3DXMATRIX orthoProj;
 		XMStoreFloat4x4( static_cast<XMFLOAT4X4*>( &orthoProj ),
-		                 XMMatrixOrthographicLH( 2.8f, 2.8f, 0.1f, 20.f ) );
+		                 XMMatrixOrthographicRH( 2.8f, 2.8f, 0.1f, 20.f ) );
 
 		//----------------------------------------------------------
 		// ビューポートをオフスクリーンサイズに設定
@@ -1419,17 +1425,17 @@ struct app::AppRenderer::Impl
 		context->RSSetViewports( 1, &vp );
 
 		//----------------------------------------------------------
-		// 4方向レンダリング＆PNG保存（水平反転のみ、旧コードと同じ向き）
+		// 4方向レンダリング＆PNG保存（RH ビューなのでキャプチャ結果をそのまま保存。水平反転なし）
 		//----------------------------------------------------------
 		const float atY = owner->camera.at.y;
 		const D3DXVECTOR3 orthoAt( 0.f, atY, 0.f );
 
 		struct ViewDef { D3DXVECTOR3 eye; const char* suffix; };
 		const ViewDef views[] = {
-			{ D3DXVECTOR3(  0.f, atY,  5.f ), "front" },
-			{ D3DXVECTOR3(  0.f, atY, -5.f ), "back"  },
-			{ D3DXVECTOR3(  5.f, atY,  0.f ), "left"  },
-			{ D3DXVECTOR3( -5.f, atY,  0.f ), "right" },
+			{ D3DXVECTOR3(  5.f, atY,  0.f ), "front" },
+			{ D3DXVECTOR3( -5.f, atY,  0.f ), "back"  },
+			{ D3DXVECTOR3(  0.f, atY,  5.f ), "left"  },
+			{ D3DXVECTOR3(  0.f, atY, -5.f ), "right" },
 		};
 
 		const D3DXVECTOR3 lightDir = NormalizeLightDirection( owner->light );
@@ -1438,7 +1444,7 @@ struct app::AppRenderer::Impl
 		bool result = true;
 		for ( const ViewDef& v : views ) {
 			D3DXMATRIX view;
-			D3DXMatrixLookAtLH( &view, &v.eye, &orthoAt, &owner->camera.up );
+			XMStoreFloat4x4( &view, XMMatrixLookAtRH( XMLoadFloat3( &v.eye ), XMLoadFloat3( &orthoAt ), XMLoadFloat3( &owner->camera.up ) ) );
 			UploadPerFrame( view, orthoProj, v.eye, lightDir, lightView, lightProj );
 
 			context->OMSetRenderTargets( 1, &pRTV, pDSV );
@@ -1457,13 +1463,9 @@ struct app::AppRenderer::Impl
 
 			DirectX::ScratchImage img;
 			if ( SUCCEEDED( DirectX::CaptureTexture( device, context, pColorTex, img ) ) ) {
-				DirectX::ScratchImage flipped;
-				if ( SUCCEEDED( DirectX::FlipRotate( *img.GetImage( 0, 0, 0 ),
-				                                     DirectX::TEX_FR_FLIP_HORIZONTAL, flipped ) ) ) {
-					DirectX::SaveToWICFile( *flipped.GetImage( 0, 0, 0 ),
-					                        DirectX::WIC_FLAGS_NONE,
-					                        GUID_ContainerFormatPng, wpath );
-				} else {
+				if ( FAILED( DirectX::SaveToWICFile( *img.GetImage( 0, 0, 0 ),
+				                                     DirectX::WIC_FLAGS_NONE,
+				                                     GUID_ContainerFormatPng, wpath ) ) ) {
 					result = false;
 				}
 			} else {

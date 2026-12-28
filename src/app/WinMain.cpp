@@ -1,4 +1,4 @@
-//======================================================================
+﻿//======================================================================
 // INCLUDE
 //======================================================================
 #define _CRT_SECURE_NO_WARNINGS
@@ -15,6 +15,7 @@
 #include <memory>
 
 #pragma comment(lib,"comdlg32.lib")
+#include <commctrl.h>
 #include <shlobj.h>
 #pragma comment(lib,"shell32.lib")
 
@@ -38,13 +39,14 @@ struct AppState {
     ewhm::PcLoadout pcLoadout;
     ewhm::NpcDef npcDef;
     ewhm::MotionSet pcMotionSet = ewhm::MotionSet::Default;
+    ewhm::MotionSet pcScheduleSet = ewhm::MotionSet::Default;
     app::AppRenderer renderer;
     bool rendererReady = false;
     bool animPaused = false;
 
     bool dispToon = true;
     bool dispToon2 = true;
-    bool dispBackFace = false;
+    bool dispBackFace = true;
     bool dispBoth = false;
     bool pcActive = true;       // true: PC をアクティブ表示 / false: NPC
 
@@ -60,8 +62,8 @@ struct AppState {
     // カメラ・ライト操作の状態
     float eyeScale = 1.f, eyeAlph = 0.f, eyeBeta = 0.f;
     float lightAlph = 0.f, lightBeta = 0.f;
-    D3DXVECTOR3 eyeBase{ 0.f, 0.f, 3.f };
-    D3DXVECTOR3 lightBaseDir{ -0.3f, -1.f, -0.3f };
+    D3DXVECTOR3 eyeBase{ 3.f, 0.f, 0.f };
+    D3DXVECTOR3 lightBaseDir{ -0.3f, 1.f, 0.3f };
 
     // マウスドラッグの前回位置
     short mousePrevX = -1;
@@ -212,15 +214,56 @@ static ewhm::AnimationPlayer* GetActivePlayer( AppState& app )
 	return inst ? &inst->animation() : nullptr;
 }
 
-// eyeMat = matS * matX * matY; eye = TransformNormal(eyebase, eyeMat) + at（旧 WinMain と同じ式）
+// 再生コントロールの対象プレイヤーを集める。同時表示時は両方、それ以外はアクティブ側。
+static void GetSliderTargetPlayers( AppState& app, std::vector<ewhm::AnimationPlayer*>& out )
+{
+	out.clear();
+	if ( app.dispBoth ) {
+		if ( app.pcInst )  out.push_back( &app.pcInst->animation() );
+		if ( app.npcInst ) out.push_back( &app.npcInst->animation() );
+	} else if ( ewhm::AnimationPlayer* anim = GetActivePlayer( app ) ) {
+		out.push_back( anim );
+	}
+}
+
+// 対象プレイヤーすべてを指定秒へシークする。
+// ループ再生のプレイヤーは Seek 時に fmod で折り返すため、各プレイヤーの尺でクランプしてから渡す。
+static void SeekAllTargets( AppState& app, double seconds )
+{
+	std::vector<ewhm::AnimationPlayer*> targets;
+	GetSliderTargetPlayers( app, targets );
+	for ( ewhm::AnimationPlayer* anim : targets ) {
+		// 尺ちょうどはループ再生で先頭へ戻るため、1 ティック(1/3000 秒)手前を上限にする
+		const double duration = anim->GetDuration();
+		const double limit = duration > 1.0 / 3000.0 ? duration - 1.0 / 3000.0 : 0.0;
+		const double clamped = seconds < limit ? seconds : limit;	// windows.h の min マクロ回避
+		anim->Seek( clamped );
+	}
+}
+
+// 同時表示チェックは PC / NPC の両インスタンスが揃っている場合のみ有効にする
+static void UpdateBothCheckEnabled( AppState& app, HWND dlg )
+{
+	const BOOL canBoth = ( app.pcInst && app.npcInst ) ? TRUE : FALSE;
+	EnableWindow( GetDlgItem( dlg, IDC_CHECK4 ), canBoth );
+	if ( !canBoth ) {
+		app.dispBoth = false;
+		SendDlgItemMessage( dlg, IDC_CHECK4, BM_SETCHECK, (WPARAM)BST_UNCHECKED, 0L );
+	}
+}
+
+// データ基準（手前 +X、上 -Y、画面右 -Z）。eyeBase=(3,0,0) の正面位置から
+// yaw はワールド Y 軸、pitch はワールド Z 軸（画面右軸）回りに回す。
+// yaw の符号は反転しない（RH ビューで画面右は +Z）。
+// eyeMat = matS * matZ * matY; eye = TransformNormal(eyebase, eyeMat) + at
 static void UpdateAppCameraEye( AppState& app )
 {
 	if ( !app.rendererReady ) return;
-	D3DXMATRIX matY, matX, matS;
+	D3DXMATRIX matY, matZ, matS;
 	D3DXMatrixRotationY( &matY, app.eyeAlph );
-	D3DXMatrixRotationX( &matX, app.eyeBeta );
+	D3DXMatrixRotationZ( &matZ, app.eyeBeta );
 	D3DXMatrixScaling( &matS, app.eyeScale, app.eyeScale, app.eyeScale );
-	D3DXMATRIX eyeMat = matS * matX * matY;
+	D3DXMATRIX eyeMat = matS * matZ * matY;
 	D3DXVECTOR3 eye;
 	D3DXVec3TransformNormal( &eye, &app.eyeBase, &eyeMat );
 	eye += app.renderer.camera.at;
@@ -230,10 +273,10 @@ static void UpdateAppCameraEye( AppState& app )
 static void UpdateAppLightDirection( AppState& app )
 {
 	if ( !app.rendererReady ) return;
-	D3DXMATRIX matY, matX;
+	D3DXMATRIX matY, matZ;
 	D3DXMatrixRotationY( &matY, app.lightAlph );
-	D3DXMatrixRotationX( &matX, app.lightBeta );
-	D3DXMATRIX mat = matX * matY;
+	D3DXMatrixRotationZ( &matZ, app.lightBeta );
+	D3DXMATRIX mat = matZ * matY;
 	D3DXVECTOR3 dir;
 	D3DXVec3TransformNormal( &dir, &app.lightBaseDir, &mat );
 	D3DXVec3Normalize( &dir, &dir );
@@ -245,14 +288,14 @@ static void InitAppRendererState( AppState& app )
 {
 	if ( !app.rendererReady ) return;
 
-	app.renderer.camera.at    = D3DXVECTOR3( 0.f, 1.1f, 0.f );
-	app.renderer.camera.up    = D3DXVECTOR3( 0.f, 1.f, 0.f );
+	app.renderer.camera.at    = D3DXVECTOR3( 0.f, -1.1f, 0.f );
+	app.renderer.camera.up    = D3DXVECTOR3( 0.f, -1.f, 0.f );
 	app.renderer.camera.fovY  = kPi / 4.f;
 	app.renderer.camera.nearZ = 0.1f;
 	app.renderer.camera.farZ  = 400.f;
 	UpdateAppCameraEye( app );
 
-	D3DXVECTOR3 dir( -0.3f, -1.0f, -0.3f );
+	D3DXVECTOR3 dir( -0.3f, 1.0f, 0.3f );
 	D3DXVec3Normalize( &app.lightBaseDir, &dir );
 	app.renderer.light.direction = app.lightBaseDir;
 	const float diffuse[4]  = { 0.8f, 0.8f, 0.8f, 1.0f };
@@ -270,36 +313,39 @@ static void InitAppRendererState( AppState& app )
 	app.renderer.options.doubleSided = app.dispBackFace;
 }
 
-static void PlayPcMotion( AppState& app, const std::string& name )
+static bool PlayPcMotion( AppState& app, const std::string& name, bool schedule = false )
 {
-	if ( !app.pcInst || name.empty() ) return;
-	if ( app.pcInst->animation().Play( name, ewhm::PlayOptions{ app.pcMotionSet, true, 1.0f } ) ) {
-		if ( app.animPaused ) app.pcInst->animation().SetSpeed( 0.0f );
-	}
+	if ( !app.pcInst || name.empty() ) return false;
+	const ewhm::MotionSet set = schedule ? app.pcScheduleSet : app.pcMotionSet;
+	if ( !app.pcInst->animation().Play( name, ewhm::PlayOptions{ set, true, 1.0f, schedule } ) )
+		return false;
+	if ( app.animPaused ) app.pcInst->animation().SetSpeed( 0.0f );
+	return true;
 }
 
-static void PlayNpcMotion( AppState& app, const std::string& name )
+static bool PlayNpcMotion( AppState& app, const std::string& name, bool schedule = false )
 {
-	if ( !app.npcInst || name.empty() ) return;
-	if ( app.npcInst->animation().Play( name, ewhm::PlayOptions{ ewhm::MotionSet::Default, true, 1.0f } ) ) {
-		if ( app.animPaused ) app.npcInst->animation().SetSpeed( 0.0f );
-	}
+	if ( !app.npcInst || name.empty() ) return false;
+	if ( !app.npcInst->animation().Play( name, ewhm::PlayOptions{ ewhm::MotionSet::Default, true, 1.0f, schedule } ) )
+		return false;
+	if ( app.animPaused ) app.npcInst->animation().SetSpeed( 0.0f );
+	return true;
 }
 
 // 表示状態を dispBoth / pcActive から反映する。
-// 同時表示時は 2 体が並んで見えるように X 方向へ配置する。
+// 同時表示時は 2 体が並んで見えるように Z 方向へ配置する（RH ビューで画面右は +Z なので PC は -Z 側＝画面左、NPC は +Z 側＝画面右）。
 static void ApplyInstanceVisibility( AppState& app )
 {
 	const bool both = app.dispBoth && app.pcInst && app.npcInst;
 	if ( app.pcInst ) {
 		app.pcInst->SetVisible( both || app.pcActive );
-		app.pcInst->transform.pos.x = both ? 0.75f : 0.0f;
-		app.pcInst->transform.pos.z = 0.0f;
+		app.pcInst->transform.pos.z = both ? -1.125f : 0.0f;
+		app.pcInst->transform.pos.x = 0.0f;
 	}
 	if ( app.npcInst ) {
 		app.npcInst->SetVisible( both || !app.pcActive );
-		app.npcInst->transform.pos.x = both ? -0.75f : 0.0f;
-		app.npcInst->transform.pos.z = both ? -0.6f : 0.0f;
+		app.npcInst->transform.pos.z = both ? 1.125f : 0.0f;
+		app.npcInst->transform.pos.x = 0.0f;
 	}
 }
 
@@ -312,6 +358,234 @@ static void ApplyPauseSpeedToPlayers( AppState& app )
 		if ( app.npcInst ) app.npcInst->animation().SetSpeed( spd );
 	} else if ( ewhm::AnimationPlayer* anim = GetActivePlayer( app ) ) {
 		anim->SetSpeed( spd );
+	}
+}
+
+// ---- Action パネル（スケジュール・モーション）ヘルパー ----
+
+// 種別コンボへ (Basic)/(Battle)/(Emote)/(WS) を一度だけ追加し先頭を選択する
+static void FillMotionSetCombo( HWND dlg, int comboId )
+{
+	HWND combo = GetDlgItem( dlg, comboId );
+	if ( !combo ) return;
+	if ( SendMessage( combo, CB_GETCOUNT, 0, 0L ) != 0 ) {
+		SendMessage( combo, CB_SETCURSEL, 0, 0L );
+		return;
+	}
+	static const char* const kLabels[] = { "(Basic)", "(Battle)", "(Emote)", "(WS)" };
+	for ( int i = 0; i < 4; ++i ) {
+		SendMessage( combo, CB_ADDSTRING, 0, (LPARAM)kLabels[i] );
+	}
+	SendMessage( combo, CB_SETCURSEL, 0, 0L );
+}
+
+static ewhm::MotionSet MotionSetFromComboSel( int sel )
+{
+	switch ( sel ) {
+	case 1: return ewhm::MotionSet::Battle;
+	case 2: return ewhm::MotionSet::Emote;
+	case 3: return ewhm::MotionSet::WeaponSkill;
+	default: return ewhm::MotionSet::Default;
+	}
+}
+
+static int ComboSelFromMotionSet( ewhm::MotionSet set )
+{
+	switch ( set ) {
+	case ewhm::MotionSet::Battle: return 1;
+	case ewhm::MotionSet::Emote: return 2;
+	case ewhm::MotionSet::WeaponSkill: return 3;
+	default: return 0;
+	}
+}
+
+// スケジュールコンボの再構築（振る舞いは RebuildMotionCombo と同じ）
+static std::string RebuildScheduleCombo( HWND dlg, int comboId, const std::vector<std::string>& names,
+                                         const std::string& desired )
+{
+	return RebuildMotionCombo( dlg, comboId, names, desired );
+}
+
+static void UpdateActionCount( HWND dlg, int countId, int count )
+{
+	char buf[32];
+	wsprintfA( buf, "/ %d", count );
+	SetWindowText( GetDlgItem( dlg, countId ), buf );
+}
+
+// PC タブの Action コンボ・件数・Schedule 行の有効状態を現在の pcMotionSet / pcScheduleSet に合わせて更新する
+static void UpdatePcActionCombos( AppState& app, HWND dlg )
+{
+	if ( !app.pcAsset ) {
+		RebuildMotionCombo( dlg, IDC_COMBO8, std::vector<std::string>(), std::string() );
+		RebuildScheduleCombo( dlg, IDC_COMBO_SCHED_PC, std::vector<std::string>(), std::string() );
+		UpdateActionCount( dlg, IDC_STATIC_MOTION_COUNT_PC, 0 );
+		UpdateActionCount( dlg, IDC_STATIC_SCHED_COUNT_PC, 0 );
+		EnableWindow( GetDlgItem( dlg, IDC_RADIO_SCHEDULE_PC ), FALSE );
+		EnableWindow( GetDlgItem( dlg, IDC_COMBO_SCHED_PC ), FALSE );
+		EnableWindow( GetDlgItem( dlg, IDC_BTN_SCHED_PLAY_PC ), FALSE );
+		CheckRadioButton( dlg, IDC_RADIO_SCHEDULE_PC, IDC_RADIO_MOTION_PC, IDC_RADIO_MOTION_PC );
+		return;
+	}
+
+	SendMessage( GetDlgItem( dlg, IDC_COMBO_SCHEDULESET ), CB_SETCURSEL,
+	             (WPARAM)ComboSelFromMotionSet( app.pcScheduleSet ), 0L );
+	SendMessage( GetDlgItem( dlg, IDC_COMBO_MOTIONSET ), CB_SETCURSEL,
+	             (WPARAM)ComboSelFromMotionSet( app.pcMotionSet ), 0L );
+
+	const std::string desiredMotion = GetComboText( dlg, IDC_COMBO8 );
+	const std::string desiredSched  = GetComboText( dlg, IDC_COMBO_SCHED_PC );
+	app.pcAsset->EnsureMotionSet( app.pcMotionSet );	// 失敗は無視
+	app.pcAsset->EnsureScheduleSet( app.pcScheduleSet );	// 失敗は無視
+	std::vector<std::string> motions = app.pcAsset->GetMotionNames( app.pcMotionSet );
+	std::vector<std::string> scheds  = app.pcAsset->GetScheduleNames( app.pcScheduleSet );
+	RebuildMotionCombo( dlg, IDC_COMBO8, motions, desiredMotion );
+	RebuildScheduleCombo( dlg, IDC_COMBO_SCHED_PC, scheds, desiredSched );
+	UpdateActionCount( dlg, IDC_STATIC_MOTION_COUNT_PC, (int)motions.size() );
+	UpdateActionCount( dlg, IDC_STATIC_SCHED_COUNT_PC, (int)scheds.size() );
+
+	const BOOL hasSched = scheds.empty() ? FALSE : TRUE;
+	EnableWindow( GetDlgItem( dlg, IDC_RADIO_SCHEDULE_PC ), hasSched );
+	EnableWindow( GetDlgItem( dlg, IDC_COMBO_SCHED_PC ), hasSched );
+	EnableWindow( GetDlgItem( dlg, IDC_BTN_SCHED_PLAY_PC ), hasSched );
+	if ( !hasSched ) {
+		CheckRadioButton( dlg, IDC_RADIO_SCHEDULE_PC, IDC_RADIO_MOTION_PC, IDC_RADIO_MOTION_PC );
+	}
+}
+
+// NPC タブの Action コンボ・件数・Schedule 行の有効状態を更新する（NPC は Default 固定）
+static void UpdateNpcActionCombos( AppState& app, HWND dlg )
+{
+	if ( !app.npcAsset ) {
+		RebuildMotionCombo( dlg, IDC_COMBO9, std::vector<std::string>(), std::string() );
+		RebuildScheduleCombo( dlg, IDC_COMBO_SCHED_NPC, std::vector<std::string>(), std::string() );
+		UpdateActionCount( dlg, IDC_STATIC_MOTION_COUNT_NPC, 0 );
+		UpdateActionCount( dlg, IDC_STATIC_SCHED_COUNT_NPC, 0 );
+		EnableWindow( GetDlgItem( dlg, IDC_RADIO_SCHEDULE_NPC ), FALSE );
+		EnableWindow( GetDlgItem( dlg, IDC_COMBO_SCHED_NPC ), FALSE );
+		EnableWindow( GetDlgItem( dlg, IDC_BTN_SCHED_PLAY_NPC ), FALSE );
+		CheckRadioButton( dlg, IDC_RADIO_SCHEDULE_NPC, IDC_RADIO_MOTION_NPC, IDC_RADIO_MOTION_NPC );
+		return;
+	}
+
+	const std::string desiredMotion = GetComboText( dlg, IDC_COMBO9 );
+	const std::string desiredSched  = GetComboText( dlg, IDC_COMBO_SCHED_NPC );
+	app.npcAsset->EnsureMotionSet( ewhm::MotionSet::Default );	// 失敗は無視
+	app.npcAsset->EnsureScheduleSet( ewhm::MotionSet::Default );	// 失敗は無視
+	std::vector<std::string> motions = app.npcAsset->GetMotionNames( ewhm::MotionSet::Default );
+	std::vector<std::string> scheds  = app.npcAsset->GetScheduleNames( ewhm::MotionSet::Default );
+	RebuildMotionCombo( dlg, IDC_COMBO9, motions, desiredMotion );
+	RebuildScheduleCombo( dlg, IDC_COMBO_SCHED_NPC, scheds, desiredSched );
+	UpdateActionCount( dlg, IDC_STATIC_MOTION_COUNT_NPC, (int)motions.size() );
+	UpdateActionCount( dlg, IDC_STATIC_SCHED_COUNT_NPC, (int)scheds.size() );
+
+	const BOOL hasSched = scheds.empty() ? FALSE : TRUE;
+	EnableWindow( GetDlgItem( dlg, IDC_RADIO_SCHEDULE_NPC ), hasSched );
+	EnableWindow( GetDlgItem( dlg, IDC_COMBO_SCHED_NPC ), hasSched );
+	EnableWindow( GetDlgItem( dlg, IDC_BTN_SCHED_PLAY_NPC ), hasSched );
+	if ( !hasSched ) {
+		CheckRadioButton( dlg, IDC_RADIO_SCHEDULE_NPC, IDC_RADIO_MOTION_NPC, IDC_RADIO_MOTION_NPC );
+	}
+}
+
+// 選択中の行（Schedule / Motion）の項目を再生し、一時停止を解除して再開する。
+// 再生に失敗した場合は一時停止状態を変更せず、ラジオも切り替えない。
+static void PlayPcItem( AppState& app, bool schedule )
+{
+	if ( !app.dialog ) return;
+	const std::string name = GetComboText( app.dialog, schedule ? IDC_COMBO_SCHED_PC : IDC_COMBO8 );
+	if ( name.empty() ) return;
+	if ( !PlayPcMotion( app, name, schedule ) ) return;
+	CheckRadioButton( app.dialog, IDC_RADIO_SCHEDULE_PC, IDC_RADIO_MOTION_PC,
+	                  schedule ? IDC_RADIO_SCHEDULE_PC : IDC_RADIO_MOTION_PC );
+	app.animPaused = false;
+	ApplyPauseSpeedToPlayers( app );
+	UpdateAnimControlState( app, app.dialog );
+}
+
+static void PlayNpcItem( AppState& app, bool schedule )
+{
+	if ( !app.dialog ) return;
+	const std::string name = GetComboText( app.dialog, schedule ? IDC_COMBO_SCHED_NPC : IDC_COMBO9 );
+	if ( name.empty() ) return;
+	if ( !PlayNpcMotion( app, name, schedule ) ) return;
+	CheckRadioButton( app.dialog, IDC_RADIO_SCHEDULE_NPC, IDC_RADIO_MOTION_NPC,
+	                  schedule ? IDC_RADIO_SCHEDULE_NPC : IDC_RADIO_MOTION_NPC );
+	app.animPaused = false;
+	ApplyPauseSpeedToPlayers( app );
+	UpdateAnimControlState( app, app.dialog );
+}
+
+// タブページ
+enum TabPage { TAB_PC = 0, TAB_NPC = 1, TAB_DISPLAY = 2 };
+
+static const int kTabPcControls[] = {
+	IDC_GRP_PC_EQUIP,
+	IDC_STATIC_PC_RACE, IDC_STATIC_PC_FACE, IDC_STATIC_PC_HEAD, IDC_STATIC_PC_BODY,
+	IDC_STATIC_PC_HANDS, IDC_STATIC_PC_LEGS, IDC_STATIC_PC_FEET,
+	IDC_COMBO1, IDC_COMBO2, IDC_COMBO3, IDC_COMBO4, IDC_COMBO5, IDC_COMBO6, IDC_COMBO7,
+	IDC_GRP_PC_WEAPON,
+	IDC_STATIC_PC_WEAPON_R, IDC_STATIC_PC_WEAPON_L, IDC_STATIC_PC_WEAPON_RANGED,
+	IDC_COMBO10, IDC_COMBO11, IDC_COMBO12,
+	IDC_GRP_PC_ACTION,
+	IDC_COMBO_SCHEDULESET, IDC_COMBO_MOTIONSET,
+	IDC_RADIO_SCHEDULE_PC, IDC_COMBO_SCHED_PC, IDC_STATIC_SCHED_COUNT_PC, IDC_BTN_SCHED_PLAY_PC,
+	IDC_RADIO_MOTION_PC, IDC_COMBO8, IDC_STATIC_MOTION_COUNT_PC, IDC_BTN_MOTION_PLAY_PC,
+	IDC_BTN_STOP_PC, IDC_BTN_RESET_PC,
+};
+
+static const int kTabNpcControls[] = {
+	IDC_GRP_NPC_BODY, IDC_STATIC_NPC_BODY, IDC_COMBO31,
+	IDC_GRP_NPC_ACTION,
+	IDC_RADIO_SCHEDULE_NPC, IDC_COMBO_SCHED_NPC, IDC_STATIC_SCHED_COUNT_NPC, IDC_BTN_SCHED_PLAY_NPC,
+	IDC_RADIO_MOTION_NPC, IDC_COMBO9, IDC_STATIC_MOTION_COUNT_NPC, IDC_BTN_MOTION_PLAY_NPC,
+	IDC_BTN_STOP_NPC, IDC_BTN_RESET_NPC,
+};
+
+static const int kTabDisplayControls[] = {
+	IDC_GRP_DISPLAY,
+	IDC_CHECK4, IDC_CHECK1, IDC_CHECK2, IDC_CHECK3,
+	IDC_GRP_PLAYBACK,
+	IDC_STATIC_ANIM_TARGET, IDC_BTN_PAUSE_ALL, IDC_SLIDER_ANIM, IDC_STATIC_ANIM_TIME,
+};
+
+// 対象ページのコントロールのみ表示し、タブに応じて pcActive を更新する
+static void ShowTabPage( AppState& app, HWND dlg, int page )
+{
+	if ( page < TAB_PC || page > TAB_DISPLAY ) return;
+	const int* pages[]   = { kTabPcControls, kTabNpcControls, kTabDisplayControls };
+	const size_t counts[] = {
+		sizeof(kTabPcControls) / sizeof(kTabPcControls[0]),
+		sizeof(kTabNpcControls) / sizeof(kTabNpcControls[0]),
+		sizeof(kTabDisplayControls) / sizeof(kTabDisplayControls[0]),
+	};
+	for ( int p = TAB_PC; p <= TAB_DISPLAY; ++p ) {
+		for ( size_t i = 0; i < counts[p]; ++i ) {
+			HWND ctl = GetDlgItem( dlg, pages[p][i] );
+			if ( ctl ) ShowWindow( ctl, p == page ? SW_SHOW : SW_HIDE );
+		}
+	}
+	// 該当インスタンスが無い場合は存在する側の表示を維持する
+	if ( page == TAB_PC ) {
+		app.pcActive = ( app.pcInst != nullptr ) || ( app.npcInst == nullptr );
+	} else if ( page == TAB_NPC ) {
+		app.pcActive = ( app.npcInst == nullptr ) && ( app.pcInst != nullptr );
+	}
+	ApplyInstanceVisibility( app );
+	ApplyPauseSpeedToPlayers( app );
+	UpdateAnimControlState( app, dlg );
+}
+
+static void InitMainTabs( HWND dlg )
+{
+	HWND tab = GetDlgItem( dlg, IDC_TAB_MAIN );
+	if ( !tab ) return;
+	static const char* const kTitles[] = { "PC", "NPC", "表示" };
+	for ( int i = 0; i < 3; ++i ) {
+		TCITEM tie = {};
+		tie.mask = TCIF_TEXT;
+		tie.pszText = const_cast<char*>( kTitles[i] );
+		TabCtrl_InsertItem( tab, i, &tie );
 	}
 }
 
@@ -472,6 +746,7 @@ int __stdcall WinMain( HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show )
 
 	app.pcInst  = &app.scene.AddInstance( app.pcAsset, {} );
 	app.npcInst = app.npcAsset ? &app.scene.AddInstance( app.npcAsset, {} ) : nullptr;
+	UpdateBothCheckEnabled( app, hDlg2 );
 	// 初期状態は PC 表示（pcActive は WM_INITDIALOG で true）
 	ApplyInstanceVisibility( app );
 
@@ -488,9 +763,14 @@ int __stdcall WinMain( HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show )
 		std::vector<std::string> names = app.npcAsset->GetMotionNames( ewhm::MotionSet::Default );
 		std::string sel = RebuildMotionCombo( hDlg2, IDC_COMBO9, names, "idl" );
 		if ( !sel.empty() ) PlayNpcMotion( app, sel );
-	} else {
-		RebuildMotionCombo( hDlg2, IDC_COMBO9, std::vector<std::string>(), std::string() );
 	}
+	// アセット生成後に Action コンボ・件数・Schedule 行の有効状態を反映する
+	// （WM_INITDIALOG 時点ではアセット未生成のため）
+	UpdatePcActionCombos( app, hDlg2 );
+	UpdateNpcActionCombos( app, hDlg2 );
+	// 初期ラジオ選択は初期再生（モーション）に合わせて Motion 行にする
+	CheckRadioButton( hDlg2, IDC_RADIO_SCHEDULE_PC, IDC_RADIO_MOTION_PC, IDC_RADIO_MOTION_PC );
+	CheckRadioButton( hDlg2, IDC_RADIO_SCHEDULE_NPC, IDC_RADIO_MOTION_NPC, IDC_RADIO_MOTION_NPC );
 	UpdateAnimControlState( app, hDlg2 );
 
 	//============================================================
@@ -709,8 +989,12 @@ bool ChangeInventory( HWND in_hWnd, const char* execDir, char* RaceName )
 
  //　種族、装備等　イベント処理
 static void UpdateAnimControlState( AppState& app, HWND hWnd ) {
+	std::vector<ewhm::AnimationPlayer*> targets;
+	GetSliderTargetPlayers( app, targets );
+	if (targets.empty()) return;
+	// 範囲・時刻表示はアクティブなキャラの尺を基準にする（対象外なら先頭へフォールバック）
 	ewhm::AnimationPlayer* anim = GetActivePlayer( app );
-	if (!anim) return;
+	if (!anim) anim = targets.front();
 	// 内部単位（秒×3000）相当で旧表示を維持
 	double maxT = anim->GetDuration() * 3000.0;
 	double curT = anim->GetTime() * 3000.0;
@@ -721,7 +1005,9 @@ static void UpdateAnimControlState( AppState& app, HWND hWnd ) {
 		if (viewT < 0.0) viewT = 0.0;
 		if (viewT > (double)sliderMax) viewT = (double)sliderMax;
 	}
-	SetWindowText(GetDlgItem(hWnd, IDC_BTN_ANIM_PLAY), app.animPaused ? "Play" : "Pause");
+	const char* targetLabel = app.dispBoth ? "対象: PC + NPC" : (app.pcActive ? "対象: PC" : "対象: NPC");
+	SetWindowText(GetDlgItem(hWnd, IDC_STATIC_ANIM_TARGET), targetLabel);
+	SetWindowText(GetDlgItem(hWnd, IDC_BTN_PAUSE_ALL), app.animPaused ? "再開" : "一時停止");
 	SendDlgItemMessage(hWnd, IDC_SLIDER_ANIM, TBM_SETRANGE, TRUE, MAKELPARAM(0, sliderMax));
 	SendDlgItemMessage(hWnd, IDC_SLIDER_ANIM, TBM_SETPOS,   TRUE, (LPARAM)(int)viewT);
 	char buf[64];
@@ -734,7 +1020,9 @@ static void ReloadPcAsset( AppState& app, HWND dlg )
 {
 	if ( !app.pcInst ) return;
 	LoadPcLoadoutFromUI( dlg, app.pcLoadout );
-	std::string desired = GetComboText( dlg, IDC_COMBO8 );
+	const std::string desiredMotion = GetComboText( dlg, IDC_COMBO8 );
+	const std::string desiredSched  = GetComboText( dlg, IDC_COMBO_SCHED_PC );
+	const bool wantSchedule = ( IsDlgButtonChecked( dlg, IDC_RADIO_SCHEDULE_PC ) == BST_CHECKED );
 
 	ewhm::Result res;
 	std::shared_ptr<ewhm::ModelAsset> newAsset = ewhm::ModelAsset::LoadPC( app.engineConfig, app.pcLoadout, &res );
@@ -743,16 +1031,28 @@ static void ReloadPcAsset( AppState& app, HWND dlg )
 		MessageBox( dlg, msg.c_str(), "モデル読み込みエラー", MB_OK | MB_ICONWARNING );
 		return;	// 旧アセットを維持
 	}
-	newAsset->EnsureMotionSet( app.pcMotionSet );	// 失敗は無視
+	newAsset->EnsureMotionSet( app.pcMotionSet );		// 失敗は無視
+	newAsset->EnsureScheduleSet( app.pcScheduleSet );	// 失敗は無視
 	app.scene.ReplaceAsset( *app.pcInst, newAsset );
 	app.pcAsset = newAsset;
 
-	std::vector<std::string> names = app.pcAsset->GetMotionNames( app.pcMotionSet );
-	std::string sel = RebuildMotionCombo( dlg, IDC_COMBO8, names, desired );
-	if ( !sel.empty() ) {
-		if ( sel != desired || !app.pcInst->animation().IsPlaying() ) {
-			// ReplaceAsset が現在のモーションを維持できなかった場合は先頭を再生
-			PlayPcMotion( app, sel );
+	UpdatePcActionCombos( app, dlg );
+
+	// ラジオが Schedule で、新アセットにもスケジュールがあるならスケジュールを維持／再生する
+	const bool schedSelected = ( IsDlgButtonChecked( dlg, IDC_RADIO_SCHEDULE_PC ) == BST_CHECKED );
+	const std::string selSched = schedSelected ? GetComboText( dlg, IDC_COMBO_SCHED_PC ) : std::string();
+	if ( wantSchedule && schedSelected && !selSched.empty() ) {
+		if ( selSched != desiredSched || !app.pcInst->animation().IsPlaying() ) {
+			// ReplaceAsset が現在のスケジュールを維持できなかった場合は選択中のスケジュールを再生
+			PlayPcMotion( app, selSched, true );
+		}
+	} else {
+		const std::string sel = GetComboText( dlg, IDC_COMBO8 );
+		if ( !sel.empty() ) {
+			if ( sel != desiredMotion || !app.pcInst->animation().IsPlaying() ) {
+				// ReplaceAsset が現在のモーションを維持できなかった場合は先頭を再生
+				PlayPcMotion( app, sel );
+			}
 		}
 	}
 	UpdateAnimControlState( app, dlg );
@@ -763,7 +1063,9 @@ static void ReloadNpcAsset( AppState& app, HWND dlg )
 {
 	if ( !app.npcInst ) return;
 	app.npcDef.body = ReadComboDno( dlg, IDC_COMBO31 );
-	std::string desired = GetComboText( dlg, IDC_COMBO9 );
+	const std::string desiredMotion = GetComboText( dlg, IDC_COMBO9 );
+	const std::string desiredSched  = GetComboText( dlg, IDC_COMBO_SCHED_NPC );
+	const bool wantSchedule = ( IsDlgButtonChecked( dlg, IDC_RADIO_SCHEDULE_NPC ) == BST_CHECKED );
 
 	ewhm::Result res;
 	std::shared_ptr<ewhm::ModelAsset> newAsset = ewhm::ModelAsset::LoadNPC( app.engineConfig, app.npcDef, &res );
@@ -772,15 +1074,26 @@ static void ReloadNpcAsset( AppState& app, HWND dlg )
 		MessageBox( dlg, msg.c_str(), "モデル読み込みエラー", MB_OK | MB_ICONWARNING );
 		return;	// 旧アセットを維持
 	}
-	newAsset->EnsureMotionSet( ewhm::MotionSet::Default );	// 失敗は無視
+	newAsset->EnsureMotionSet( ewhm::MotionSet::Default );		// 失敗は無視
+	newAsset->EnsureScheduleSet( ewhm::MotionSet::Default );	// 失敗は無視
 	app.scene.ReplaceAsset( *app.npcInst, newAsset );
 	app.npcAsset = newAsset;
 
-	std::vector<std::string> names = app.npcAsset->GetMotionNames( ewhm::MotionSet::Default );
-	std::string sel = RebuildMotionCombo( dlg, IDC_COMBO9, names, desired );
-	if ( !sel.empty() ) {
-		if ( sel != desired || !app.npcInst->animation().IsPlaying() ) {
-			PlayNpcMotion( app, sel );
+	UpdateNpcActionCombos( app, dlg );
+
+	// ラジオが Schedule で、新アセットにもスケジュールがあるならスケジュールを維持／再生する
+	const bool schedSelected = ( IsDlgButtonChecked( dlg, IDC_RADIO_SCHEDULE_NPC ) == BST_CHECKED );
+	const std::string selSched = schedSelected ? GetComboText( dlg, IDC_COMBO_SCHED_NPC ) : std::string();
+	if ( wantSchedule && schedSelected && !selSched.empty() ) {
+		if ( selSched != desiredSched || !app.npcInst->animation().IsPlaying() ) {
+			PlayNpcMotion( app, selSched, true );
+		}
+	} else {
+		const std::string sel = GetComboText( dlg, IDC_COMBO9 );
+		if ( !sel.empty() ) {
+			if ( sel != desiredMotion || !app.npcInst->animation().IsPlaying() ) {
+				PlayNpcMotion( app, sel );
+			}
 		}
 	}
 	UpdateAnimControlState( app, dlg );
@@ -805,10 +1118,11 @@ LRESULT CALLBACK Dlg2Proc( HWND in_hWnd, UINT in_Message, WPARAM in_wParam, LPAR
 			app->dispToon2 = false;
             SendMessage(GetDlgItem(in_hWnd, IDC_CHECK2), BM_SETCHECK, (WPARAM)0, 0L);
 			app->dispToon = false;
-            SendMessage(GetDlgItem(in_hWnd, IDC_CHECK3), BM_SETCHECK, (WPARAM)0, 0L);
-			app->dispBackFace = false;
+            SendMessage(GetDlgItem(in_hWnd, IDC_CHECK3), BM_SETCHECK, (WPARAM)1, 0L);
+			app->dispBackFace = true;
 			SendMessage(GetDlgItem(in_hWnd, IDC_CHECK4), BM_SETCHECK, (WPARAM)0, 0L);
 			app->dispBoth = false;
+			EnableWindow(GetDlgItem(in_hWnd, IDC_CHECK4), FALSE);	// アセット生成後に UpdateBothCheckEnabled で有効化
 			//SendMessage(GetDlgItem(in_hWnd, IDC_SPIN1), UDM_SETBUDDY, (WPARAM)GetDlgItem(in_hWnd, IDC_EDIT1), 0);     // 対応するEditBox指定
 			//SendMessage(GetDlgItem(in_hWnd, IDC_SPIN1), UDM_SETRANGE, (WPARAM)1, (LPARAM)128);              // 範囲指定
 			//SendMessage(GetDlgItem(in_hWnd, IDC_SPIN1), UDM_SETPOS, 0, (LPARAM)1);       // 初期値の指定
@@ -825,8 +1139,9 @@ LRESULT CALLBACK Dlg2Proc( HWND in_hWnd, UINT in_Message, WPARAM in_wParam, LPAR
 			GetWindowText(GetDlgItem(in_hWnd, IDC_COMBO1), ComboString, sizeof(ComboString));
 			sscanf(ComboString,"%d-%d-%d,%s",&dum1,&dum2,&dum3,RaceName);
 			ChangeInventory( in_hWnd, app->execDir.c_str(), RaceName );
- 			SendMessage(GetDlgItem(in_hWnd, IDC_RADIO8), BM_SETCHECK, (WPARAM)1, 0L);
-			app->pcActive = true;
+			// ラジオの初期選択は Schedule 行
+			SendMessage(GetDlgItem(in_hWnd, IDC_RADIO_SCHEDULE_PC), BM_SETCHECK, BST_CHECKED, 0L);
+			SendMessage(GetDlgItem(in_hWnd, IDC_RADIO_SCHEDULE_NPC), BM_SETCHECK, BST_CHECKED, 0L);
 			sprintf(ListName,"%s\\List\\NPC_ROM1.lst", app->execDir.c_str() );
 			if ((fd = fopen(ListName, "r")) == NULL) return false;
 			strcpy(ComboString,"1-");
@@ -918,7 +1233,13 @@ LRESULT CALLBACK Dlg2Proc( HWND in_hWnd, UINT in_Message, WPARAM in_wParam, LPAR
 				fclose(fd);
 			}
 			SendMessage(GetDlgItem(in_hWnd, IDC_COMBO31), CB_SETCURSEL, (WPARAM)0, 0L);
+			FillMotionSetCombo(in_hWnd, IDC_COMBO_SCHEDULESET);
+			FillMotionSetCombo(in_hWnd, IDC_COMBO_MOTIONSET);
+			UpdatePcActionCombos(*app, in_hWnd);
+			UpdateNpcActionCombos(*app, in_hWnd);
 			SetTimer(in_hWnd, IDC_TIMER_ANIM, 100, NULL);
+			InitMainTabs(in_hWnd);
+			ShowTabPage(*app, in_hWnd, TAB_PC);
 			break;
 		case WM_TIMER:
 			if (in_wParam == IDC_TIMER_ANIM)
@@ -949,19 +1270,107 @@ LRESULT CALLBACK Dlg2Proc( HWND in_hWnd, UINT in_Message, WPARAM in_wParam, LPAR
 						ReloadPcAsset( *app, in_hWnd );
 					}
 					break;
+				case IDC_COMBO_SCHEDULESET:
+					if (HIWORD(in_wParam) == CBN_SELCHANGE) {
+						// PC のスケジュール種別（左コンボ: pcScheduleSet のみ更新）
+						const int setSel = (int)SendMessage(GetDlgItem(in_hWnd, IDC_COMBO_SCHEDULESET), CB_GETCURSEL, 0, 0L);
+						app->pcScheduleSet = MotionSetFromComboSel(setSel);
+						UpdatePcActionCombos(*app, in_hWnd);
+						const bool schedule = (IsDlgButtonChecked(in_hWnd, IDC_RADIO_SCHEDULE_PC) == BST_CHECKED);
+						if (!GetComboText(in_hWnd, schedule ? IDC_COMBO_SCHED_PC : IDC_COMBO8).empty())
+							PlayPcItem(*app, schedule);
+						UpdateAnimControlState(*app, in_hWnd);
+					}
+					break;
+				case IDC_COMBO_MOTIONSET:
+					if (HIWORD(in_wParam) == CBN_SELCHANGE) {
+						// PC のモーション種別（右コンボ: pcMotionSet のみ更新）
+						const int setSel = (int)SendMessage(GetDlgItem(in_hWnd, IDC_COMBO_MOTIONSET), CB_GETCURSEL, 0, 0L);
+						app->pcMotionSet = MotionSetFromComboSel(setSel);
+						UpdatePcActionCombos(*app, in_hWnd);
+						const bool schedule = (IsDlgButtonChecked(in_hWnd, IDC_RADIO_SCHEDULE_PC) == BST_CHECKED);
+						if (!GetComboText(in_hWnd, schedule ? IDC_COMBO_SCHED_PC : IDC_COMBO8).empty())
+							PlayPcItem(*app, schedule);
+						UpdateAnimControlState(*app, in_hWnd);
+					}
+					break;
+				case IDC_RADIO_SCHEDULE_PC:
+				case IDC_RADIO_MOTION_PC:
+					if (HIWORD(in_wParam) == BN_CLICKED) {
+						// 通知元のラジオで再生行を判定する（クリック時のチェック状態に依存しない）
+						PlayPcItem(*app, LOWORD(in_wParam) == IDC_RADIO_SCHEDULE_PC);
+					}
+					break;
+				case IDC_BTN_SCHED_PLAY_PC:
+					if (HIWORD(in_wParam) == BN_CLICKED) PlayPcItem(*app, true);
+					break;
+				case IDC_BTN_MOTION_PLAY_PC:
+					if (HIWORD(in_wParam) == BN_CLICKED) PlayPcItem(*app, false);
+					break;
+				case IDC_BTN_STOP_PC:
+					if (HIWORD(in_wParam) == BN_CLICKED) {
+						app->animPaused = true;
+						ApplyPauseSpeedToPlayers(*app);
+						UpdateAnimControlState(*app, in_hWnd);
+					}
+					break;
+				case IDC_BTN_RESET_PC:
+					if (HIWORD(in_wParam) == BN_CLICKED) {
+						if (app->pcInst) app->pcInst->animation().Seek(0.0);
+						UpdateAnimControlState(*app, in_hWnd);
+					}
+					break;
 				case IDC_COMBO8:
 					if (HIWORD(in_wParam) == CBN_SELCHANGE) {
 						//	PCのモーション設定
-						GetWindowText(GetDlgItem(in_hWnd, IDC_COMBO8), ComboString, sizeof(ComboString));
-						PlayPcMotion( *app, ComboString );
+						PlayPcMotion( *app, GetComboText(in_hWnd, IDC_COMBO8), false );
 						UpdateAnimControlState( *app, in_hWnd );
+					}
+					break;
+				case IDC_COMBO_SCHED_PC:
+					if (HIWORD(in_wParam) == CBN_SELCHANGE) {
+						//	PCのスケジュール設定
+						PlayPcMotion( *app, GetComboText(in_hWnd, IDC_COMBO_SCHED_PC), true );
+						UpdateAnimControlState( *app, in_hWnd );
+					}
+					break;
+				case IDC_RADIO_SCHEDULE_NPC:
+				case IDC_RADIO_MOTION_NPC:
+					if (HIWORD(in_wParam) == BN_CLICKED) {
+						// 通知元のラジオで再生行を判定する（クリック時のチェック状態に依存しない）
+						PlayNpcItem(*app, LOWORD(in_wParam) == IDC_RADIO_SCHEDULE_NPC);
+					}
+					break;
+				case IDC_BTN_SCHED_PLAY_NPC:
+					if (HIWORD(in_wParam) == BN_CLICKED) PlayNpcItem(*app, true);
+					break;
+				case IDC_BTN_MOTION_PLAY_NPC:
+					if (HIWORD(in_wParam) == BN_CLICKED) PlayNpcItem(*app, false);
+					break;
+				case IDC_BTN_STOP_NPC:
+					if (HIWORD(in_wParam) == BN_CLICKED) {
+						app->animPaused = true;
+						ApplyPauseSpeedToPlayers(*app);
+						UpdateAnimControlState(*app, in_hWnd);
+					}
+					break;
+				case IDC_BTN_RESET_NPC:
+					if (HIWORD(in_wParam) == BN_CLICKED) {
+						if (app->npcInst) app->npcInst->animation().Seek(0.0);
+						UpdateAnimControlState(*app, in_hWnd);
 					}
 					break;
 				case IDC_COMBO9:
 					if (HIWORD(in_wParam) == CBN_SELCHANGE) {
 						//	NPCのモーション設定
-						GetWindowText(GetDlgItem(in_hWnd, IDC_COMBO9), ComboString, sizeof(ComboString));
-						PlayNpcMotion( *app, ComboString );
+						PlayNpcMotion( *app, GetComboText(in_hWnd, IDC_COMBO9), false );
+						UpdateAnimControlState( *app, in_hWnd );
+					}
+					break;
+				case IDC_COMBO_SCHED_NPC:
+					if (HIWORD(in_wParam) == CBN_SELCHANGE) {
+						//	NPCのスケジュール設定
+						PlayNpcMotion( *app, GetComboText(in_hWnd, IDC_COMBO_SCHED_NPC), true );
 						UpdateAnimControlState( *app, in_hWnd );
 					}
 					break;
@@ -972,62 +1381,8 @@ LRESULT CALLBACK Dlg2Proc( HWND in_hWnd, UINT in_Message, WPARAM in_wParam, LPAR
 						SetFocus(GetDlgItem(in_hWnd, IDC_COMBO31));
 					}
 					break;
-				case IDC_RADIO1:
-				case IDC_RADIO2:
-				case IDC_RADIO3:
-				case IDC_RADIO4: {
-					ewhm::MotionSet newSet = app->pcMotionSet;
-					if (IsDlgButtonChecked(in_hWnd, IDC_RADIO1) == BST_CHECKED) {
-						newSet = ewhm::MotionSet::Default;
-					} else if (IsDlgButtonChecked(in_hWnd, IDC_RADIO2) == BST_CHECKED) {
-						newSet = ewhm::MotionSet::Battle;
-					} else if (IsDlgButtonChecked(in_hWnd, IDC_RADIO3) == BST_CHECKED) {
-						newSet = ewhm::MotionSet::Emote;
-					} else if (IsDlgButtonChecked(in_hWnd, IDC_RADIO4) == BST_CHECKED) {
-						newSet = ewhm::MotionSet::WeaponSkill;
-					}
-					app->pcMotionSet = newSet;
-					if (app->pcAsset) {
-						app->pcAsset->EnsureMotionSet(app->pcMotionSet);
-						std::vector<std::string> names = app->pcAsset->GetMotionNames(app->pcMotionSet);
-						std::string sel = RebuildMotionCombo(in_hWnd, IDC_COMBO8, names, std::string());
-						if (!sel.empty()) PlayPcMotion( *app, sel );
-					}
-					UpdateAnimControlState( *app, in_hWnd );
-					break;
-				}
-				case IDC_RADIO8:
-					if( IsDlgButtonChecked(in_hWnd, IDC_RADIO8) == BST_CHECKED) {
-						if (app->pcInst) {
-							app->pcActive = true;
-							app->pcInst->animation().SetSpeed(app->animPaused ? 0.0f : 1.0f);
-						} else if (app->npcInst) {
-							// PC が無い場合は NPC 表示を維持する
-							app->pcActive = false;
-							SendMessage(GetDlgItem(in_hWnd, IDC_RADIO8), BM_SETCHECK, BST_UNCHECKED, 0L);
-							SendMessage(GetDlgItem(in_hWnd, IDC_RADIO9), BM_SETCHECK, BST_CHECKED, 0L);
-						}
-						ApplyInstanceVisibility( *app );
-						UpdateAnimControlState( *app, in_hWnd );
-					}
-					break;
-				case IDC_RADIO9:
-					if( IsDlgButtonChecked(in_hWnd, IDC_RADIO9) == BST_CHECKED) {
-						if (app->npcInst) {
-							app->pcActive = false;
-							app->npcInst->animation().SetSpeed(app->animPaused ? 0.0f : 1.0f);
-						} else if (app->pcInst) {
-							// NPC 未読込の場合は PC 表示を維持し、ラジオを PC に戻す
-							app->pcActive = true;
-							SendMessage(GetDlgItem(in_hWnd, IDC_RADIO9), BM_SETCHECK, BST_UNCHECKED, 0L);
-							SendMessage(GetDlgItem(in_hWnd, IDC_RADIO8), BM_SETCHECK, BST_CHECKED, 0L);
-						}
-						ApplyInstanceVisibility( *app );
-						UpdateAnimControlState( *app, in_hWnd );
-					}
-					break;
 				case IDC_CHECK4:
-					// PC と NPC を同時表示する（PC/NPC ラジオは再生コントロールの対象選択として維持）
+					// PC と NPC を同時表示する（再生コントロールの対象は pcActive が維持する）
 					if( HIWORD(in_wParam) == BN_CLICKED ) {
 						app->dispBoth = (IsDlgButtonChecked(in_hWnd, IDC_CHECK4) == BST_CHECKED);
 						ApplyInstanceVisibility( *app );
@@ -1070,44 +1425,9 @@ LRESULT CALLBACK Dlg2Proc( HWND in_hWnd, UINT in_Message, WPARAM in_wParam, LPAR
 						SetDlgItemText(in_hWnd,IDC_EDIT2,(LPCTSTR)ComboString);
 					}
 					break;
-				case IDC_BTN_ANIM_PLAY:
+				case IDC_BTN_PAUSE_ALL:
 					app->animPaused = !app->animPaused;
 					ApplyPauseSpeedToPlayers( *app );
-					UpdateAnimControlState( *app, in_hWnd );
-					break;
-				case IDC_BTN_ANIM_PREV:
-					app->animPaused = true;
-					ApplyPauseSpeedToPlayers( *app );
-					if (ewhm::AnimationPlayer* anim = GetActivePlayer( *app )) {
-						anim->Seek(anim->GetTime() - 1.0 / 30.0);
-					}
-					UpdateAnimControlState( *app, in_hWnd );
-					break;
-				case IDC_BTN_ANIM_NEXT:
-					app->animPaused = true;
-					ApplyPauseSpeedToPlayers( *app );
-					if (ewhm::AnimationPlayer* anim = GetActivePlayer( *app )) {
-						anim->Seek(anim->GetTime() + 1.0 / 30.0);
-					}
-					UpdateAnimControlState( *app, in_hWnd );
-					break;
-				case IDC_BTN_ANIM_FIRST:
-					app->animPaused = true;
-					ApplyPauseSpeedToPlayers( *app );
-					if (ewhm::AnimationPlayer* anim = GetActivePlayer( *app )) {
-						anim->Seek(0.0);
-					}
-					UpdateAnimControlState( *app, in_hWnd );
-					break;
-				case IDC_BTN_ANIM_LAST:
-					app->animPaused = true;
-					ApplyPauseSpeedToPlayers( *app );
-					if (ewhm::AnimationPlayer* anim = GetActivePlayer( *app )) {
-						double dur = anim->GetDuration();
-						// 旧 maxT - 1 内部単位相当（loop 時は末尾手前で留まる）
-						double t = dur > 1.0 / 3000.0 ? dur - 1.0 / 3000.0 : 0.0;
-						anim->Seek(t);
-					}
 					UpdateAnimControlState( *app, in_hWnd );
 					break;
 				case IDOK:
@@ -1118,12 +1438,16 @@ LRESULT CALLBACK Dlg2Proc( HWND in_hWnd, UINT in_Message, WPARAM in_wParam, LPAR
 		case WM_HSCROLL:
 			if ((HWND)in_lParam == GetDlgItem(in_hWnd, IDC_SLIDER_ANIM)) {
 				int pos = (int)SendMessage((HWND)in_lParam, TBM_GETPOS, 0, 0);
-				if (ewhm::AnimationPlayer* anim = GetActivePlayer( *app )) {
-					anim->Seek(pos / 3000.0);
-				}
+				SeekAllTargets( *app, pos / 3000.0 );
 				UpdateAnimControlState( *app, in_hWnd );
 			}
 			return 0;
+		case WM_NOTIFY:
+			if (in_lParam && ((NMHDR*)in_lParam)->idFrom == IDC_TAB_MAIN && ((NMHDR*)in_lParam)->code == TCN_SELCHANGE) {
+				int sel = TabCtrl_GetCurSel(GetDlgItem(in_hWnd, IDC_TAB_MAIN));
+				ShowTabPage(*app, in_hWnd, sel);
+			}
+			break;
 		case WM_CLOSE:
 			ShowWindow(in_hWnd,SW_HIDE);
 			break;
@@ -1326,7 +1650,7 @@ LRESULT CALLBACK WinProc( HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam )
 					}
 				} else if( wParam & MK_MBUTTON ) {
 					if( abs( y2-app->mousePrevY) <20 ) {
-						app->renderer.camera.at.y += (y2-app->mousePrevY)/100.f;
+						app->renderer.camera.at.y -= (y2-app->mousePrevY)/100.f;
 						UpdateAppCameraEye( *app );
 					}
 				} else if( wParam & MK_RBUTTON ) {

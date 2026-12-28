@@ -105,6 +105,11 @@ public:
     Result EnsureMotionSet( MotionSet );
     // 指定種類のモーション名一覧（先頭 3 文字、重複なし）。未読込の種類は空を返す（自動では読み込まない）
     std::vector<std::string> GetMotionNames( MotionSet = MotionSet::Default ) const;
+    // 指定種類のスケジュール [07] を読み込む（モーションセットと同じファイル群から収集。読込済みなら何もしない）
+    // スケジュール [07] は命令ストリーム（op / delay / param / 4 文字名）として保持する
+    Result EnsureScheduleSet( MotionSet = MotionSet::Default );
+    // 指定種類のスケジュール名一覧（4 文字名、重複なし、チャンク順）。自動で EnsureScheduleSet を呼び、失敗時は空
+    std::vector<std::string> GetScheduleNames( MotionSet = MotionSet::Default ) const;
     int GetBoneCount() const;
     // ボーン番号の親ボーン番号を返す。範囲外は -1
     int GetBoneParent( int boneIndex ) const;
@@ -129,6 +134,7 @@ struct PlayOptions {
     MotionSet set   = MotionSet::Default;
     bool      loop  = false;
     float     speed = 1.0f;   // 1.0 = 現行アプリの再生速度
+    bool      schedule = false;   // true ならモーションではなくスケジュール [07] から再生
 };
 
 class EWHM_CORE_API AnimationPlayer {
