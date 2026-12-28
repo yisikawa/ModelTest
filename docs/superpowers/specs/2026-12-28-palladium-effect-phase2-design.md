@@ -72,6 +72,7 @@ ModelTest は PC/NPC の両インスタンスを常に Scene に持ち、同時�
   - サブ内の op `0x03` は既存 `FindChunkFallback(e->file, id, 7)` によりターゲット DAT → 共有 DAT の順で解決される（`sub->file` 設定により成立）。
   - `ResolveElementTexture` のグローバル `g_effectFile` フォールバックは複数インスタンスと整合しないため、要素の `sourceFile` → ターゲット DAT → 共有 DAT の順に変更する（各インスタンスのテクスチャはロード時に登録済み）。
 - **done 状態の更新バグ修正**: 現行 `UpdateEffectWithDt` は `e->done` で即 return するため、`0x3C`/`0x3B` で生成したサブスケジュールや既存グループが次フレーム以降更新されない。`done` でもタイムライン処理だけをスキップし、既存グループ・サブエフェクト・サウンドの更新は継続するよう修正する（既存テストの期待値と整合を確認し、サブが複数フレーム進むテストを追加）。
+- **Effect タブでの `0x3C` 後のタイムライン継続（仕様変更）**: 呪文系エフェクト DAT は `0x3C` の後に本体のグループ生成や `0x03` サブスケジュールを置く（例: ファイアII `ROM\11\18.DAT` は `0x3C shbk` の後に `0x02 g006` 等の炎グループ、ケアル `ROM\10\9.DAT` は `0x3C shwh` の後に `0x03 tgt0`）。Effect タブのインスタンス（`targetScheduleOwnFile = false`）では `0x3C` のターゲットスケジュール生成に成功した後も**親タイムラインを終了せず**残りの命令を実行する。これにより PC 側ではターゲットスケジュール（`shwh` / `shbk`）が PC 行列で再生され、本体パーティクルはカテゴリに応じた対象モデル（例: 黒魔法は NPC）に描画される。モデルスケジュールスロット（`targetScheduleOwnFile = true`）では従来どおり `0x3C` で親タイムラインを終端（done）とする。
 
 ### 5.2 モデル追従（② NPC）
 
@@ -175,14 +176,15 @@ ModelTest は PC/NPC の両インスタンスを常に Scene に持ち、同時�
 ## 7. 検証
 
 - 単体テスト（`tests/effect/build_tests.bat`, x64/Win32）:
-  - `0x3C` がターゲット DAT の type-7 を解決し、親 done 後もサブが複数フレーム進む。
+  - `0x3C` がターゲット DAT の type-7 を解決し、サブが複数フレーム進む。Effect タブ（`targetScheduleOwnFile = false`）では `0x3C` の後も親タイムラインが継続し、後続命令（`0x03` 等）が実行される。モデルスケジュールスロット（`targetScheduleOwnFile = true`）では `0x3C` で親が done になる。
   - ターゲット DAT に無い場合は共有 DAT へフォールバックする。
   - ターゲット DAT 未設定時は no-op。
   - `SetupMainChunk` で `targetScheduleEnabled` が true になる。
   - 既存 69 件＋EffectSupport 9 件が ALL PASS。
 - 4 構成ビルド（Debug/Release × Win32/x64）0 エラー。
 - x64 Release 実機:
-  - Cure 選択で `shwh` 由来のターゲットスケジュール（PC DAT → 共有 DAT の stwh/eis4/sswh/wash）が再生される。
+  - Cure 選択で `shwh` 由来のターゲットスケジュール（PC DAT → 共有 DAT の stwh/eis4/sswh/wash）が PC 側に再生され、本体（`tgt0`）は NPC 側に再生される（同時表示で確認）。
+  - ファイアII（黒魔法）選択で PC 側のターゲットスケジュール `shbk` と NPC 側の炎本体グループが同時に再生される。
   - 同時表示 ON/OFF、カメラ操作、モデルの Transform 変化でエフェクトが対象モデルに追従する（魔法は NPC、アビリティー/アイテムは PC）。Bone を Root／各番号に変えて位置が変わる。
   - 複数選択で 2〜3 エフェクトが同時再生、個別解除、Schedule がフォーカス行に適用、Reset 全件、停止全解除、9 件上限、カテゴリ変更、破損 DAT のエラー処理。
   - 複数同時再生時の音声重複と停止、終了時クリーン終了。
@@ -200,7 +202,7 @@ ModelTest は PC/NPC の両インスタンスを常に Scene に持ち、同時�
 
 ## 9. リスク・判断
 
-- `targetScheduleEnabled` 常時 true により、`0x3C` を持つエフェクト（Cure 等）は AltanaView のチェック ON 時と同じく、本来のターゲット効果の代わりにターゲットスケジュール（`shwh` 等）が再生される。AltanaView の挙動に合わせた仕様。
+- `targetScheduleEnabled` 常時 true により、`0x3C` を持つエフェクト（Cure / ファイア 等）はターゲットスケジュール（`shwh` / `shbk` 等）を PC 行列で常に再生する。Effect タブでは `0x3C` 以後も本体タイムラインを継続するため、本体パーティクルはカテゴリに応じた対象モデル（魔法は NPC 等）にも再生される。モデルスケジュールスロットは `0x3C` で親タイムラインを終端する従来動作を維持する。
 - `done` 後の更新継続は既存エフェクトの見た目に影響し得るため、既存テスト＋実機で回帰確認する。
 - テクスチャキャッシュは id16 をグローバル一意と仮定する。衝突が実機で確認された場合のみインスタンス別キャッシュへ拡張する。
 - カテゴリ変更時に再生中エフェクトを止める点は v1 からの挙動変更（複数選択 UI の整合を優先）。

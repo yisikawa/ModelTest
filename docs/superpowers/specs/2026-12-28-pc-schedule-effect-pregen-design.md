@@ -34,13 +34,16 @@ Schedule 再生でモーション＋エフェクトを AltanaView と同等に�
   - ミスラ `1-51-89` (`ROM\51\89.DAT`)
   - ガルカ `1-56-59` (`ROM\56\59.DAT`)
 - **NPC**: NPC タブのモデルコンボに読み込まれるモデル（`List/NPC_ROM*.lst` 由来の NPC ボディ）。
-- **対象 Schedule**: 各モデルの画面上の Schedule コンボに表示されるもの
-  （`ModelAsset::GetScheduleNames(MotionSet::Default)` の結果）。PC は (Basic)（`MotionSet::Default`）の
-  表示 Schedule のみを対象とし、PC タブで他のスケジュール種別（(Battle) / (Emote) / (WS)）に切り替えると
-  追加表示される Schedule（`LoadPCMotionTo` / `UpsertSchedule` でセットに追加されるもの）はカタログ対象外
-  （再生してもモーションのみ）。NPC は `MotionSet::Default` のみ。コンボに表示されない Schedule は対象外。
-  - 表示名に対応する type-7 チャンクがモデルベース DAT（必要なら共有 `ROM\0\0.DAT`）に無い、
-    またはエフェクト内容が空の場合は「エフェクトなし」として記録する（モーションのみ再生）。
+- **対象 Schedule**: 各モデルの画面上の Schedule コンボに表示されるもの。
+  - PC は (Basic)（`ModelAsset::GetScheduleNames(MotionSet::Default)`）と (Battle)（`MotionSet::Battle`）を対象とする。
+    (Basic) に無い (Battle) 専用 Schedule（例: `ati0` / `atf0`）はモデルのベース DAT に type-7 や音声チャンク
+    （`skaz` 等）が無いため、共通スケジュール DAT `ROM\10\0.DAT` の type-7 チャンクを解析し、
+    カタログ行は `baseDat = モデルのベース DAT`、`sourceDat = ROM\10\0.DAT` として記録する。
+  - PC の (Emote) / (WS) で追加表示される Schedule と、NPC の `MotionSet::Default` 以外はカタログ対象外
+    （再生してもモーションのみ）。コンボに表示されない Schedule は対象外。
+  - 表示名に対応する type-7 チャンクがモデルベース DAT（必要なら共有 `ROM\0\0.DAT`）、または
+    Battle 専用の場合は `ROM\10\0.DAT` に無い、またはエフェクト内容が空の場合は「エフェクトなし」として記録する
+    （モーションのみ再生）。
 
 ## 3. 現状（実測）
 
@@ -71,11 +74,15 @@ Schedule 再生でモーション＋エフェクトを AltanaView と同等に�
 - 生成対象: 「2. 対象モデルと Schedule」の全モデル × 表示 Schedule。
   - PC: 8 種族（ベース DAT が同一のタルタル♂♀は 1 エントリにまとめる）。
   - NPC: NPC コンボに列挙される全モデル（`GetBaseDatPath()` のベース DAT 相対パスで重複排除）。
-- 各エントリの項目:
-  - `baseDat`（ffxiDir 相対パス）, `schedule`（4 文字名）
-  - `effectPlayable`（エフェクトとして可視内容があるか）
-  - `subChunks`（`0x03`/`0x3B`/`0x3C` で解決した参照名と解決先 DAT）
-  - `durationMs` / `frames`、`textureCount`、`displayName`（実装確定。`durationMs = frames * 1000 / 60`）
+- 各エントリの項目（UTF-8・LF・9 列 TSV。旧 8 列形式も読み込み互換）:
+  1. `baseDat`（ffxiDir 相対パス）
+  2. `schedule`（4 文字名）
+  3. `effectPlayable`（エフェクトとして可視内容があるか `0`/`1`）
+  4. `durationMs` / 5. `frames`（`durationMs = frames * 1000 / 60`、上限 600 フレーム）
+  6. `textureCount`（スケジュールを読む DAT 内の type `0x20` 数）
+  7. `subChunks`（`0x03`/`0x3B`/`0x3C` で解決した参照名と解決先 DAT）
+  8. `sourceDat`（スケジュールチャンクを読む DAT。空なら `baseDat`。PC (Battle) 専用は `ROM\10\0.DAT`）
+  9. `displayName`（モデル名 + Schedule 名、UTF-8）
 - 出力先: `List/Effect/ScheduleEffects/`（例: PC 用 `pc_schedules.txt`、NPC 用
   `npc_schedules.txt` を ROM リスト単位で分割）。
 - 生成結果はコミット対象。FFXI データが無い環境では生成せず既存生成物を使用する。
@@ -89,6 +96,12 @@ Schedule 再生でモーション＋エフェクトを AltanaView と同等に�
   （モデルベース DAT → 共有 `ROM\0\0.DAT`）で解決して、可視エフェクトの有無・尺を判定する。
 - Schedule 本体だけでなく、`0x3C` で生成されるサブツリー（ターゲットスケジュール）も
   同じ解決規則で辿る。
+- PC の既定ロードアウトは UI と同じく各パーツリスト（`List\<種族>顔/頭/胴/両手/両脚/両足/武器R/武器L/遠隔.lst`）の
+  先頭エントリを使う。(Battle) モーション／スケジュールを読み込む際の装備・武器情報を UI と一致させるため。
+- PC は (Default) と (Battle) の名前集合の和集合を走査し、Default に無い Battle 専用 Schedule のうち
+  `ROM\10\0.DAT` に type-7 が存在するものだけ `sourceDat = ROM\10\0.DAT` として解析する。
+  Default / Battle の両方にある Schedule は既存どおり `baseDat` を読む（Default 優先）。
+- `--verify` は各非コメント行が 9 列（旧 8 列も許容）で 1 エントリとして解釈できることを確認する。
 - NPC はモデル数が多いため、ROM リストごとに分割出力し、生成時間・サイズを計測する。
   必要なら「エフェクトあり」のエントリのみ出力する。
 
@@ -103,11 +116,14 @@ Schedule 再生でモーション＋エフェクトを AltanaView と同等に�
     （`baseDatRelPath` は `/` を `\` と同一視した大文字小文字無視比較、`schedule4` は 4 文字完全一致。見つからなければ `-1`）
 - 再生は 4.5 の分離要件を満たすため、Effect タブのインスタンス（`AddEffect` 等）とは独立した
   PC／NPC 2 スロットで行う。
+  - `ScheduleEffectEntryInfo` に `sourceDat` を追加（空なら `baseDat`）。
   - `Result StartScheduleEffect(const char* baseDatRelPath, const char* schedule4, bool targetIsPc)`:
-    カタログ検索 → `effectPlayable` 判定 → 同スロット停止 → ベース DAT を直接読み込んで
-    `schedule4` の type-7 チャンクを構築。エラーは
-    `"EffectSystem is not initialized"` / `"Schedule effect not found: <baseDat> <schedule>"` /
-    `"Schedule effect has no visible effect: <schedule>"` / `"Failed to load schedule effect: <baseDat> <schedule>"`。
+    カタログ検索 → `effectPlayable` 判定 → 同スロット停止 → `loadDat = sourceDat が空なら baseDat、それ以外は sourceDat`
+    の DAT を直接読み込んで `schedule4` の type-7 チャンクを構築。PC (Battle) 専用 Schedule は
+    `sourceDat = ROM\10\0.DAT` を読み込み、`ati0` の音声 `skaz` 等（type `0x3D`、soundNo=6036）を解決する。
+    エラーは `"EffectSystem is not initialized"` / `"Schedule effect not found: <baseDat> <schedule>"` /
+    `"Schedule effect has no visible effect: <schedule>"` / `"Failed to load schedule effect: <DAT> <schedule>"`
+    （`<DAT>` は読込失敗時 `sourceDat`、構築失敗時 `baseDat`）。
     再生する `Effect` は `targetScheduleOwnFile = true` とし、op `0x3C` はまず自モデルのベース DAT →
     共有 `ROM\0\0.DAT` の順で解決し、どちらにも無い場合のみ `SetTargetScheduleDat` で設定された
     ターゲットスケジュール DAT（未設定なら共有のみ）を参照し、それでも無ければ no-op とする。
@@ -120,10 +136,23 @@ Schedule 再生でモーション＋エフェクトを AltanaView と同等に�
 ### 4.5 ModelTest 統合
 
 - PC タブ／NPC タブで Schedule を選んで Play したとき:
-  1. 既存どおり `PlayPcMotion` / `PlayNpcMotion`（`schedule=true`）でモーション再生。
-  2. 生成カタログに該当 Schedule があれば `EwhM_Effect` でエフェクトを開始し、
-     そのモデル（PC または NPC）の Transform／Bone 行列に追従させる。
-  3. Stop／Reset／別 Schedule 切替／PC レース変更／NPC 本体変更時は対応するエフェクトを停止・差し替え。
+  1. `PlayPcMotion` / `PlayNpcMotion`（`schedule=true`）でモーション再生。AltanaView と同様、
+     **Schedule は 1 回のみ再生して最終ポーズを保持**し、Motion 行はループ再生する（`loop = !schedule`）。
+  2. 生成カタログに該当 Schedule があれば `StopScheduleEffect` → `StartScheduleEffect` でエフェクトを
+     開始し、そのモデル（PC または NPC）の Transform／Bone 行列に追従させる。
+  3. Stop ボタン: 一時停止（`animPaused = true`）＋エフェクトスロット停止。
+  4. Reset ボタン: 一時停止中で Schedule ラジオ選択中なら `Play*Motion` でモーションから再生し直し、
+     `Play*ScheduleEffect` でエフェクトも再開する（Motion 行は `Seek(0)`）。
+  5. 別 Schedule 切替: `Play*Motion` の成否に依らずスロットを選択中 Schedule に合わせ、一時停止中は停止。
+- **再生中フラグ**: `EwhM_Core` の `AnimationPlayer::Advance` は非ループ再生が終端に達したら
+  `playing = false` にする（最終ポーズは保持）。Schedule 1 回再生の終了後は `IsPlaying() == false` になる。
+- **装備・本体変更時の再読込**: `ReloadPcAsset` / `ReloadNpcAsset` は再読込前の再生状態
+  `animWasPlaying` を保持し、旧エフェクトを停止する。Schedule 選択中かつ非一時停止では、
+  Schedule の選択が変わったか `animWasPlaying == true` の場合のみ新しい baseDat でモーション＋エフェクトを
+  先頭から再生し直す。すでに 1 回再生が終了して停止した Schedule（`animWasPlaying == false`）は
+  最終ポーズを維持し、音声も再開しない（停止フラグを音声再生側が参照する）。
+  一時停止中は選択変更または復元失敗（`animWasPlaying && !IsPlaying()`）の場合のみモーションを
+  再設定し、エフェクトは開始しない。
 - 画面の「同時表示」状態（PC のみ／NPC のみ／両方）に関係なく、再生対象モデルの行列にのみ追従する。
 - Effect タブの `0x3C` ターゲットスケジュール再生と二重再生にならないよう、
   PC／NPC タブ由来のエフェクトは Effect タブの一覧・ハンドルとは分離して管理する。
@@ -140,10 +169,19 @@ Schedule 再生でモーション＋エフェクトを AltanaView と同等に�
 
 - 生成物のゴールデン: `ROM\27\82.DAT` の `shwh` が `effectPlayable=true`、参照
   `hwmg`/`stwh`/`eis4`/`sswh`/`wash`、尺・フレーム数が実測と一致。
+- 生成物は PC 585 行（playable 261、`sourceDat=ROM\10\0.DAT` 30 行）、NPC 57175 行（playable 36210）で、
+  `--verify` が両ファイル OK。PC (Battle) の `ati0` が 7 ベース DAT すべてで
+  `effectPlayable=1`・`sourceDat=ROM\10\0.DAT` として収録される。
 - 対象 PC 8 種族と NPC リスト全件で生成が完了し、クラッシュ・無限ループがない。
 - ModelTest PC タブで `shwh` 再生時にモーション＋エフェクトが同時に出て、
   AltanaView の PC タブ `shwh` と見た目が一致する。
+- ModelTest PC タブ Action `(Battle)` で `ati0` を再生すると、モーションとともに `ROM\10\0.DAT` の
+  `skaz` 音声（soundNo=6036）が再生される（`StartScheduleEffect OK` / `SoundPlay` をログで確認）。
 - ModelTest NPC タブでも Schedule 再生でモーション＋エフェクトが出る。
-- Stop／Schedule 切替／PC レース変更／NPC 変更／再読込でエフェクトが残らない。
+- Schedule は 1 回再生後に最終ポーズを保持し、Motion はループする。
+- Stop／Reset／Schedule 切替／PC レース変更／NPC 変更／再読込でエフェクトが残らない。
+  1 回再生が終了した後に装備を変更しても音声だけが再開しない。再生中に装備を変更すると
+  新しい baseDat でモーション＋音声が先頭から再生される。
 - 同時表示 ON/OFF、Bone 切替でエフェクトが対象モデルに追従する。
-- 既存の Effect タブ（Cure の `0x3C` 等）と回帰がない。
+- 既存の Effect タブ（Cure の `0x3C` 等）と回帰がない。Effect タブでは `0x3C` 後も本体タイムラインが
+  継続し、黒魔法ファイアII は PC 側 `shbk` と NPC 側の炎本体が同時に再生される。

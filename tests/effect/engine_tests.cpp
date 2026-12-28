@@ -2908,12 +2908,24 @@ static bool TestTargetSchedule0x3C()
     if (UpdateEffectFrame(&e) != TRUE) pass = false;
     if ((int)e.subEffects.size() != 0 || e.done) pass = false;
 
-    Effect e2; e2.mainChunk = dat + 16; e2.timeline = timeline; e2.file = &file;
+    // Effect-tab timeline: 0x3C starts the target schedule and continues
+    // with the following records (0x03 here -> a second sub-schedule).
+    BYTE timeline2[48];
+    ZeroMemory(timeline2, sizeof(timeline2));
+    memcpy(timeline2, timeline, 16);
+    timeline2[16] = 0x03; timeline2[17] = 4;
+    *(WORD*)(timeline2 + 20) = 0;
+    *(DWORD*)(timeline2 + 24) = sub1;
+    timeline2[32] = 0;
+
+    Effect e2; e2.mainChunk = dat + 16; e2.timeline = timeline2; e2.file = &file;
     e2.fileContext = &sharedCtx;
     e2.targetScheduleEnabled = true;
     if (UpdateEffectFrame(&e2) != TRUE) pass = false;
-    if ((int)e2.subEffects.size() != 1 || !e2.done) pass = false;
-    if ((int)e2.subEffects.size() == 1 && e2.subEffects[0]) {
+    if ((int)e2.subEffects.size() != 2) pass = false;
+    if (e2.done) pass = false;
+    if (e2.timeline != timeline2 + 32) pass = false;
+    if ((int)e2.subEffects.size() >= 1 && e2.subEffects[0]) {
         if (e2.subEffects[0]->parentTimeline != &e2) pass = false;
         if (e2.subEffects[0]->file != &g_sharedFile) pass = false;
     }
@@ -3000,7 +3012,9 @@ static bool TestTargetSchedule0x3CFromTargetFile()
     if (capture.last != "shwh") pass = false;
     if (capture.lastUserData != &capture) pass = false;
     if ((int)e.subEffects.size() != 1) pass = false;
-    if (!e.done) pass = false;
+    // Effect-tab 0x3C keeps the parent timeline running (spell DATs place
+    // their own particle groups after 0x3C).
+    if (e.done) pass = false;
     if (e.targetUsesPc) pass = false; // root main effect stays on instance matrix
     Effect* sub = (int)e.subEffects.size() == 1 ? e.subEffects[0] : NULL;
     if (!sub) {
@@ -3071,7 +3085,7 @@ static bool TestTargetSchedule0x3CSharedFallback()
     if (BuildTargetScheduleContext() != TRUE) pass = false;
     if (UpdateEffectFrame(&e) != TRUE) pass = false;
     if ((int)e.subEffects.size() != 1) pass = false;
-    if (!e.done) pass = false;
+    if (e.done) pass = false;
     Effect* sub = (int)e.subEffects.size() == 1 ? e.subEffects[0] : NULL;
     if (!sub) {
         pass = false;
@@ -3251,7 +3265,8 @@ static bool TestModelSchedule0x3cResolvesOwnFile()
     e2.targetScheduleEnabled = true;
     if (UpdateEffectFrame(&e2) != TRUE) pass = false;
     if ((int)e2.subEffects.size() != 1) pass = false;
-    if (!e2.done) pass = false;
+    // Default mode (Effect tab) keeps the parent timeline running.
+    if (e2.done) pass = false;
     Effect* sub2 = (int)e2.subEffects.size() == 1 ? e2.subEffects[0] : NULL;
     if (!sub2) {
         pass = false;

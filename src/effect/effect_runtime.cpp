@@ -1438,9 +1438,15 @@ static BOOL UpdateEffectWithDt(Effect* e, float dt)
                             if (cbHolder.cb)
                                 cbHolder.cb(scheduleName, cbHolder.userData);
                             UpdateEffectWithDt(sub, catchupDt);
-                            e->done = true;
-                            resetRemaining = true;
-                            stopTimeline = true;
+                            // Effect-tab effects (0x3C target schedule from the
+                            // PC base DAT) keep running: spell DATs place their
+                            // own particle groups/sub-schedules after 0x3C.
+                            // Model-schedule slots keep the legacy stop behavior.
+                            if (e->targetScheduleOwnFile) {
+                                e->done = true;
+                                resetRemaining = true;
+                                stopTimeline = true;
+                            }
                         }
                     } else {
                         static bool logged3c = false;
