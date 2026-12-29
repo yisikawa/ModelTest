@@ -523,6 +523,9 @@ struct Effect
     bool            targetScheduleEnabled = false;
     bool            targetUsesPc = false; // 0x3C target-schedule subtree draws with the PC matrix
     bool            targetScheduleOwnFile = false; // 0x3C resolves from e->file, ctx = e->fileContext
+    bool            targetScheduleHoldEnabled = false; // Effect-tab: op 0x3C holds the timeline until the host resolves the duration
+    bool            targetScheduleHoldPending = false; // stopped at 0x3C, waiting for ResolveTargetScheduleHolds
+    float           targetScheduleHoldRemaining = 0.0f; // seconds left in the 0x3C hold
     bool            targetScheduleUseContext = false; // model schedule 0x57 also searches context DATs
     float           remainingTime = 0.0f;
     bool            done = false;
@@ -706,6 +709,20 @@ BOOL ParseEffectGroupChunk(EffectGroup* g, BYTE* chunk);
 EffectGroup* CreateChildGroupFromChunk(EffectGroup* parent, BYTE* chunk,
                                        float durationOverride, bool dormant);
 void CreateEffectGroup(Effect* e, int duration, int id);
+
+// Per-target-model Altana transform context (type 0x29 bone chunk in the
+// model base DAT + current model-space bone matrices supplied by the host).
+AltanaTransformRoot* GetTargetAltanaTransformRoot(bool targetIsPc);
+AltanaTransformContext* GetDefaultAltanaTransformContext();
+bool IsTargetAltanaTransformContext(const AltanaTransformContext* tc);
+BOOL LoadTargetModelTransformDat(bool targetIsPc, const char* relDatPath);
+void ClearTargetModelTransformDat(bool targetIsPc);
+void ClearAllTargetModelTransformDats();
+void SetTargetModelBoneMatrices(bool targetIsPc, const D3DXMATRIX* boneModelMatrices, int boneCount);
+BOOL ParseAltanaModelTransform(const BYTE* pdat, DWORD size,
+                               const GroupTransformEntry** outEntries,
+                               const float** outExternalValue,
+                               int* outBoneCount);
 
 // effect_runtime
 void SpawnParticle(EffectGroup* g);

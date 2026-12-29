@@ -3054,6 +3054,88 @@ static bool TestTargetSchedule0x3C()
     return pass;
 }
 
+// Effect-tab instances (targetScheduleHoldEnabled) pause the timeline after
+// op 0x3C until the host resolves the target schedule duration; the 0x3C
+// sub-schedule keeps updating during the hold.
+static bool TestTargetScheduleHold0x3C()
+{
+    const DWORD sub1 = 0x31627573u;
+    DWORD ids[1] = { sub1 };
+    int types[1] = { 7 };
+    DWORD sizes[1] = { 0x100 };
+    BYTE* dat = MakeDatWithChunks(ids, types, sizes, 1);
+    InitEmptyTimelineChunk(dat + 16, sub1);
+    FFXIFile file; ZeroMemory(&file, sizeof(file));
+    file.pdat = dat; file.dwSize = 16 + 0x100;
+    BYTE* sharedChunks[1] = { dat + 16 };
+    ChunkList sharedList = { sharedChunks, 1 };
+    FileContext sharedCtx = { &sharedList };
+
+    ScheduleFileState saved = SaveScheduleFileState();
+    g_sharedFile.pdat = dat; g_sharedFile.dwSize = 16 + 0x100;
+    g_sharedReady = true;
+
+    // 0x3C sub1 (delta 0) -> 0x03 sub1 (delta 0) -> end
+    BYTE timeline2[48];
+    ZeroMemory(timeline2, sizeof(timeline2));
+    timeline2[0] = 0x3C; timeline2[1] = 4;
+    *(WORD*)(timeline2 + 4) = 0;
+    *(DWORD*)(timeline2 + 8) = sub1;
+    timeline2[16] = 0x03; timeline2[17] = 4;
+    *(WORD*)(timeline2 + 20) = 0;
+    *(DWORD*)(timeline2 + 24) = sub1;
+    timeline2[32] = 0;
+
+    Effect e; e.mainChunk = dat + 16; e.timeline = timeline2; e.file = &file;
+    e.fileContext = &sharedCtx;
+    e.targetScheduleEnabled = true;
+    e.targetScheduleHoldEnabled = true;
+
+    bool pass = true;
+    // Frame 1: 0x3C spawns the target schedule sub and stops the timeline.
+    if (UpdateEffectFrame(&e) != TRUE) pass = false;
+    if ((int)e.subEffects.size() != 1) pass = false;
+    if (e.timeline != timeline2 + 16) pass = false;
+    if (e.done) pass = false;
+    if (!e.targetScheduleHoldPending) pass = false;
+    if (e.targetScheduleHoldRemaining != 0.0f) pass = false;
+
+    // Frame 2: still pending/frozen; the 0x3C sub keeps updating.
+    if (UpdateEffectFrame(&e) != TRUE) pass = false;
+    if ((int)e.subEffects.size() != 1) pass = false;
+    if (e.timeline != timeline2 + 16) pass = false;
+    if (!e.targetScheduleHoldPending) pass = false;
+    if ((int)e.subEffects.size() >= 1 && e.subEffects[0] && e.subEffects[0]->frame != 2)
+        pass = false;
+
+    // Host resolves with the shbk schedule duration: 181 fixed steps
+    // (3.016667 s, stored as float like ModelTest does).
+    e.targetScheduleHoldPending = false;
+    e.targetScheduleHoldRemaining = (float)(181.0 / 60.0);
+
+    // Steps 1..180: still held.
+    for (int i = 0; i < 180; i++) {
+        if (UpdateEffectFrame(&e) != TRUE) pass = false;
+        if ((int)e.subEffects.size() != 1) pass = false;
+        if (e.timeline != timeline2 + 16) pass = false;
+    }
+
+    // Step 181: float residue is ignored, the hold expires and the following
+    // 0x03 record runs.
+    if (UpdateEffectFrame(&e) != TRUE) pass = false;
+    if ((int)e.subEffects.size() != 2) pass = false;
+    if (e.timeline != timeline2 + 32) pass = false;
+    if (e.targetScheduleHoldRemaining != 0.0f) pass = false;
+    if (e.done) pass = false;
+    if (e.targetScheduleHoldPending) pass = false;
+
+    FreeEffect(&e);
+    RestoreScheduleFileState(saved);
+    file.pdat = NULL; file.dwSize = 0;
+    delete[] dat;
+    return pass;
+}
+
 struct TargetScheduleCapture
 {
     int count = 0;
@@ -3481,6 +3563,290 @@ static bool TestModelScheduleOwn0x3cFallsBackToShared()
     delete[] baseDat;
     delete[] targetDat;
     delete[] sharedDat;
+    return pass;
+}
+
+// Synthetic model base DAT containing one type 0x29 bone chunk with
+// `boneCount` bones, a zeroed 128-entry transform table and an external float.
+static BYTE* MakeAltanaModelDat(DWORD chunkId, int boneCount, DWORD* outTotalSize)
+{
+    const DWORD chunkSize = 0x1000;
+    DWORD ids[1] = { chunkId };
+    int types[1] = { 0x29 };
+    DWORD sizes[1] = { chunkSize };
+    BYTE* dat = MakeDatWithChunks(ids, types, sizes, 1);
+    BYTE* chunk = dat + 16;
+    *(WORD*)(chunk + 0x12) = (WORD)boneCount;
+    if (outTotalSize) *outTotalSize = 16 + chunkSize;
+    return dat;
+}
+
+static bool WriteTestFile(const char* fullPath, const BYTE* data, DWORD size)
+{
+    FILE* fp = NULL;
+    if (fopen_s(&fp, fullPath, "wb") != 0 || !fp) return false;
+    size_t written = fwrite(data, 1, size, fp);
+    fclose(fp);
+    return written == (size_t)size;
+}
+
+static bool TestParseAltanaModelTransform()
+{
+    DWORD total = 0;
+    BYTE* dat = MakeAltanaModelDat(0x20726174u, 3, &total);
+    BYTE* chunk = dat + 16;
+    const size_t tableOff = 0x18 + 3 * 0x1e;
+    BYTE* entry = chunk + tableOff + 1 * 0x1a;
+    entry[0] = 2; // slotIndex
+    const float t[3] = { 0.1f, -1.2f, 0.3f };
+    memcpy(entry + 0x0e, t, sizeof(t));
+    const float extVal = -1.75f;
+    memcpy(chunk + tableOff + 0xD00, &extVal, sizeof(extVal));
+
+    bool pass = true;
+    const GroupTransformEntry* entries = NULL;
+    const float* ext = NULL;
+    int bones = -1;
+    if (ParseAltanaModelTransform(dat, total, &entries, &ext, &bones) != TRUE) pass = false;
+    if (bones != 3) pass = false;
+    if (!entries) {
+        pass = false;
+    } else {
+        if (entries[1].slotIndex != 2) pass = false;
+        if (!Approx(entries[1].tx, 0.1f) || !Approx(entries[1].ty, -1.2f) ||
+            !Approx(entries[1].tz, 0.3f)) pass = false;
+    }
+    if (!ext || !Approx(*ext, -1.75f)) pass = false;
+
+    // DAT without a type 0x29 chunk is rejected and clears the outputs.
+    DWORD ids[1] = { 0x20377267u };
+    int types[1] = { 7 };
+    DWORD sizes[1] = { 0x100 };
+    BYTE* noModel = MakeDatWithChunks(ids, types, sizes, 1);
+    const GroupTransformEntry* e2 = (const GroupTransformEntry*)1;
+    const float* x2 = (const float*)1;
+    int b2 = 5;
+    if (ParseAltanaModelTransform(noModel, 16 + 0x100, &e2, &x2, &b2) != FALSE) pass = false;
+    if (e2 != NULL || x2 != NULL || b2 != 0) pass = false;
+
+    // Bone count too large for the chunk size is rejected.
+    *(WORD*)(chunk + 0x12) = 200;
+    if (ParseAltanaModelTransform(dat, total, &entries, &ext, &bones) != FALSE) pass = false;
+
+    delete[] noModel;
+    delete[] dat;
+    return pass;
+}
+
+// Per-target-model transform context: dynamic PC/NPC contexts built from a
+// type-0x29 model DAT + host-supplied model-space bone matrices, fallback to
+// the built-in default context, and PC-root selection for Effect-tab 0x3C.
+static bool TestTargetModelTransformContext()
+{
+    bool pass = true;
+    ClearAllTargetModelTransformDats();
+
+    AltanaTransformRoot* pcRoot = GetTargetAltanaTransformRoot(true);
+    AltanaTransformRoot* npcRoot = GetTargetAltanaTransformRoot(false);
+    AltanaTransformContext* defCtx = GetDefaultAltanaTransformContext();
+    if (!pcRoot || !npcRoot || pcRoot == npcRoot) pass = false;
+    if (!defCtx || defCtx == pcRoot->transformContext ||
+        defCtx == npcRoot->transformContext) pass = false;
+    if (!IsTargetAltanaTransformContext(pcRoot->transformContext) ||
+        !IsTargetAltanaTransformContext(npcRoot->transformContext) ||
+        IsTargetAltanaTransformContext(defCtx)) pass = false;
+
+    // Unready dynamic context falls back to the built-in default 'tar '
+    // context: entry 1 -> slot 72 (Taru waist, y = -0.3), external -1.04.
+    Effect e;
+    e.transformRoot = pcRoot;
+    EffectGroup g;
+    g.runContext = &e;
+    g.headerFlags = 0x402; // &3==2, index=(>>10)&0x3f=1, bit3 clear
+    InitGroupTransform(&g);
+    if (!Approx(g.transform[0], 1.0f) || !Approx(g.transform[5], 1.0f) ||
+        !Approx(g.transform[10], 1.0f)) pass = false;
+    if (!Approx(g.transform[12], 0.0f) || !Approx(g.transform[13], -0.3f) ||
+        !Approx(g.transform[14], 0.0f)) pass = false;
+    const GroupTransformEntry* defEntry = GetAltanaTransformEntry(&g, 1);
+    if (!defEntry || defEntry->slotIndex != 72) pass = false;
+    if (!Approx(GetAltanaExternalValue(&g), -1.04f)) pass = false;
+
+    // Write a synthetic target model DAT into the temp directory and point
+    // g_ffxiDir at it so FFXIFile::LoadDirect resolves the relative path.
+    char savedDir[512];
+    memcpy(savedDir, g_ffxiDir, sizeof(savedDir));
+    char tempDir[MAX_PATH];
+    DWORD tempLen = GetTempPathA(MAX_PATH, tempDir);
+    const char* relName = "ewhm_altana_model_test.dat";
+    char fullPath[MAX_PATH];
+    fullPath[0] = '\0';
+    bool fileWritten = false;
+    if (tempLen > 0 && tempLen + 1 < MAX_PATH) {
+        char dirPath[MAX_PATH];
+        lstrcpyA(dirPath, tempDir);
+        int dl = lstrlenA(dirPath);
+        if (dl > 0 && dirPath[dl - 1] != '\\' && dl + 1 < MAX_PATH) {
+            dirPath[dl] = '\\';
+            dirPath[dl + 1] = '\0';
+        }
+        if (lstrlenA(dirPath) + lstrlenA(relName) < MAX_PATH &&
+            lstrlenA(dirPath) < (int)sizeof(g_ffxiDir)) {
+            lstrcpyA(fullPath, dirPath);
+            lstrcatA(fullPath, relName);
+            DWORD total = 0;
+            BYTE* modelDat = MakeAltanaModelDat(0x20726174u, 3, &total);
+            BYTE* chunk = modelDat + 16;
+            const size_t tableOff = 0x18 + 3 * 0x1e;
+            BYTE* entry = chunk + tableOff + 1 * 0x1a;
+            entry[0] = 1; // entry 1 -> bone slot 1, translation (0,0,0)
+            const float extVal = -1.75f;
+            memcpy(chunk + tableOff + 0xD00, &extVal, sizeof(extVal));
+            fileWritten = WriteTestFile(fullPath, modelDat, total);
+            delete[] modelDat;
+            if (fileWritten)
+                lstrcpyA(g_ffxiDir, dirPath);
+            else
+                fileWritten = false;
+        }
+    }
+    if (!fileWritten) pass = false;
+
+    if (fileWritten) {
+        if (LoadTargetModelTransformDat(true, relName) != TRUE) pass = false;
+        // Repeated load with the same path is a cheap success.
+        if (LoadTargetModelTransformDat(true, relName) != TRUE) pass = false;
+
+        // DAT loaded but no bone matrices supplied: still falls back.
+        Effect eNoBones;
+        eNoBones.transformRoot = pcRoot;
+        EffectGroup gNoBones;
+        gNoBones.runContext = &eNoBones;
+        gNoBones.headerFlags = 0x402;
+        InitGroupTransform(&gNoBones);
+        if (!Approx(gNoBones.transform[13], -0.3f)) pass = false;
+        if (!Approx(GetAltanaExternalValue(&gNoBones), -1.04f)) pass = false;
+
+        D3DXMATRIX bones[3];
+        D3DXMatrixIdentity(&bones[0]);
+        D3DXMatrixIdentity(&bones[1]);
+        bones[1]._41 = 0.0f; bones[1]._42 = -1.25f; bones[1]._43 = 0.5f;
+        D3DXMatrixIdentity(&bones[2]);
+        bones[2]._41 = 3.0f; bones[2]._42 = 4.0f; bones[2]._43 = 5.0f;
+        SetTargetModelBoneMatrices(true, bones, 3);
+
+        Effect e2;
+        e2.transformRoot = pcRoot;
+        EffectGroup g2;
+        g2.runContext = &e2;
+        g2.headerFlags = 0x402;
+        InitGroupTransform(&g2);
+        // Ready: entry 1 maps to slot 1 = supplied bone 1 translation.
+        if (!Approx(g2.transform[0], 1.0f) || !Approx(g2.transform[5], 1.0f) ||
+            !Approx(g2.transform[10], 1.0f)) pass = false;
+        if (!Approx(g2.transform[12], 0.0f) || !Approx(g2.transform[13], -1.25f) ||
+            !Approx(g2.transform[14], 0.5f)) pass = false;
+        const GroupTransformEntry* ent2 = GetAltanaTransformEntry(&g2, 1);
+        if (!ent2 || ent2->slotIndex != 1) pass = false;
+        if (!Approx(GetAltanaExternalValue(&g2), -1.75f)) pass = false;
+
+        // Out-of-range slot: identity, no fallback to the default context.
+        SetTargetModelBoneMatrices(true, bones, 1);
+        if (GetAltanaSlotMatrix(&g2, 1) != NULL) pass = false;
+        ZeroMemory(g2.transform, sizeof(g2.transform));
+        InitGroupTransform(&g2);
+        if (!Approx(g2.transform[0], 1.0f) || !Approx(g2.transform[5], 1.0f) ||
+            !Approx(g2.transform[10], 1.0f)) pass = false;
+        if (!Approx(g2.transform[12], 0.0f) || !Approx(g2.transform[13], 0.0f) ||
+            !Approx(g2.transform[14], 0.0f)) pass = false;
+
+        // Clearing the DAT re-enables the built-in default fallback.
+        ClearTargetModelTransformDat(true);
+        ZeroMemory(g2.transform, sizeof(g2.transform));
+        InitGroupTransform(&g2);
+        if (!Approx(g2.transform[13], -0.3f)) pass = false;
+        if (!Approx(GetAltanaExternalValue(&g2), -1.04f)) pass = false;
+        const GroupTransformEntry* entDef = GetAltanaTransformEntry(&g2, 1);
+        if (!entDef || entDef->slotIndex != 72) pass = false;
+    }
+
+    // 0x3C subtree root selection: Effect-tab target schedules switch to the
+    // PC target context; model schedule slots keep their own slot side.
+    const DWORD sub1 = 0x31627573u;
+    DWORD ids[1] = { sub1 };
+    int types[1] = { 7 };
+    DWORD sizes[1] = { 0x100 };
+    BYTE* dat = MakeDatWithChunks(ids, types, sizes, 1);
+    InitEmptyTimelineChunk(dat + 16, sub1);
+    FFXIFile file;
+    ZeroMemory(&file, sizeof(file));
+    file.pdat = dat;
+    file.dwSize = 16 + 0x100;
+    BYTE* sharedChunks[1] = { dat + 16 };
+    ChunkList sharedList = { sharedChunks, 1 };
+    FileContext sharedCtx = { &sharedList };
+
+    ScheduleFileState saved = SaveScheduleFileState();
+    g_sharedFile.pdat = dat;
+    g_sharedFile.dwSize = 16 + 0x100;
+    g_sharedReady = true;
+
+    BYTE timeline[32];
+    ZeroMemory(timeline, sizeof(timeline));
+    timeline[0] = 0x3C; timeline[1] = 4;
+    *(WORD*)(timeline + 4) = 0;
+    *(DWORD*)(timeline + 8) = sub1;
+    timeline[16] = 0;
+
+    BYTE timeline2[48];
+    ZeroMemory(timeline2, sizeof(timeline2));
+    memcpy(timeline2, timeline, 16);
+    timeline2[16] = 0x03; timeline2[17] = 4;
+    *(WORD*)(timeline2 + 20) = 0;
+    *(DWORD*)(timeline2 + 24) = sub1;
+    timeline2[32] = 0;
+
+    // Effect-tab (no own file): 0x3C sub uses the PC root; the following 0x03
+    // sub inherits the parent's NPC root.
+    Effect e3;
+    e3.mainChunk = dat + 16;
+    e3.timeline = timeline2;
+    e3.file = &file;
+    e3.fileContext = &sharedCtx;
+    e3.transformRoot = npcRoot;
+    e3.targetScheduleEnabled = true;
+    if (UpdateEffectFrame(&e3) != TRUE) pass = false;
+    if ((int)e3.subEffects.size() != 2) pass = false;
+    if ((int)e3.subEffects.size() >= 1 && e3.subEffects[0] &&
+        e3.subEffects[0]->transformRoot != pcRoot) pass = false;
+    if ((int)e3.subEffects.size() >= 2 && e3.subEffects[1] &&
+        e3.subEffects[1]->transformRoot != npcRoot) pass = false;
+
+    // Model schedule slot (own file): 0x3C resolves from its own DAT and
+    // keeps the slot's context (NPC).
+    Effect e4;
+    e4.mainChunk = dat + 16;
+    e4.timeline = timeline;
+    e4.file = &file;
+    e4.transformRoot = npcRoot;
+    e4.targetScheduleEnabled = true;
+    e4.targetScheduleOwnFile = true;
+    if (UpdateEffectFrame(&e4) != TRUE) pass = false;
+    if ((int)e4.subEffects.size() != 1) pass = false;
+    if (!e4.done) pass = false;
+    if ((int)e4.subEffects.size() >= 1 && e4.subEffects[0] &&
+        e4.subEffects[0]->transformRoot != npcRoot) pass = false;
+
+    FreeEffect(&e3);
+    FreeEffect(&e4);
+    RestoreScheduleFileState(saved);
+    file.pdat = NULL;
+    file.dwSize = 0;
+    delete[] dat;
+
+    ClearAllTargetModelTransformDats();
+    if (fileWritten && fullPath[0] != '\0') DeleteFileA(fullPath);
+    memcpy(g_ffxiDir, savedDir, sizeof(savedDir));
     return pass;
 }
 
@@ -4208,6 +4574,8 @@ int main()
     RunTest("test_transform_table_init", TestTransformTableInit);
     RunTest("test_runtime_external_72", TestRuntimeExternal72);
     RunTest("test_altana_default_context", TestAltanaDefaultContext);
+    RunTest("test_parse_altana_model_transform", TestParseAltanaModelTransform);
+    RunTest("test_target_model_transform_context", TestTargetModelTransformContext);
     RunTest("test_altana_camera", TestAltanaCamera);
     RunTest("test_build_particle_matrix", TestBuildParticleMatrix);
     RunTest("test_frame_update_group_copy", TestFrameUpdateGroupCopy);
@@ -4215,6 +4583,7 @@ int main()
     RunTest("test_timeline_catch_up", TestTimelineCatchUp);
     RunTest("test_resolve_runtime_chunk", TestResolveRuntimeChunk);
     RunTest("test_target_schedule_0x3C", TestTargetSchedule0x3C);
+    RunTest("test_target_schedule_0x3C_hold", TestTargetScheduleHold0x3C);
     RunTest("test_target_schedule_0x3c_from_target_file", TestTargetSchedule0x3CFromTargetFile);
     RunTest("test_target_schedule_0x3c_shared_fallback", TestTargetSchedule0x3CSharedFallback);
     RunTest("test_target_schedule_missing_is_noop", TestTargetScheduleMissingIsNoop);

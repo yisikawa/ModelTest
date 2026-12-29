@@ -4,6 +4,7 @@
 #include "sound.h"
 #include "effect_elements.h"
 #include "effect_channel.h"
+#include <string>
 
 EffectPtr g_pEffect;
 char g_schedules[MAX_SCHEDULES][5];
@@ -36,6 +37,149 @@ void InitAltanaDefaultContext(Effect* e)
     if (!e) return;
     if (e->transformRoot) return;
     e->transformRoot = &g_defaultAltanaTransformRoot;
+}
+
+// Per-target-model transform context. The transform table and external value
+// come from the target model base DAT's type 0x29 bone chunk; the slot
+// matrices are the target model's current posed model-space bone matrices
+// supplied by the host every frame.
+struct AltanaTargetModelContext
+{
+    FFXIFile file;
+    std::string path;
+    AltanaTransformTableOwner owner;
+    AltanaTransformContext context;
+    AltanaTransformRoot root;
+    BYTE slots[128 * 0xA8];   // 0x28-byte prefix + D3DXMATRIX at +0x28 per slot
+    AltanaTargetModelContext()
+    {
+        ZeroMemory(&owner, sizeof(owner));
+        ZeroMemory(&context, sizeof(context));
+        ZeroMemory(&root, sizeof(root));
+        ZeroMemory(slots, sizeof(slots));
+        owner.entries = NULL;
+        owner.externalValue = NULL;
+        context.owner = &owner;
+        context.slotsBase = slots;
+        context.slotCount = 0;
+        root.transformContext = &context;
+    }
+    void ClearTransform()
+    {
+        file.Release();
+        path.clear();
+        owner.entries = NULL;
+        owner.externalValue = NULL;
+        context.slotCount = 0;
+    }
+};
+static AltanaTargetModelContext g_pcTargetModelContext;
+static AltanaTargetModelContext g_npcTargetModelContext;
+
+static AltanaTargetModelContext& TargetModelContextFor(bool targetIsPc)
+{
+    return targetIsPc ? g_pcTargetModelContext : g_npcTargetModelContext;
+}
+
+AltanaTransformRoot* GetTargetAltanaTransformRoot(bool targetIsPc)
+{
+    return &TargetModelContextFor(targetIsPc).root;
+}
+
+AltanaTransformContext* GetDefaultAltanaTransformContext()
+{
+    return &g_defaultAltanaTransformContext;
+}
+
+bool IsTargetAltanaTransformContext(const AltanaTransformContext* tc)
+{
+    return tc == &g_pcTargetModelContext.context ||
+           tc == &g_npcTargetModelContext.context;
+}
+
+BOOL ParseAltanaModelTransform(const BYTE* pdat, DWORD size,
+                               const GroupTransformEntry** outEntries,
+                               const float** outExternalValue,
+                               int* outBoneCount)
+{
+    if (outEntries) *outEntries = NULL;
+    if (outExternalValue) *outExternalValue = NULL;
+    if (outBoneCount) *outBoneCount = 0;
+    if (!pdat || size < 16) return FALSE;
+
+    size_t off = 0;
+    while (off + 16 <= (size_t)size) {
+        const BYTE* p = pdat + off;
+        DWORD flags = 0;
+        memcpy(&flags, p + 4, sizeof(flags));
+        DWORD nxt = (flags >> 7) & 0x7ffff;
+        size_t step = (size_t)nxt * 16u;
+        if (nxt == 0 || step < 16 || step > (size_t)size - off) break;
+        if ((flags & 0x7f) == 0x29 && step >= 0x18) {
+            WORD count = 0;
+            memcpy(&count, p + 0x12, sizeof(count));
+            size_t tableOff = 0x18 + (size_t)count * 0x1e;
+            if (tableOff + 0xD00 + 4 <= step) {
+                if (outEntries)
+                    *outEntries = (const GroupTransformEntry*)(p + tableOff);
+                if (outExternalValue)
+                    *outExternalValue = (const float*)(p + tableOff + 0xD00);
+                if (outBoneCount) *outBoneCount = (int)count;
+                return TRUE;
+            }
+        }
+        off += step;
+    }
+    return FALSE;
+}
+
+BOOL LoadTargetModelTransformDat(bool targetIsPc, const char* relDatPath)
+{
+    AltanaTargetModelContext& ctx = TargetModelContextFor(targetIsPc);
+    if (!relDatPath || relDatPath[0] == '\0') {
+        ctx.ClearTransform();
+        return TRUE;
+    }
+    if (!ctx.path.empty() && ctx.path == relDatPath && ctx.owner.entries != NULL)
+        return TRUE;
+
+    ctx.ClearTransform();
+    if (!ctx.file.LoadDirect(relDatPath)) return FALSE;
+
+    const GroupTransformEntry* entries = NULL;
+    const float* external = NULL;
+    int boneCount = 0;
+    if (!ParseAltanaModelTransform(ctx.file.pdat, ctx.file.dwSize,
+                                   &entries, &external, &boneCount)) {
+        ctx.ClearTransform();
+        return FALSE;
+    }
+    ctx.owner.entries = entries;
+    ctx.owner.externalValue = external;
+    ctx.path = relDatPath;
+    return TRUE;
+}
+
+void ClearTargetModelTransformDat(bool targetIsPc)
+{
+    TargetModelContextFor(targetIsPc).ClearTransform();
+}
+
+void ClearAllTargetModelTransformDats()
+{
+    g_pcTargetModelContext.ClearTransform();
+    g_npcTargetModelContext.ClearTransform();
+}
+
+void SetTargetModelBoneMatrices(bool targetIsPc, const D3DXMATRIX* boneModelMatrices, int boneCount)
+{
+    AltanaTargetModelContext& ctx = TargetModelContextFor(targetIsPc);
+    int n = boneCount;
+    if (!boneModelMatrices || n <= 0) n = 0;
+    if (n > 128) n = 128;
+    for (int i = 0; i < n; i++)
+        memcpy(ctx.slots + 0x28 + (size_t)i * 0xA8, &boneModelMatrices[i], sizeof(D3DXMATRIX));
+    ctx.context.slotCount = n;
 }
 
 // =============================================================================

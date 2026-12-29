@@ -112,6 +112,7 @@ Result LoadInstance(EffectInstance& inst, int effectIndex, std::string_view requ
     if (effectIndex < 0 || effectIndex >= g_effectNameCount)
         return Result{false, "Effect index is out of range"};
 
+    const bool targetIsPc = IsPcTargetEffect(effectIndex);
     const EffectNameEntry entry = g_effectNames[effectIndex];
     if (!inst.effectFile.LoadDirect(entry.path))
         return Result{false, std::string("Failed to load effect DAT: ") + entry.path};
@@ -169,6 +170,13 @@ Result LoadInstance(EffectInstance& inst, int effectIndex, std::string_view requ
             if (inst.selectedSchedule.size() == 4)
                 memcpy(&scheduleId, inst.selectedSchedule.data(), 4);
             if (FindMainChunk(e, &file, scheduleId)) {
+                // Effect-tab instances hold the timeline after op 0x3C until
+                // the host resolves the PC target schedule duration.
+                e->targetScheduleHoldEnabled = true;
+                // Per-target model transform context (PC abilities/items,
+                // NPC everything else); falls back to the built-in default
+                // until the host supplies the model DAT and bone matrices.
+                e->transformRoot = GetTargetAltanaTransformRoot(targetIsPc);
                 inst.effect.reset(e);
                 ok = true;
             } else {
@@ -182,7 +190,7 @@ Result LoadInstance(EffectInstance& inst, int effectIndex, std::string_view requ
     inst.effectIndex = effectIndex;
     inst.name = entry.name;
     inst.scheduler = ewhm_effect_internal::StepScheduler();
-    inst.targetIsPc = IsPcTargetEffect(effectIndex);
+    inst.targetIsPc = targetIsPc;
     return Result{true, {}};
 }
 
@@ -345,6 +353,7 @@ void EffectSystem::Shutdown()
     m_impl->StopSlot(m_impl->npcSchedule);
     ClearTargetScheduleFile();
     ClearModelScheduleContextDats();
+    ClearAllTargetModelTransformDats();
     m_impl->targetSchedulePath.clear();
     D3DXMatrixIdentity(&m_impl->pcTarget);
     D3DXMatrixIdentity(&m_impl->npcTarget);
@@ -576,6 +585,7 @@ Result EffectSystem::StartScheduleEffect(const char* baseDatRelPath, const char*
             DWORD scheduleId = 0;
             memcpy(&scheduleId, schedule.data(), 4);
             if (FindMainChunk(effect.get(), &file, scheduleId)) {
+                effect->transformRoot = GetTargetAltanaTransformRoot(targetIsPc);
                 ok = true;
                 // Register all type 0x20 image chunks (same scan as LoadInstance).
                 size_t chunkOff = 0;
@@ -744,6 +754,29 @@ void EffectSystem::SetTargetTransforms(const D3DXMATRIX& pcWorld, const D3DXMATR
     m_impl->npcTarget = npcWorld;
 }
 
+Result EffectSystem::SetTargetModelDat(bool targetIsPc, const char* relDatPath)
+{
+    if (!m_impl || !m_impl->initialized)
+        return Result{false, "EffectSystem is not initialized"};
+    if (!relDatPath || relDatPath[0] == '\0') {
+        ClearTargetModelTransformDat(targetIsPc);
+        return Result{true, {}};
+    }
+    if (LoadTargetModelTransformDat(targetIsPc, relDatPath))
+        return Result{true, {}};
+    const std::string msg =
+        std::string("Failed to load target model DAT for transform context: ") + relDatPath;
+    if (m_impl->config.onLog)
+        m_impl->config.onLog(LogLevel::Warning, msg.c_str());
+    return Result{false, msg};
+}
+
+void EffectSystem::SetTargetBoneMatrices(bool targetIsPc, const D3DXMATRIX* boneModelMatrices, int boneCount)
+{
+    if (!m_impl || !m_impl->initialized) return;
+    SetTargetModelBoneMatrices(targetIsPc, boneModelMatrices, boneCount);
+}
+
 Result EffectSystem::SetTargetScheduleDat(const char* relDatPath)
 {
     if (!m_impl || !m_impl->initialized)
@@ -782,6 +815,32 @@ std::vector<std::string> EffectSystem::TakeTargetScheduleEvents()
     if (!m_impl) return events;
     events.swap(m_impl->pendingTargetSchedules);
     return events;
+}
+
+namespace {
+
+// Resolves a pending 0x3C hold on e and its sub-schedule tree.
+void ResolveHoldRecursive(Effect* e, float delaySeconds)
+{
+    if (!e) return;
+    if (e->targetScheduleHoldPending) {
+        e->targetScheduleHoldPending = false;
+        e->targetScheduleHoldRemaining = delaySeconds > 0.0f ? delaySeconds : 0.0f;
+    }
+    for (size_t i = 0; i < e->subEffects.size(); i++)
+        ResolveHoldRecursive(e->subEffects[i], delaySeconds);
+}
+
+} // namespace
+
+void EffectSystem::ResolveTargetScheduleHolds(float delaySeconds)
+{
+    if (!m_impl || !m_impl->initialized)
+        return;
+    for (size_t i = 0; i < m_impl->instances.size(); i++) {
+        EffectInstance* inst = m_impl->instances[i].get();
+        if (inst) ResolveHoldRecursive(inst->effect.get(), delaySeconds);
+    }
 }
 
 void EffectSystem::SetViewProj(const D3DXMATRIX& view, const D3DXMATRIX& proj)

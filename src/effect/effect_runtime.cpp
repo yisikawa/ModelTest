@@ -1014,33 +1014,43 @@ static bool IsZeroTransform(const float t[16])
     return true;
 }
 
+// Resolve the transform context used by a group. Dynamic PC/NPC target
+// contexts fall back to the built-in default 'tar ' context until both the
+// target model DAT (transform table) and bone matrices (slots) are available.
+static AltanaTransformContext* EffectiveAltanaTransformContext(Effect* e)
+{
+    if (!e || !e->transformRoot || !e->transformRoot->transformContext) return NULL;
+    AltanaTransformContext* tc = e->transformRoot->transformContext;
+    if (IsTargetAltanaTransformContext(tc)) {
+        // Dynamic PC/NPC contexts are usable only when both the model DAT
+        // (transform table) and bone matrices (slots) have been supplied.
+        if (!tc->owner || !tc->owner->entries || !tc->slotsBase || tc->slotCount <= 0)
+            return GetDefaultAltanaTransformContext();
+    }
+    return tc;
+}
+
 float GetAltanaExternalValue(EffectGroup* g)
 {
     if (!g || !g->runContext) return 0.0f;
-    AltanaTransformRoot* root = g->runContext->transformRoot;
-    if (!root || !root->transformContext) return 0.0f;
-    AltanaTransformContext* tc = root->transformContext;
-    if (!tc->owner || !tc->owner->externalValue) return 0.0f;
+    AltanaTransformContext* tc = EffectiveAltanaTransformContext(g->runContext);
+    if (!tc || !tc->owner || !tc->owner->externalValue) return 0.0f;
     return *tc->owner->externalValue;
 }
 
 const GroupTransformEntry* GetAltanaTransformEntry(EffectGroup* g, int index)
 {
     if (!g || !g->runContext || index < 0 || index >= 128) return NULL;
-    AltanaTransformRoot* root = g->runContext->transformRoot;
-    if (!root || !root->transformContext) return NULL;
-    AltanaTransformContext* tc = root->transformContext;
-    if (!tc->owner || !tc->owner->entries) return NULL;
+    AltanaTransformContext* tc = EffectiveAltanaTransformContext(g->runContext);
+    if (!tc || !tc->owner || !tc->owner->entries) return NULL;
     return tc->owner->entries + index;
 }
 
 const D3DXMATRIX* GetAltanaSlotMatrix(EffectGroup* g, BYTE slotIndex)
 {
     if (!g || !g->runContext) return NULL;
-    AltanaTransformRoot* root = g->runContext->transformRoot;
-    if (!root || !root->transformContext) return NULL;
-    AltanaTransformContext* tc = root->transformContext;
-    if (!tc->slotsBase || (int)slotIndex >= tc->slotCount) return NULL;
+    AltanaTransformContext* tc = EffectiveAltanaTransformContext(g->runContext);
+    if (!tc || !tc->slotsBase || (int)slotIndex >= tc->slotCount) return NULL;
     return (const D3DXMATRIX*)(tc->slotsBase + 0x28 + (int)slotIndex * 0xa8);
 }
 
@@ -1324,6 +1334,7 @@ static Effect* CreateSubSchedule(Effect* world, BYTE* chunk,
     sub->transformRoot = world->transformRoot;
     sub->targetUsesPc = world->targetUsesPc;
     sub->targetScheduleOwnFile = world->targetScheduleOwnFile;
+    sub->targetScheduleHoldEnabled = world->targetScheduleHoldEnabled;
     sub->targetScheduleUseContext = world->targetScheduleUseContext;
     SetupMainChunk(sub, chunk);
     world->subEffects.push_back(sub);
@@ -1438,10 +1449,30 @@ static BOOL UpdateEffectWithDt(Effect* e, float dt)
     int subsBefore = (int)e->subEffects.size();
 
     // A done timeline stops processing records, but existing groups and
-    // sub-schedules keep updating every frame.
+    // sub-schedules keep updating every frame. Effect-tab instances pause the
+    // timeline after op 0x3C until the host reports the target schedule
+    // duration (ResolveTargetScheduleHolds).
     if (!e->done) {
-        e->remainingTime -= dt;
-        while (e->remainingTime < 0.0f) {
+        bool hold = false;
+        float timelineDt = dt;
+        if (e->targetScheduleHoldPending) {
+            hold = true; // waiting for ResolveTargetScheduleHolds
+        } else if (e->targetScheduleHoldRemaining > 0.0f) {
+            // Fixed 1/60 subtraction can leave a tiny positive residue (e.g.
+            // (float)(181 / 60.0) after 181 steps); ignore it so a whole-frame
+            // duration ends after exactly that many steps.
+            e->targetScheduleHoldRemaining -= dt;
+            if (e->targetScheduleHoldRemaining > 1e-4f) {
+                hold = true;
+            } else {
+                // Hold ended during this step: only the leftover time advances the timeline.
+                timelineDt = e->targetScheduleHoldRemaining > 0.0f
+                    ? 0.0f : -e->targetScheduleHoldRemaining;
+                e->targetScheduleHoldRemaining = 0.0f;
+            }
+        }
+        if (!hold) e->remainingTime -= timelineDt;
+        while (!hold && e->remainingTime < 0.0f) {
             BYTE* rec = e->timeline;
             if (!rec || *rec == 0) break;
             int op = *rec;
@@ -1523,6 +1554,12 @@ static BOOL UpdateEffectWithDt(Effect* e, float dt)
                         Effect* sub = CreateSubSchedule(e, chunk, e, usedFile, ctx);
                         if (sub) {
                             sub->targetUsesPc = true;
+                            // Effect-tab 0x3C target schedules are the PC
+                            // target's own action, so their group transforms
+                            // use the PC target model's bone slots. Model
+                            // schedule slots keep their own slot side.
+                            if (!e->targetScheduleOwnFile)
+                                sub->transformRoot = GetTargetAltanaTransformRoot(true);
                             char scheduleName[5];
                             memcpy(scheduleName, &id, 4);
                             scheduleName[4] = '\0';
@@ -1530,13 +1567,19 @@ static BOOL UpdateEffectWithDt(Effect* e, float dt)
                             if (cbHolder.cb)
                                 cbHolder.cb(scheduleName, cbHolder.userData);
                             UpdateEffectWithDt(sub, catchupDt);
-                            // Effect-tab effects (0x3C target schedule from the
-                            // PC base DAT) keep running: spell DATs place their
-                            // own particle groups/sub-schedules after 0x3C.
                             // Model-schedule slots keep the legacy stop behavior.
+                            // Effect-tab instances with hold enabled pause the
+                            // timeline until ResolveTargetScheduleHolds; other
+                            // users continue to the next record immediately.
                             if (e->targetScheduleOwnFile) {
                                 e->done = true;
                                 resetRemaining = true;
+                                stopTimeline = true;
+                            } else if (e->targetScheduleHoldEnabled) {
+                                // Effect-tab: hold the parent timeline (spell body
+                                // particles after 0x3C) until the host reports the
+                                // target schedule (PC motion) duration.
+                                e->targetScheduleHoldPending = true;
                                 stopTimeline = true;
                             }
                         }

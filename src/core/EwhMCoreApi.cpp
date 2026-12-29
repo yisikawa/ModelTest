@@ -530,6 +530,19 @@ bool ModelInstance::GetBoneWorldMatrix( int boneIndex, D3DXMATRIX* out ) const
 	return true;
 }
 
+int ModelInstance::GetBoneModelMatrices( D3DXMATRIX* out, int maxCount ) const
+{
+	if ( !m_impl || !out || maxCount <= 0 ) return 0;
+	CModel* model = m_impl->Model();
+	if ( !model || model->m_nBone <= 0 ) return 0;
+	int n = model->m_nBone;
+	if ( n > 128 ) n = 128;
+	if ( n > maxCount ) n = maxCount;
+	for ( int i = 0; i < n; i++ )
+		out[i] = m_impl->state.m_boneWorld[i];
+	return n;
+}
+
 namespace {
 
 // スケジュール [07] の命令列を再帰展開してモーションキューを構築する。

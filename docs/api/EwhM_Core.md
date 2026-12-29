@@ -272,6 +272,7 @@ const std::vector<D3DXMATRIX>& GetSkinMatrices() const;
 D3DXMATRIX GetWorldMatrix() const;
 bool GetBoneBounds( D3DXVECTOR3* outMin, D3DXVECTOR3* outMax ) const;
 bool GetBoneWorldMatrix( int boneIndex, D3DXMATRIX* out ) const;
+int GetBoneModelMatrices( D3DXMATRIX* out, int maxCount ) const;
 ```
 
 - `transform`: 位置・`rotY`(度)・スケール。変更すると即座に `GetWorldMatrix` / `GetBoneBounds` に反映される(スキン行列には含まれない)。
@@ -285,6 +286,10 @@ bool GetBoneWorldMatrix( int boneIndex, D3DXMATRIX* out ) const;
   - 対象は `0 <= boneIndex < GetBoneCount()` のボーン番号。ボーン名は公開されないため番号で指定する（例: `ModelInstance::GetBoneWorldMatrix` の結果を `EwhM_Effect` の `EffectSystem::SetTargetTransforms` に渡すと Bone 追従になる）。
   - `boneIndex` が範囲外、`out` が `nullptr`、アセットが無い・ボーンが無い場合は `false` を返し、`*out` を変更しない。
   - ポーズは現在の状態（バインドポーズまたは `Scene::Update` / `Play` / `Seek` で評価されたポーズ）を反映する。参照ではなく値を返すため、次にポーズが更新されても書き出した行列は変化しない。
+- `GetBoneModelMatrices(out, maxCount)`: 現在ポーズの各ボーンのモデル空間行列（`GetWorldMatrix()` を乗算する前、アセット固有のルート変換込み）をボーン番号順に `out[0..n-1]` へ書き出し、書き出した数 `n` を返す。
+  - `n = min(GetBoneCount(), maxCount, 128)`。インスタンスの `transform`（`GetWorldMatrix()`）は含まない。
+  - `EwhM_Effect` の対象モデル別変換コンテキスト（`EffectSystem::SetTargetBoneMatrices`）へ渡す、胴ボーン等を基準とするグループ変換のスロット用。毎フレーム `SetTargetBoneMatrices` の前に呼ぶ。
+  - `out == nullptr`、`maxCount <= 0`、アセットが無い・ボーンが無い場合は `0` を返し何も書き出さない。
 
 ---
 
@@ -357,5 +362,6 @@ void Frame( double dt )
 | `AnimationPlayer::Play` 失敗 | `false` を返し、既存の再生状態・ポーズを維持 |
 | 範囲外の `GetMesh` / `GetTexture` / `GetBoneParent` | 既定値(`MeshView{}` / 空 `TextureView` / `-1`)を返す。`GetBoneCount` 等は 0 |
 | `GetBoneWorldMatrix` の範囲外・`out == nullptr`・無効アセット | `false` を返し `*out` を変更しない |
+| `GetBoneModelMatrices` の `out == nullptr`・`maxCount <= 0`・無効アセット | `0` を返し何も書き出さない（`maxCount`・ボーン数が 128 を超える場合は 128 件まで） |
 | `GetBaseDatPath` が取得できない・無効アセット | 空文字列を返す |
 | `AddInstance` に `nullptr` アセット | インスタンス生成可(ポーズ・スキン行列は空) |

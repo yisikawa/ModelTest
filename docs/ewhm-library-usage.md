@@ -161,7 +161,8 @@ player.animation().Play( "idl", { ewhm::MotionSet::Default, true, 1.0f } );
 - `ModelInstance::transform` はそのまま変更できます（`GetWorldMatrix()` が transform からワールド行列を算出）。
 - `ModelAsset::GetBoneParent( boneIndex )` で親ボーン番号を取得できます（範囲外は `-1`）。`GetBoneCount()` と併用します。
 - `ModelInstance::GetBoneWorldMatrix( boneIndex, &m )` で指定ボーンのワールド行列（ボーンのモデル空間行列 × `GetWorldMatrix()`）を取得できます。範囲外・`out == nullptr`・無効アセットは `false` を返します。ボーン名は公開されていないため番号（`0`〜`GetBoneCount()-1`）で指定します。エフェクトをボーンに追従させる際に使います。
-- `ModelAsset::GetBaseDatPath()` でモデル本体 DAT の `ffxiDir` 相対パス（PC はレースベースモデル DAT、NPC は本体 DAT。例: `ROM\32\58.DAT`）を取得できます。エフェクトのターゲットスケジュール DAT に使います。
+- `ModelInstance::GetBoneModelMatrices( out, maxCount )` で現在ポーズの各ボーンのモデル空間行列（`GetWorldMatrix()` を乗算する前、最大 128 件）をまとめて書き出せます。書き出した件数を返します（`out == nullptr`・`maxCount <= 0`・無効アセットは `0`）。エフェクトの対象モデル別変換コンテキスト（`EffectSystem::SetTargetBoneMatrices`）へ渡すスロット行列に使います。
+- `ModelAsset::GetBaseDatPath()` でモデル本体 DAT の `ffxiDir` 相対パス（PC はレースベースモデル DAT、NPC は本体 DAT。例: `ROM\32\58.DAT`）を取得できます。エフェクトのターゲットスケジュール DAT と対象モデル別変換コンテキスト DAT（`EffectSystem::SetTargetModelDat`）に使います。
 - 装備変更などでアセットを差し替える場合は `Scene::ReplaceAsset` を使います。再生中のモーション名・時刻・ループ・速度・transform・表示状態を引き継ぎます（新しいアセットに同名モーションが無い場合は停止）。
 - 検証用の最小ホスト `samples/ScenarioSample` が `src/app/render/` の参照レンダラを取り込み、`samples/scenario.json` を再生します。
 
@@ -304,6 +305,7 @@ if ( instance.GetBoneBounds( &bbMin, &bbMax ) ) {
 - Effect タブ向けのインスタンスは 1 つの `EffectSystem` で最大 `EffectSystem::kMaxActiveEffects`（8）件のエフェクトを同時に再生できます（モデルスケジュールエフェクト用の PC／NPC スロットは別枠）。各エフェクトはハンドル（`EffectHandle`）で識別します。
 - エフェクトはカテゴリに応じて PC / NPC モデルに追従します（`SetTargetTransforms`）。カテゴリ名（CP932）が `アビリティー` / `アイテム` なら PC、それ以外は NPC です（`ActiveEffectInfo::targetIsPc`）。
 - ターゲットスケジュール（op `0x3C`、例: Cure の `shwh`）は常時有効で、`SetTargetScheduleDat` で設定した PC ベースモデル DAT → 共有 `ROM\0\0.DAT` の順で解決・再生されます。PC ベースモデル DAT にしか無い `shwh` 等を再生するには設定が必要です。
+- 対象モデル別変換コンテキスト: 対象モデルのベース DAT の type-0x29 ボーンチャンクから変換テーブルと外部値を読み込み（`SetTargetModelDat`）、毎フレーム渡す現在ポーズのモデル空間ボーン行列（`SetTargetBoneMatrices`）をスロットとして使います。黒魔法ファイア等の魔法本体が対象モデルの胴ボーン基準の位置から発生します。未設定時は組み込み既定 `'tar '` コンテキストへフォールバックします。
 - モデルスケジュールエフェクト: 事前生成カタログ（`List/Effect/ScheduleEffects/*.txt`）を `LoadScheduleEffectList` / `AppendScheduleEffectList` で読み込み、`StartScheduleEffect` / `StopScheduleEffect` で PC／NPC タブの Schedule 再生に連動してモデルベース DAT の Schedule エフェクトを再生します（PC／NPC 各 1 スロット、Effect タブとは独立）。
 
 ### 初期化・一覧・複数インスタンス
@@ -383,6 +385,28 @@ effects.SetTargetTransforms( pcTarget, npcTarget );
 - 行列は描画時に各パーティクルの行列へ乗算されます。`0x3C` で生成したターゲットスケジュールのサブスケジュールツリー（その子孫を含む）には `pcWorld`、メインエフェクトと `0x03` / `0x3B` のサブスケジュールにはインスタンスのカテゴリ行列（`targetIsPc` に応じた `pcWorld` / `npcWorld`）が適用されます。同時表示の ON/OFF で処理は変わりません（対象モデルが無い側は単位行列）。
 - エフェクト DAT にボーン指定は無いため、ボーン追従はホストが `Bone` 番号から選んだ `GetBoneWorldMatrix()` の結果を渡す方式です。番号がモデルのボーン数以上なら Root（`GetWorldMatrix()`）にフォールバックします。
 
+### 対象モデル別変換コンテキスト（胴ボーン発生位置）
+
+```cpp
+// PC / NPC モデルの読み込み時・再読込時に呼ぶ（ffxiDir 相対パス）
+if ( pcAsset ) {
+    effects.SetTargetModelDat( true, pcAsset->GetBaseDatPath().c_str() );
+    effects.SetTargetModelDat( false, npcAsset->GetBaseDatPath().c_str() );  // NPC が無ければ不要
+}
+
+// 毎フレーム: scene.Update の後、SetTargetTransforms / Update の前に呼ぶ
+D3DXMATRIX pcBones[128], npcBones[128];
+const int pcBoneCount = pcInst ? pcInst->GetBoneModelMatrices( pcBones, 128 ) : 0;
+const int npcBoneCount = npcInst ? npcInst->GetBoneModelMatrices( npcBones, 128 ) : 0;
+effects.SetTargetBoneMatrices( true, pcBones, pcBoneCount );
+effects.SetTargetBoneMatrices( false, npcBones, npcBoneCount );
+```
+
+- `SetTargetModelDat( targetIsPc, relDatPath )`: 対象モデル（`true` = PC、`false` = NPC）の変換用モデルベース DAT を設定します。DAT 内の type-0x29 ボーンチャンクの変換テーブル（128 エントリ）と外部値を読み込みます。`NULL` / 空文字列で解除、同じパスなら何もしません。失敗時は `cfg.onLog( Warning, ... )` を通知して `Result{ false, message }` を返します。
+- `SetTargetBoneMatrices( targetIsPc, boneModelMatrices, boneCount )`: 対象モデルの現在ポーズのモデル空間ボーン行列をスロットへ設定します。`boneCount` は 0〜128 にクランプ、`NULL` または `boneCount <= 0` でスロットを解除します。`Update()` の前に毎フレーム呼んでください。
+- フォールバック: その側のモデル DAT が未読込、またはスロットが未設定の間は組み込み既定 `'tar '` コンテキスト（旧挙動）へフォールバックします。準備済みでスロット番号が範囲外の場合は単位変換になります。
+- 参照する対象側: Effect タブのインスタンスは `targetIsPc`（アビリティー／アイテム = PC、その他 = NPC）の側を使います。Effect タブの op `0x3C` ターゲットスケジュールのサブツリーは PC 側のコンテキストへ切り替わります。モデルスケジュールエフェクトの PC／NPC スロットは各スロットの側を使い、スロット内の `0x3C` サブツリーもスロット側を維持します。
+
 ### ターゲットスケジュール（PC ベース DAT）
 
 ```cpp
@@ -393,11 +417,11 @@ if ( pcAsset ) {
 }
 ```
 
-- タイムライン op `0x3C`（`shwh` 等）のターゲットスケジュールは常時有効です（AltanaView の "Play target's schedules" ON 相当）。解決順は **ターゲットスケジュール DAT の type-7 → 共有 `ROM\0\0.DAT` の type-7** で、どちらにも無ければ no-op です。ターゲット DAT 未設定時は共有 DAT のみ参照します。Effect タブのエフェクトでは `0x3C` の後もメインタイムラインを継続し、本体パーティクル（例: ファイアの炎）もカテゴリに応じた対象モデルへ描画します。モデルスケジュールスロットの `0x3C` は従来どおりタイムラインを終端します。
-- 見つかった場合はサブスケジュールを生成します。Effect タブのエフェクトでは親タイムラインを終了せず、続く命令も実行します（本体グループ生成や 0x03 サブスケジュール、例: ファイアの炎・ケアルの `tgt0`）。モデルスケジュールスロットでは従来どおり親タイムラインを終端（done）とし、以降はサブスケジュールが進行します。親 done 後も毎フレーム更新を継続します。サブ内の op `0x03` は参照元ファイル（ターゲット DAT または共有 DAT）→ 共有 DAT の順で解決されます。ターゲット DAT の type `0x20` テクスチャもキャッシュに登録されます。
+- タイムライン op `0x3C`（`shwh` 等）のターゲットスケジュールは常時有効です（AltanaView の "Play target's schedules" ON 相当）。解決順は **ターゲットスケジュール DAT の type-7 → 共有 `ROM\0\0.DAT` の type-7** で、どちらにも無ければ no-op です。ターゲット DAT 未設定時は共有 DAT のみ参照します。Effect タブのエフェクトでは `0x3C` の後いったんメインタイムラインを保留し、ホストが `ResolveTargetScheduleHolds( delaySeconds )` を呼んで指定した秒数の経過後に続きの命令を実行します。保留中も `0x3C` のターゲットスケジュールは更新を続けます。モデルスケジュールスロットの `0x3C` は従来どおりタイムラインを終端します。
+- 見つかった場合はサブスケジュールを生成します。Effect タブのエフェクトでは親タイムラインを保留し、`ResolveTargetScheduleHolds` で指定した時間後に続く命令（本体グループ生成や 0x03 サブスケジュール、例: ファイアの炎・ケアルの `tgt0`）を実行します。保留は内部の 1/60 固定ステップで進み、`delaySeconds <= 0` なら次フレームからそのまま続行します。モデルスケジュールスロットでは従来どおり親タイムラインを終端（done）とし、以降はサブスケジュールが進行します。親 done 後も毎フレーム更新を継続します。サブ内の op `0x03` は参照元ファイル（ターゲット DAT または共有 DAT）→ 共有 DAT の順で解決されます。ターゲット DAT の type `0x20` テクスチャもキャッシュに登録されます。
 - 異なるパスへ変更する場合、`SetTargetScheduleDat` は旧 DAT を参照するサブスケジュールが残らないよう**先に Effect タブの再生中の全エフェクトを解除**してから切り替えます（PC／NPC のモデルスケジュールスロットは停止しません）。同じパスなら何もしません（再生中を維持）。`NULL` / 空文字列で解除します（このときも先に Effect タブの全エフェクトを解除）。
 - 読み込み失敗時は `cfg.onLog( Warning, "Failed to load target schedule DAT: ..." )` を通知し `Result{ false, message }` を返します。ターゲットスケジュールは無効（共有 DAT のみ）となり、エフェクト本体は通常再生できます。
-- `Update()` の後に `TakeTargetScheduleEvents()` を呼ぶと、前回呼び出し以降に op `0x3C` で開始されたターゲットスケジュール名（4 文字、例: `"shwh"`）の一覧を取得できます（取得と同時にキューはクリア）。ModelTest はこれを使って PC モデルの同名スケジュールを非ループで 1 回再生します（最終ポーズを保持）。ホストでも同じように `pcInst->animation().Play( name, { pcScheduleSet, false, 1.0f, true } )` で PC モーション・エフェクトを同期できます。モデルスケジュールエフェクト（下記）の `0x3C` で開始されたものも同じキューに記録されます。
+- `Update()` の後に `TakeTargetScheduleEvents()` を呼ぶと、前回呼び出し以降に op `0x3C` で開始されたターゲットスケジュール名（4 文字、例: `"shwh"`）の一覧を取得できます（取得と同時にキューはクリア）。ModelTest はこれを使って PC モデルの同名スケジュールを非ループで 1 回再生します（最終ポーズを保持）。続けて `ResolveTargetScheduleHolds( delaySeconds )` を呼ぶと、Effect タブのインスタンスの `0x3C` による保留を解除します。ModelTest は開始に成功した PC ターゲットスケジュールのモーション尺（`pcInst->animation().GetDuration()`、例: ファイアの `shbk` は 3.016667 秒）を渡し、詠唱モーションが終わってから本体パーティクルが再生されるようにしています。ホストでも同じように `pcInst->animation().Play( name, { pcScheduleSet, false, 1.0f, true } )` で PC モーション・エフェクトを同期し、その尺を渡してください。モデルスケジュールエフェクト（下記）の `0x3C` で開始されたものも同じキューに記録されます。
 
 ### モデルスケジュールエフェクト（PC／NPC の Schedule 再生）
 
@@ -425,7 +449,7 @@ effects.StopScheduleEffect( true );    // PC スロットを停止（NPC は fal
   - 通過後に対象スロットを停止して、カタログの `sourceDat`（空なら `baseDat`）の DAT を直接読み込みます。PC `(Battle)` 専用 Schedule は `sourceDat = ROM\10\0.DAT` で音声チャンク等を解決します。読み込み・構築に失敗した場合は対象スロットを停止したまま `"Failed to load schedule effect: <DAT> <schedule>"` を返します。
 - `StopScheduleEffect( targetIsPc )` は指定スロットのエフェクトを破棄します（音声も停止）。未初期化・再生なしでも安全です。`Shutdown` でも両スロットは停止します。
 - Effect タブとの独立性: スロットは `GetActiveEffects` に現れず、同時再生数（`kMaxActiveEffects` = 8 件）にも数えません。`RemoveEffect` / `RemoveAllEffects` / `RestartAllEffects` / `SetEffectSchedule`・カテゴリ切替・`SetTargetScheduleDat`（PC ベース DAT の差し替え）では停止しないため、Effect タブの再生と PC／NPC の Schedule 再生を同時に行えます。
-- 追従行列: PC スロットは `SetTargetTransforms` の `pcWorld`、NPC スロットは `npcWorld` に描画されます。スロット内の `0x3C` サブスケジュールも同じスロットの行列を使います。API にカテゴリ判定・ボーン指定はないので、ホストが `pcInst` の Transform（または Bone）行列を渡してください。ModelTest は Effect タブの Bone コンボで選んだボーン（Root (Transform) またはボーン番号、範囲外は Root）の行列を `SetTargetTransforms` に渡すため、PC／NPC スロットの Schedule エフェクトも同じ Bone コンボに追従します。
+- 追従行列: PC スロットは `SetTargetTransforms` の `pcWorld`、NPC スロットは `npcWorld` に描画されます。スロット内の `0x3C` サブスケジュールも同じスロットの行列を使います。API にカテゴリ判定・ボーン指定はないので、ホストが `pcInst` の Transform（または Bone）行列を渡してください。ModelTest は PC／NPC それぞれのモデルのルート Transform（`ModelInstance::GetWorldMatrix()`）を `SetTargetTransforms` に渡します（Effect タブの Bone コンボは廃止。胴ボーン発生位置は対象モデル別変換コンテキスト `SetTargetModelDat` / `SetTargetBoneMatrices` で処理します）。
 - op `0x3C` の解決: スロット再生では、まず自モデルのベース DAT の type-7 → 共有 `ROM\0\0.DAT` の type-7 の順で解決し、どちらにも無い場合のみ `SetTargetScheduleDat` で設定されたターゲットスケジュール DAT（未設定なら共有のみ）を参照し、それでも無ければ no-op です。子サブスケジュールにも同じ解決モードが継承されます。
 - op `0x57` の解決: スロット再生（`targetScheduleOwnFile = true`）では、`0x03` と同様にタイムラインを継続したままサブスケジュールを生成します。探索順は自モデルのベース DAT（`sourceDat` を含む読み込み DAT）の type-7 → PC スロットの場合は `SetScheduleContextDats` で設定したコンテキスト DAT（PC のロード済みパーツ／武器 DAT）の type-7 → 共有 `ROM\0\0.DAT` の type-7 です（例: NPC `ati0` の `0x57 skaz` → モデル DAT 内の type-7 `skaz` → `0x0A skaz` → type-`0x3D` チャンクの soundNo で発音。PC `gur1` の `0x57 sdam` はロード済み胴 DAT 等から解決）。Effect タブの `0x57` は従来どおり `worldContext` のみ参照します。
 - `SetScheduleContextDats( relDatPaths, count )`: PC モデルスケジュールの `0x57` 用コンテキスト DAT を差し替えます。既存の PC スロットを停止してから読み込み直します。`count <= 0` または NULL でクリア。読み込めた DAT が 0 件の場合は失敗を返します。ModelTest は `PcLoadout` のパーツ／武器 DNO から構築した相対 DAT パスを起動時と PC 再読込時に設定します。
@@ -475,6 +499,13 @@ void Frame( app::AppRenderer& renderer, ewhm::Scene& scene, ewhm::EffectSystem& 
         npcTarget = npcInst->GetWorldMatrix();
     effects.SetTargetTransforms( pcTarget, npcTarget );
 
+    // 対象モデルの現在ポーズのモデル空間ボーン行列（対象モデル別変換コンテキストのスロット）
+    D3DXMATRIX pcBones[128], npcBones[128];
+    const int pcBoneCount = pcInst ? pcInst->GetBoneModelMatrices( pcBones, 128 ) : 0;
+    const int npcBoneCount = npcInst ? npcInst->GetBoneModelMatrices( npcBones, 128 ) : 0;
+    effects.SetTargetBoneMatrices( true, pcBones, pcBoneCount );
+    effects.SetTargetBoneMatrices( false, npcBones, npcBoneCount );
+
     D3DXMATRIX view, proj;
     renderer.GetViewProj( &view, &proj );
     effects.SetViewProj( view, proj );    // Update より前に毎フレーム呼ぶ
@@ -503,6 +534,7 @@ void Frame( app::AppRenderer& renderer, ewhm::Scene& scene, ewhm::EffectSystem& 
 - **device / context の所有権**: device / context はホストが所有し、`Initialize` から `Shutdown` まで有効である必要があります。
 - **同時再生数・配置**: Effect タブのインスタンスの同時再生は最大 `kMaxActiveEffects`（8）件です（PC／NPC のモデルスケジュールスロットは別枠）。既定の描画ルート行列は単位行列（ワールド原点）で、`SetTargetTransforms` で渡した PC / NPC の行列（Transform またはボーン行列）へカテゴリ別に追従します（スロットは PC スロット = PC 行列、NPC スロット = NPC 行列）。
 - **ターゲットスケジュール**: 常時有効です。PC ベースモデル DAT にしか無いスケジュール（`shwh` 等）は `SetTargetScheduleDat` で PC ベース DAT を設定しないと再生されません（共有 DAT のみ参照）。
+- **対象モデル別変換コンテキスト**: モデルベース DAT の type-0x29 ボーンチャンクが無い・読み込めない場合や、`SetTargetBoneMatrices` 未設定の間は組み込み既定 `'tar '` コンテキストへフォールバックします（旧挙動）。ホストはモデル再読込時に `SetTargetModelDat` を更新し、毎フレーム `SetTargetBoneMatrices` を呼ぶ必要があります。
 - **モデルスケジュールエフェクト**: PC／NPC 各 1 スロットで、Effect タブの同時再生数（8 件）とは別枠です。事前生成カタログが必要で、カタログに無い・`effectPlayable = false` の Schedule はエフェクトなし（モーションのみ）になります。スロットの `0x3C` はまず自モデルのベース DAT → 共有 `ROM\0\0.DAT` の順で解決し、どちらにも無い場合のみ `SetTargetScheduleDat` で設定されたターゲットスケジュール DAT（未設定なら共有のみ）を参照し、それでも無ければ no-op です。スロットの `0x57` は自モデルのベース DAT（`sourceDat` 含む）の type-7 → PC スロットの場合は `SetScheduleContextDats` のコンテキスト DAT → 共有 `ROM\0\0.DAT` の順で解決します。
 - **描画対象**: 4面図・シャドウパスにはエフェクトは描画されません。
 
@@ -606,7 +638,7 @@ ewhm::Result r3 = ewhm::ExportX( *asset, "out\\model.x", ewhm::MotionSet::Defaul
 
 - **描画はホストの責務**: `EwhM_Core` / `EwhM_Scenario` / `EwhM_Export` は描画 API に依存せず、GPU リソースも作成しません。DX11 レンダラは `ModelTest` の `src/app/render/` にある参照実装（`AppRenderer`）をソースごと取り込んで利用するか、ホストで実装します。`EwhM_Effect` はホストから渡された device / context に描画しますが、device・スワップチェーン・レンダーターゲットの管理はホスト側です。
 - **単一スレッド**: `ModelAsset` の読込・`EnsureMotionSet` を含め、ライブラリは単一スレッドからの呼び出しを前提とします。`EffectSystem` もメインスレッド（UI / D3D スレッド）からのみ呼び出し、同時に 1 インスタンスだけ使用します。
-- **エフェクトの制約**: 同時再生は最大 8 件（`EffectSystem::kMaxActiveEffects`）です。エフェクトはカテゴリに応じて PC（`アビリティー` / `アイテム`）または NPC（その他）の描画ルート行列に追従し、ボーン追従はホストが `ModelInstance::GetBoneWorldMatrix` の結果を `SetTargetTransforms` に渡して行います。op `0x3C` のターゲットスケジュールは常時有効で、PC ベースモデル DAT（`ModelAsset::GetBaseDatPath`）を `SetTargetScheduleDat` に設定します。音声は ON 固定（ミュート UI なし）で、XAudio2 初期化失敗時は警告ログのみで無音継続します。詳細は [docs/api/EwhM_Effect.md](api/EwhM_Effect.md) を参照してください。
+- **エフェクトの制約**: 同時再生は最大 8 件（`EffectSystem::kMaxActiveEffects`）です。エフェクトはカテゴリに応じて PC（`アビリティー` / `アイテム`）または NPC（その他）の描画ルート行列に追従し、ボーン追従はホストが `ModelInstance::GetBoneWorldMatrix` の結果を `SetTargetTransforms` に渡して行います。op `0x3C` のターゲットスケジュールは常時有効で、PC ベースモデル DAT（`ModelAsset::GetBaseDatPath`）を `SetTargetScheduleDat` に設定します。対象モデル別変換コンテキストは、同じく `ModelAsset::GetBaseDatPath` の type-0x29 チャンクを `SetTargetModelDat` に、毎フレームの `ModelInstance::GetBoneModelMatrices` を `SetTargetBoneMatrices` に渡して使います（未設定時は既定 `'tar '` へフォールバック）。音声は ON 固定（ミュート UI なし）で、XAudio2 初期化失敗時は警告ログのみで無音継続します。詳細は [docs/api/EwhM_Effect.md](api/EwhM_Effect.md) を参照してください。
 - **メッセージボックスを出さない**: 失敗は `Result` と `EngineConfig::onLog` で通知します。
 - **モデルアセットの共有と不変性**: 焼き込み済み頂点・テクスチャ・モーションライブラリは `ModelAsset` が保持し、複数の `ModelInstance` で共有できます。装備変更などは新しい `ModelAsset` を読み込んで `Scene::ReplaceAsset` で差し替えます。
 - **モーションブレンドなし**: v1 は単一モーションの再生・ループ・シークのみです（ハード切替）。
@@ -618,10 +650,10 @@ ewhm::Result r3 = ewhm::ExportX( *asset, "out\\model.x", ewhm::MotionSet::Defaul
 
 2026-12-28 時点で移行フェーズ1〜5、Palladium エフェクト統合（第2段階: 複数同時再生・モデル追従・ターゲットスケジュール）、モデル別・Schedule 別エフェクト事前生成（第3段階）が完了しています。
 
-- `EwhM_Core`: モデル・モーション読込、公開 API（`EngineConfig` / `ModelAsset` / `ModelInstance` / `AnimationPlayer` / `Scene`）、描画用データビュー、`ParseDno` / `FormatDno`、`ModelAsset::GetBoneParent` / `GetBaseDatPath`、`ModelInstance::GetBoneWorldMatrix`。
+- `EwhM_Core`: モデル・モーション読込、公開 API（`EngineConfig` / `ModelAsset` / `ModelInstance` / `AnimationPlayer` / `Scene`）、描画用データビュー、`ParseDno` / `FormatDno`、`ModelAsset::GetBoneParent` / `GetBaseDatPath`、`ModelInstance::GetBoneWorldMatrix` / `GetBoneModelMatrices`。
 - `EwhM_Scenario`: 最小 JSON 入出力、`Scenario`、`ScenarioRunner`。
 - `EwhM_Export`: `ExportFbx` / `ExportMqo` / `ExportX` とテクスチャ PNG（GPU 非依存）。
-- `EwhM_Effect`: Palladium エフェクトエンジン（DX11）の取り込み、ハンドルベースの複数インスタンス公開 API（`EffectSystem`、最大 8 件）、カテゴリ別モデル追従（`SetTargetTransforms`）、ターゲットスケジュール（`SetTargetScheduleDat`、op `0x3C` 常時有効）、XAudio2 音声再生（複数同時再生）、モデルスケジュールエフェクト（`LoadScheduleEffectList` / `AppendScheduleEffectList` / `GetScheduleEffectCount` / `GetScheduleEffect` / `FindScheduleEffect` / `StartScheduleEffect` / `StopScheduleEffect`、`ScheduleEffectEntryInfo`、PC／NPC スロット、`targetScheduleOwnFile` による own-file `0x3C` 解決）。
+- `EwhM_Effect`: Palladium エフェクトエンジン（DX11）の取り込み、ハンドルベースの複数インスタンス公開 API（`EffectSystem`、最大 8 件）、カテゴリ別モデル追従（`SetTargetTransforms`）、対象モデル別変換コンテキスト（`SetTargetModelDat` / `SetTargetBoneMatrices`、type-0x29 ボーンチャンク＋モデル空間ボーン行列、未設定時は既定 `'tar '` へフォールバック）、ターゲットスケジュール（`SetTargetScheduleDat`、op `0x3C` 常時有効）、XAudio2 音声再生（複数同時再生）、モデルスケジュールエフェクト（`LoadScheduleEffectList` / `AppendScheduleEffectList` / `GetScheduleEffectCount` / `GetScheduleEffect` / `FindScheduleEffect` / `StartScheduleEffect` / `StopScheduleEffect`、`ScheduleEffectEntryInfo`、PC／NPC スロット、`targetScheduleOwnFile` による own-file `0x3C` 解決）。
 - `ModelTest`: UI と `AppRenderer`（`src/app/`、`src/app/render/`、`src/app/shaders/`）。旧モデル内部アクセスとグローバル状態は除去済み。操作パネルに Effect タブ（カテゴリ / エフェクト一覧の複数選択 / Bone / Schedule / Reset / 停止 / ステータス）を追加。PC／NPC タブの Schedule 再生でカタログに基づくスケジュールエフェクトをモーションと同時再生。
 - `samples/ScenarioSample` と `samples/scenario.json` で複数モデルの同時表示とシナリオ再生を検証できます（ScenarioSample は `EwhM_Effect` をリンクしません）。
 

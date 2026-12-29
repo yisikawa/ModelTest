@@ -124,10 +124,33 @@ public:
     // 先に全アクティブエフェクトを解除する。
     Result SetTargetScheduleDat(const char* relDatPath);
 
+    // 対象モデル（PC / NPC）の変換用モデルベース DAT（ffxiDir 相対パス）を設定する。
+    // DAT 内の type 0x29 ボーンチャンクから Altana 変換テーブル（128 エントリ）と
+    // 外部値を取得し、対象別のグループ変換（例: 黒魔法ファイアの胴ボーン基準の発生位置）
+    // に使う。PC はカテゴリ「アビリティー」「アイテム」と Effect タブの 0x3C
+    // ターゲットスケジュール、NPC はそれ以外のカテゴリーとモデルスケジュールの NPC
+    // スロットが参照する。NULL/空で解除（組み込み既定 'tar ' コンテキストへフォールバック）。
+    Result SetTargetModelDat(bool targetIsPc, const char* relDatPath);
+
+    // 対象モデルの現在ポーズのモデル空間ボーン行列（ボーン番号順、最大 128）を設定する。
+    // SetTargetModelDat で読み込んだ変換テーブルのスロット（ボーン番号）に対応し、
+    // 胴ボーン等を基準とするグループ変換の発生位置に使う。Update() の前に毎フレーム呼ぶ。
+    // NULL または boneCount <= 0 でスロットを解除する（既定コンテキストへフォールバック）。
+    void SetTargetBoneMatrices(bool targetIsPc, const D3DXMATRIX* boneModelMatrices, int boneCount);
+
     // 前回の呼び出し以降に op 0x3C が開始したターゲットスケジュール名（4 文字。
     // 例: "shwh"）を開始順に返し、キューをクリアする。Update 後にメインスレッド
     // から呼ぶこと（スレッドセーフではない）。
     std::vector<std::string> TakeTargetScheduleEvents();
+
+    // Effect タブのインスタンスが op 0x3C でターゲットスケジュールを開始した後、
+    // 後続のタイムライン命令（魔法本体のパーティクル等）を delaySeconds 秒間保留する。
+    // Update() の後、TakeTargetScheduleEvents() で 0x3C イベントを受け取った直後に呼ぶ。
+    // 同じ Update で複数インスタンスが 0x3C を実行した場合はすべてに同じ値が適用される。
+    // delaySeconds <= 0 なら次フレームからそのまま続行する（保留しない）。
+    // 保留中も既存のグループ・サブスケジュール（0x3C のターゲットスケジュール含む）は更新を続ける。
+    // モデルスケジュールスロット（StartScheduleEffect）には影響しない。
+    void ResolveTargetScheduleHolds(float delaySeconds);
 
     // 毎フレーム: 更新前に呼ぶ。RH の view/proj（ModelTest と同一）を渡す
     void SetViewProj(const D3DXMATRIX& view, const D3DXMATRIX& proj);

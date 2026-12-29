@@ -19,6 +19,7 @@
 第3段階（モデル別・Schedule 別エフェクト事前生成）で以下に対応しました。
 
 - **モデルスケジュールエフェクト**: PC／NPC モデルのベース DAT の type-7 Schedule を再生する専用スロット（PC 用／NPC 用の 2 スロット）と、その事前生成カタログ（`ScheduleEffectEntryInfo`）を追加しました。Effect タブの一覧・インスタンスとは独立して動作します。
+- **対象モデル別変換コンテキスト**: 対象モデルのベース DAT の type-0x29 ボーンチャンクから Altana 変換テーブルと外部値を読み込み、ホストが毎フレーム渡す現在ポーズのモデル空間ボーン行列をスロットとして使います（`SetTargetModelDat` / `SetTargetBoneMatrices`）。黒魔法ファイア等の魔法本体が対象モデルの胴ボーン基準の位置から発生します。未設定時は従来の組み込み既定 `'tar '` コンテキストへフォールバックします。
 
 ---
 
@@ -104,7 +105,7 @@ void   Shutdown();
   - device / context が `nullptr`、`cfg.ffxiDir` が空・長すぎる、レンダラ初期化失敗、または同時に 2 個目の `EffectSystem` を初期化しようとした場合は `Result{ false, message }` を返します。
   - XAudio2 の初期化失敗は致命的ではありません。`cfg.onLog( Warning, "XAudio2 initialization failed; continuing without sound" )` を通知し、成功として無音で継続します。
   - 呼び出し元（通常は UI）スレッドを STA にするため、`Initialize` は音声初期化の前に `CoInitializeEx( NULL, COINIT_APARTMENTTHREADED )` を呼びます。これにより `InitSoundDS` 内の MTA 初期化は `RPC_E_CHANGED_MODE` で失敗し、XAudio2 はこの STA 上で動作します（MTA スレッド上ではシェルダイアログ等がブロックするため）。`Shutdown` では、`Initialize` がこのインスタンス自身で初期化を所有した場合（`CoInitializeEx` が成功した場合）にのみ `CoUninitialize` を呼びます（呼び出し元が既に別のモードで初期化済みの場合は呼びません）。
-- `Shutdown`: 再生中の全エフェクト（Effect タブのインスタンスと PC／NPC スケジュールスロット）を破棄（音声のデコードスレッド停止を含む）→ ターゲットスケジュール DAT の解放 → ターゲット行列を単位行列へ戻す → テクスチャキャッシュ・XAudio2 解放 → 本インスタンスが初期化を所有していれば COM 解放（`CoUninitialize`）→ エフェクトレンダラ解放 → 一覧・内部状態クリアを行います。**device / context を解放する前に呼んでください。** エフェクト未再生・未初期化でも安全です。`Shutdown` 後に再度 `Initialize` できます。`Shutdown` では Effect タブの一覧（`effect_renew.txt`）はクリアされますが、スケジュールエフェクトカタログ（`LoadScheduleEffectList` / `AppendScheduleEffectList` で読み込んだ内容）はクリアされず、`Shutdown` → `Initialize` をやり直しても保持されます（変更する場合は明示的に再読み込みしてください）。
+- `Shutdown`: 再生中の全エフェクト（Effect タブのインスタンスと PC／NPC スケジュールスロット）を破棄（音声のデコードスレッド停止を含む）→ ターゲットスケジュール DAT と対象モデル変換コンテキスト DAT の解放 → ターゲット行列を単位行列へ戻す → テクスチャキャッシュ・XAudio2 解放 → 本インスタンスが初期化を所有していれば COM 解放（`CoUninitialize`）→ エフェクトレンダラ解放 → 一覧・内部状態クリアを行います。**device / context を解放する前に呼んでください。** エフェクト未再生・未初期化でも安全です。`Shutdown` 後に再度 `Initialize` できます。`Shutdown` では Effect タブの一覧（`effect_renew.txt`）はクリアされますが、スケジュールエフェクトカタログ（`LoadScheduleEffectList` / `AppendScheduleEffectList` で読み込んだ内容）はクリアされず、`Shutdown` → `Initialize` をやり直しても保持されます（変更する場合は明示的に再読み込みしてください）。
 
 ### エフェクト一覧
 
@@ -141,7 +142,7 @@ std::string GetSelectedSchedule( EffectHandle handle ) const;
   - 失敗（DAT 読込失敗 `"Failed to load effect DAT: ..."`・スケジュール不一致 `"Schedule not found: ..."`・構築失敗 `"Failed to load effect: ..."`）時はインスタンスを追加せず `Result{ false, message }` を返します。他の再生中インスタンスには影響しません。
   - 成功時は `0` より大きいハンドルを割り当て、`outHandle` が `nullptr` でなければ書き出します（`outHandle` に `nullptr` を渡してもよい）。カテゴリ名から追従先 `targetIsPc` を決定します（「ターゲット行列」参照）。
 - `SetEffectSchedule`: 指定ハンドルのインスタンスを同じ `effectIndex`・指定スケジュールで先頭から再ロードします（ハンドルは維持）。ハンドルが存在しない場合は `Result{ false, "Effect handle not found" }`。再読込に失敗した場合はそのインスタンスを除去し、`Result{ false, message }` を返します。
-- `RestartEffect`: 指定ハンドルのインスタンスを現在の `effectIndex`・選択中スケジュールで先頭から再生し直します（UI の Reset に相当）。ハンドル不正時は `"Effect handle not found"`。再読込に失敗した場合はそのインスタンスを除去して失敗を返します。
+- `RestartEffect`: 指定ハンドルのインスタンスを現在の `effectIndex`・選択中スケジュールで先頭から再生し直します。ハンドル不正時は `"Effect handle not found"`。再読込に失敗した場合はそのインスタンスを除去して失敗を返します。
 - `RestartAllEffects`: 再生中の全インスタンスを生成順に再構築します（スケジュールは維持）。再構築に失敗したインスタンスは除去し、1 件でも失敗があれば最初のエラーを `Result{ false, message }` で返します（成功分は再構築済み）。再生中が 0 件なら成功（`ok = true`）を返します。
 - `RemoveEffect`: 指定ハンドルのインスタンスを破棄します。存在しないハンドルなら何もしません。破棄に伴いそのエフェクトの音声も停止します。再生中が 0 件になった時点でテクスチャキャッシュ（および x64 版の内部ポインタテーブル）をクリアしますが、他のインスタンスのハンドルは無効化しません。
 - `RemoveAllEffects`: 再生中の全インスタンスを破棄し、テクスチャキャッシュ・内部ポインタテーブル・共有デバッグログをクリアします（PC／NPC スケジュールスロットは停止せず、スロットが再生中ならテクスチャキャッシュ等も保持します）。ターゲットスケジュール DAT とターゲット行列は保持します。何度呼んでも安全です。
@@ -189,7 +190,8 @@ void   StopScheduleEffect( bool targetIsPc );
   - `SetTargetScheduleDat`（パス変更・解除）でも停止しません。
   - `Shutdown` ですべて停止・破棄されます。
   - `Update( dtSeconds )` は Effect タブのインスタンスと同じ 1/60 秒固定ステップで PC／NPC スロットも進めます。`Render()` は Effect タブのインスタンスを生成順に描画した後、PC スロット → NPC スロットの順に描画します。
-- **追従行列**: PC スロット（`targetIsPc = true`）は `SetTargetTransforms` の `pcWorld`、NPC スロット（`false`）は `npcWorld` を描画ルート行列に使います。スロット内の `0x3C` サブスケジュールツリー（`targetUsesPc`）も含め、常にスロットの行列を使います（NPC モデル Schedule 内の `0x3C` サブツリーも NPC の行列）。API にカテゴリ判定はありません。ホストがスロットに対応するモデルの Transform／ボーン行列を渡します（ボーン番号が範囲外なら Root にフォールバック）。ModelTest は Effect タブの Bone コンボで選んだボーン（Root (Transform) またはボーン番号、範囲外は Root）の行列を PC／NPC 共通で `SetTargetTransforms` に渡すため、PC／NPC スロットのモデル Schedule エフェクトも Effect タブと同じ Bone コンボに追従します。
+- **追従行列**: PC スロット（`targetIsPc = true`）は `SetTargetTransforms` の `pcWorld`、NPC スロット（`false`）は `npcWorld` を描画ルート行列に使います。スロット内の `0x3C` サブスケジュールツリー（`targetUsesPc`）も含め、常にスロットの行列を使います（NPC モデル Schedule 内の `0x3C` サブツリーも NPC の行列）。API にカテゴリ判定はありません。ホストはスロットに対応するモデルの行列を渡します（任意の行列を渡せます。ボーン追従させたい場合は `ModelInstance::GetBoneWorldMatrix` の結果を渡し、範囲外なら Root にフォールバックしてください）。ModelTest は Effect タブの Bone コンボを廃止し、PC／NPC それぞれのモデルのルート Transform（`ModelInstance::GetWorldMatrix()`）を `SetTargetTransforms` に渡します。Effect タブのエフェクトだけでなく PC／NPC スロットのモデル Schedule エフェクトも同じ行列に追従します。
+- **変換コンテキスト**: スロットのエフェクトも、PC スロットは PC の、NPC スロットは NPC の対象モデル別変換コンテキスト（`SetTargetModelDat` / `SetTargetBoneMatrices`）を使います。スロット内の `0x3C` サブスケジュールツリーもスロット側のコンテキストを維持します（Effect タブの 0x3C サブが PC コンテキストへ切り替わるのとは異なります）。
 
 ### ターゲット行列（モデルへの追従）
 
@@ -206,6 +208,29 @@ void SetTargetTransforms( const D3DXMATRIX& pcWorld, const D3DXMATRIX& npcWorld 
 - ホストは PC・NPC 両方の行列を毎フレーム渡します。モデルのルートに追従させる場合は `ModelInstance::GetWorldMatrix()`、ボーンに追従させる場合は `ModelInstance::GetBoneWorldMatrix( boneIndex, &m )` の結果を渡します。ボーン番号がそのモデルの範囲外なら Root（`GetWorldMatrix()`）にフォールバックしてください。対象モデルが無い側は単位行列を渡します。
 - 同時表示の有無で処理は変わりません（NPC が原点にある単一表示でも NPC 向けエフェクトは NPC の Transform に追従し、PC 向けは PC に追従します）。
 
+### 対象モデル別変換コンテキスト（胴ボーン発生位置）
+
+```cpp
+Result SetTargetModelDat( bool targetIsPc, const char* relDatPath );
+void   SetTargetBoneMatrices( bool targetIsPc, const D3DXMATRIX* boneModelMatrices, int boneCount );
+```
+
+FFXI エフェクトのグループ変換（グループ発生位置の基準行列）は、AltanaView の変換コンテキスト（128 エントリの変換テーブル + 外部値 + モデル空間ボーン行列スロット）で決まります。このコンテキストを PC / NPC の対象モデルごとに設定する API です。黒魔法ファイア等の魔法本体グループが、従来の固定 Taru オフセット／足元ではなく対象モデルの胴ボーン基準の位置から発生します。
+
+- **`SetTargetModelDat( targetIsPc, relDatPath )`**: 対象モデル（`targetIsPc = true` なら PC、`false` なら NPC）の変換用モデルベース DAT を `ffxiDir` 基準の相対パスで設定します。DAT 内の最初の type-0x29 ボーンチャンク（`chunk+0x12` の u16 ボーン数、`chunk+0x18 + count*0x1e` の 128 × 0x1a バイト変換テーブル、`table+0xD00` の float 外部値）からテーブルと外部値を取得します。
+  - `NULL` / 空文字列: その側の設定を解除し、成功（`ok = true`）を返します。
+  - 同じパスがすでに読み込み済み: 何もせず成功を返します。
+  - 読み込み失敗（ファイルが開けない、type-0x29 チャンクが無い・サイズ不足等）: その側の設定を解除し、`cfg.onLog( Warning, "Failed to load target model DAT for transform context: ..." )` を通知して `Result{ false, message }` を返します。エフェクト本体は通常どおり再生できます。
+  - 未初期化時は `Result{ false, "EffectSystem is not initialized" }` を返します。
+  - 読み込み時にスロットは変更しません（スロットは `SetTargetBoneMatrices` で設定します）。`Shutdown` で両側とも解除されます。
+- **`SetTargetBoneMatrices( targetIsPc, boneModelMatrices, boneCount )`**: 対象モデルの現在ポーズのモデル空間ボーン行列（`ModelInstance::GetBoneModelMatrices` の結果。インスタンスのワールド変換は含まない）をボーン番号順に設定します。`boneCount` は 0〜128 にクランプされ、`boneModelMatrices` が `NULL` または `boneCount <= 0` ならスロットを 0 にします。`Update()` の前に毎フレーム呼んでください。未初期化時は何もしません。
+- **フォールバック**: その側のモデル DAT が未読込、またはスロットが 0（ボーン行列未設定）の間、グループ変換は既存の組み込み既定 `'tar '` コンテキスト（Taru 93 ボーン、外部値 -1.04）へフォールバックします。準備済みでスロット番号が範囲外の場合は既定へは戻さず、単位変換になります。
+- **参照する対象側**:
+  - Effect タブのインスタンス: カテゴリ「アビリティー」「アイテム」（`targetIsPc = true`）は PC コンテキスト、それ以外は NPC コンテキストを使います。
+  - Effect タブの op `0x3C` で生成したターゲットスケジュールのサブスケジュールツリー: 描画行列と同じく PC 対象の行動として **PC コンテキスト** を使います（その子孫の `0x03` / `0x57` / `0x3B` も継承します）。
+  - モデルスケジュールエフェクトの PC／NPC スロット（`StartScheduleEffect`）: 各スロットの側（PC スロット → PC、NPC スロット → NPC）のコンテキストを使い、スロット内の `0x3C` サブスケジュールツリーも同じ側のコンテキストを維持します。
+- ModelTest は起動時・PC／NPC アセット再読込時に `SetTargetModelDat` を設定し、毎フレーム `ModelInstance::GetBoneModelMatrices` の結果を `SetTargetBoneMatrices` へ渡します。
+
 ### ターゲットスケジュール DAT
 
 ```cpp
@@ -220,7 +245,7 @@ AltanaView の "Play target's schedules" 相当の機能です。タイムライ
   2. 見つからなければ共有 DAT（`ROM\0\0.DAT`）の type-7 チャンクから検索。
   3. どちらにも無ければ no-op（デバッグログに初回のみ not found を記録）。
   - ターゲット DAT 未設定時は 2 のみを検索します。
-  - 見つかった場合はそのファイルを参照元としてサブスケジュールを生成します。Effect タブのエフェクト（`targetScheduleOwnFile = false`）では親タイムラインを終了せず、続く命令（本体パーティクルのグループ生成やサブスケジュール）もそのまま実行します（例: ファイアは `0x3C shbk` の後に炎グループを生成し、ケアルは `0x3C shwh` の後に `tgt0` サブスケジュールを生成します）。モデルスケジュールスロット（`targetScheduleOwnFile = true`）では従来どおり親タイムラインを終端（done）とし、以降はサブスケジュールが進行します（親 done 後もサブは毎フレーム更新されます）。サブスケジュール内の op `0x03` も、サブの参照元ファイル（ターゲット DAT または共有 DAT）→ 共有 DAT の順で解決されます。
+  - 見つかった場合はそのファイルを参照元としてサブスケジュールを生成します。Effect タブのエフェクト（`targetScheduleOwnFile = false`）では親タイムラインを保留し（`targetScheduleHoldPending`）、続く命令（本体パーティクルのグループ生成やサブスケジュール）はホストが `ResolveTargetScheduleHolds( delaySeconds )` を呼ぶまで実行しません（例: ファイアは `0x3C shbk` の後に炎グループを生成し、ケアルは `0x3C shwh` の後に `tgt0` サブスケジュールを生成します。保留中も `0x3C` のターゲットスケジュール等の既存グループ・サブスケジュールは更新を続けます）。Effect タブの `0x3C` サブスケジュールツリーは PC 対象の行動として **PC の対象モデル別変換コンテキスト** を使います（後述の「対象モデル別変換コンテキスト」参照）。モデルスケジュールスロット（`targetScheduleOwnFile = true`）では従来どおり `0x3C` で親タイムラインを終端（done）とし、以降はサブスケジュールが進行します（親 done 後もサブは毎フレーム更新されます）。サブスケジュール内の op `0x03` も、サブの参照元ファイル（ターゲット DAT または共有 DAT）→ 共有 DAT の順で解決されます。
   - ターゲット DAT の type `0x20` テクスチャチャンクはテクスチャキャッシュへ登録されます。要素のテクスチャは、その要素の参照元ファイル → ターゲット DAT → 共有 DAT の順で解決されます。
 - **`relDatPath`**: `EngineConfig::ffxiDir` 基準の相対 DAT パス（例: `ROM\32\58.DAT`）。通常は PC モデルのベース DAT を `ModelAsset::GetBaseDatPath()` で取得して渡します（PC はレースのベースモデル DAT、NPC は本体 DAT）。
 - `NULL` / 空文字列: ターゲットスケジュール DAT を解除します。**先に再生中の全エフェクト（Effect タブのインスタンス）を解除します**（サブスケジュールが旧 DAT のポインタを保持するため）。解除後は Effect タブのエフェクトの `0x3C` は共有 DAT のみ参照します。解除・載せ替えは成功（`ok = true`）を返します。モデルスケジュールエフェクトの PC／NPC スロットは停止しません。スロットの `0x3C` はまず自モデルのベース DAT → 共有 `ROM\0\0.DAT` の順で解決し、どちらにも無い場合のみこのターゲットスケジュール DAT（設定されていれば。解除後は未設定なので共有のみ）を参照し、それでも無ければ no-op です（後述の「モデルスケジュールエフェクト」参照）。
@@ -230,6 +255,7 @@ AltanaView の "Play target's schedules" 相当の機能です。タイムライ
 - 未初期化時は `Result{ false, "EffectSystem is not initialized" }` を返します。
 - ホストは PC モデルの読み込み成功時・PC モデル再読込成功後に `SetTargetScheduleDat( pcAsset->GetBaseDatPath().c_str() )` を呼んでください。
 - **ターゲットスケジュール開始イベント**: op `0x3C` でサブスケジュールの生成に成功したとき、エンジンは 4 文字のスケジュール名（例: `"shwh"`）を内部コールバックで記録します。ホストは `Update()` の後に `TakeTargetScheduleEvents()` を呼び、前回の呼び出し以降に開始された名前の一覧（開始順）を取得・クリアできます。解決に失敗した場合や `targetScheduleEnabled` が無効な場合は記録されません。ModelTest はこのイベントを受けて PC モデルの同名スケジュールを非ループで 1 回再生します（AltanaView と同じく最終ポーズを保持）。
+- **Effect タブの保留解除**: Effect タブのインスタンス（`AddEffect` / `LoadInstance` で生成）は、op `0x3C` でターゲットスケジュールを生成するとタイムラインを保留します。`Update()` の後、`TakeTargetScheduleEvents()` の直後に `ResolveTargetScheduleHolds( delaySeconds )` を呼ぶと、保留中の Effect（サブスケジュール含む）が `delaySeconds` 秒後に後続命令（魔法本体のパーティクル等）を再開します。保留は内部の 1/60 固定ステップで進みます。`delaySeconds <= 0` なら次フレームからそのまま続行します。保留中も既存のグループ・サブスケジュール（`0x3C` のターゲットスケジュール含む）は更新を続けます。モデルスケジュールスロット（`StartScheduleEffect`）には影響しません。ModelTest は開始した PC ターゲットスケジュールのモーション尺（`AnimationPlayer::GetDuration()`、例: `shbk` = 3.016667 秒）を渡し、詠唱モーション終了後に魔法本体を再生します。
 
 ### 更新・描画
 
@@ -238,6 +264,7 @@ void SetViewProj( const D3DXMATRIX& view, const D3DXMATRIX& proj );
 void Update( float dtSeconds );
 void Render();
 std::vector<std::string> TakeTargetScheduleEvents();
+void ResolveTargetScheduleHolds( float delaySeconds );
 const char* GetDebugLog() const;
 ```
 
@@ -247,6 +274,7 @@ const char* GetDebugLog() const;
   - 深度テストはホストの深度バッファを共有するため、モデルとの前後関係が正しく描画されます。
   - モデル・床影の後に呼んでください（`AppRenderer` ではエフェクトパスのコールバックとして呼ばれます）。
 - `TakeTargetScheduleEvents()`: 前回の呼び出し以降に op `0x3C` が開始したターゲットスケジュール名（4 文字、例: `"shwh"`）を開始順に返し、キューをクリアします。`Update()` の後にメインスレッドから呼んでください（スレッドセーフではありません）。モデルスケジュールエフェクト（PC／NPC スロット）の `0x3C` で開始されたものも同じキューに記録されます。返却対象は `Update()` で処理されたイベントのみで、`Shutdown()` / `RemoveAllEffects()` でもキューはクリアされます。
+- `ResolveTargetScheduleHolds( delaySeconds )`: Effect タブのインスタンスが op `0x3C` で保留したタイムラインを、`delaySeconds` 秒後に再開するよう解決します。`Update()` の後、`TakeTargetScheduleEvents()` の直後に呼んでください。同じ Update で複数インスタンスが `0x3C` を実行した場合はすべてに同じ値が適用されます。`delaySeconds <= 0` なら次フレームからそのまま続行します。未初期化・保留なしのときは何もしません。モデルスケジュールスロット（PC／NPC スロット）には影響しません。
 - `GetDebugLog()`: エンジン内部のデバッグログ（ASCII）へのポインタ。全インスタンスで共有され、`RemoveAllEffects()`（および `Shutdown()`）でクリアされます。`AddEffect` ごとにはクリアされません。
 
 ### `AppRenderer` との統合フック
@@ -371,7 +399,6 @@ struct Host {
     std::unique_ptr<ewhm::EffectSystem> effects;
     ewhm::ModelInstance* pcInst = nullptr;    // 対象モデル（無ければ nullptr）
     ewhm::ModelInstance* npcInst = nullptr;
-    int effectBoneIndex = -1;                 // -1: Root (Transform)、0 以上: ボーン番号
 };
 
 // 初期化: renderer.Initialize の後（モデル読み込み後など）に呼ぶ
@@ -406,6 +433,13 @@ void InitEffects( Host& host )
     if ( host.pcInst && host.pcInst->GetAsset() ) {
         host.effects->SetTargetScheduleDat(
             host.pcInst->GetAsset()->GetBaseDatPath().c_str() );
+        // 対象モデル別変換コンテキスト用のモデルベース DAT（type-0x29 チャンク）
+        host.effects->SetTargetModelDat(
+            true, host.pcInst->GetAsset()->GetBaseDatPath().c_str() );
+    }
+    if ( host.npcInst && host.npcInst->GetAsset() ) {
+        host.effects->SetTargetModelDat(
+            false, host.npcInst->GetAsset()->GetBaseDatPath().c_str() );
     }
 
     // モデル・床影の後に effects->Render() を呼んでもらう
@@ -424,6 +458,9 @@ void OnPcReloaded( Host& host )
     // （PC／NPC スケジュールスロットは停止しない）
     host.effects->SetTargetScheduleDat(
         host.pcInst->GetAsset()->GetBaseDatPath().c_str() );
+    // 対象モデル別変換コンテキストも新しいベース DAT に差し替える
+    host.effects->SetTargetModelDat(
+        true, host.pcInst->GetAsset()->GetBaseDatPath().c_str() );
 }
 
 // Effect タブの複数選択: 選択行の集合 = 再生中のインスタンス集合
@@ -463,24 +500,13 @@ void SyncSelection( Host& host, const std::vector<int>& selectedIndices )
     }
 }
 
-// Schedule コンボ変更: フォーカス行のハンドルに対して呼ぶ
-void ChangeSchedule( Host& host, ewhm::EffectHandle handle, std::string_view schedule )
+// Play ボタン（Effect タブ）: 選択中（再生中）の全エフェクトを先頭から再生し直す
+// （行の選択解除による停止は上記 SyncSelection の RemoveEffect で行う）
+void PlaySelectedEffects( Host& host )
 {
-    if ( !host.effects || handle == 0 ) return;
-    ewhm::Result r = host.effects->SetEffectSchedule( handle, schedule );
-    // 失敗時はそのインスタンスが除去されるため、該当行を選択解除して r.message を表示
-}
-
-// Reset ボタン（Effect タブ）: 再生中の全エフェクトを先頭から再生し直す
-void ResetEffects( Host& host )
-{
-    if ( host.effects ) host.effects->RestartAllEffects();
-}
-
-// 停止ボタン（Effect タブ）: 全エフェクトを解除する
-void StopEffects( Host& host )
-{
-    if ( host.effects ) host.effects->RemoveAllEffects();
+    if ( !host.effects ) return;
+    ewhm::Result r = host.effects->RestartAllEffects();
+    // 失敗時は r.message をステータス表示し、選択状態を再同期する
 }
 
 // 毎フレーム
@@ -488,27 +514,25 @@ void Frame( Host& host, ewhm::Scene& scene, double dt, const float clearColor[4]
 {
     scene.Update( dt );
 
-    // 追従先の描画ルート行列を PC / NPC それぞれについて計算する
-    // （ボーン番号が範囲外なら Root = インスタンス Transform にフォールバック）
+    // 追従先の描画ルート行列を PC / NPC それぞれのモデルのルート Transform から計算する
+    // （ボーン追従させたいホストは GetBoneWorldMatrix( boneIndex, &m ) の結果を渡してもよい）
     D3DXMATRIX pcTarget, npcTarget;
     D3DXMatrixIdentity( &pcTarget );
     D3DXMatrixIdentity( &npcTarget );
-    if ( host.pcInst ) {
-        if ( host.effectBoneIndex < 0 ||
-             !host.pcInst->GetBoneWorldMatrix( host.effectBoneIndex, &pcTarget ) )
-            pcTarget = host.pcInst->GetWorldMatrix();
-    }
-    if ( host.npcInst ) {
-        if ( host.effectBoneIndex < 0 ||
-             !host.npcInst->GetBoneWorldMatrix( host.effectBoneIndex, &npcTarget ) )
-            npcTarget = host.npcInst->GetWorldMatrix();
-    }
+    if ( host.pcInst )  pcTarget  = host.pcInst->GetWorldMatrix();
+    if ( host.npcInst ) npcTarget = host.npcInst->GetWorldMatrix();
 
     // 更新前にレンダラと同じ view / proj を渡す
     D3DXMATRIX view, proj;
     host.renderer.GetViewProj( &view, &proj );
     if ( host.effects ) {
         host.effects->SetTargetTransforms( pcTarget, npcTarget );
+        // 対象モデルの現在ポーズのモデル空間ボーン行列（変換コンテキストのスロット）
+        D3DXMATRIX pcBones[128], npcBones[128];
+        const int pcBoneCount = host.pcInst ? host.pcInst->GetBoneModelMatrices( pcBones, 128 ) : 0;
+        const int npcBoneCount = host.npcInst ? host.npcInst->GetBoneModelMatrices( npcBones, 128 ) : 0;
+        host.effects->SetTargetBoneMatrices( true, pcBones, pcBoneCount );
+        host.effects->SetTargetBoneMatrices( false, npcBones, npcBoneCount );
         host.effects->SetViewProj( view, proj );
         host.effects->Update( (float)dt );   // 内部で 1/60 固定ステップ
     }
@@ -529,7 +553,7 @@ void ShutdownHost( Host& host )
 }
 ```
 
-一覧から選択肢を作る場合は `GetCategoryCount()` / `GetCategory()` / `GetEffectCount()` / `GetEffect()` を使います。再生中の一覧は `GetActiveEffects()` で取得し、`AddEffect` / `RemoveEffect` で選択集合と同期します。フォーカス行のスケジュールは `GetSchedules( handle )` で列挙し、`SetEffectSchedule( handle, schedule )` で切り替えます。Reset ボタンでは `RestartAllEffects()`、停止ボタンでは `RemoveAllEffects()` を呼びます。カテゴリの切り替え時は選択集合をリセットするため `RemoveAllEffects()` を呼びます（v1 の挙動変更）。
+一覧から選択肢を作る場合は `GetCategoryCount()` / `GetCategory()` / `GetEffectCount()` / `GetEffect()` を使います。再生中の一覧は `GetActiveEffects()` で取得し、`AddEffect` / `RemoveEffect` で選択集合と同期します（行の選択で即時再生、選択解除で停止）。スケジュールは API としては `GetSchedules( handle )` で列挙し `SetEffectSchedule( handle, schedule )` で切り替えられますが、ModelTest の Effect タブは既定スケジュールのみを使います。Play ボタンでは `RestartAllEffects()` を呼んで選択中の全エフェクトを先頭から再生し直します。カテゴリの切り替え時は選択集合をリセットするため `RemoveAllEffects()` を呼びます（v1 の挙動変更）。
 
 ---
 
@@ -549,6 +573,10 @@ void ShutdownHost( Host& host )
 | `SetTargetScheduleDat` 読込失敗 | `cfg.onLog( Warning, ... )` と `Result{ false, message }`。ターゲットスケジュール無効（`0x3C` は共有 DAT のみ参照し、無ければ no-op）。エフェクト本体は通常再生。パス変更時は事前に Effect タブの全インスタンスを解除済み |
 | `SetTargetScheduleDat` でパス変更・空/NULL | Effect タブの再生中の全エフェクトを解除してから切り替え（PC／NPC スケジュールスロットは停止しない。空/NULL は解除のみで成功） |
 | `0x3C` の id がターゲット DAT・共有 DAT に無い | デバッグログに初回のみ not found を記録し no-op |
+| `SetTargetModelDat` 未初期化 | `Result{ false, "EffectSystem is not initialized" }` |
+| `SetTargetModelDat` 読込失敗（ファイルなし・type-0x29 チャンクなし等） | その側の設定を解除し、`cfg.onLog( Warning, "Failed to load target model DAT for transform context: ..." )` と `Result{ false, message }` を返す。変換コンテキストは組み込み既定 `'tar '` へフォールバックし、エフェクト本体は通常再生 |
+| `SetTargetModelDat` に `NULL` / 空文字列 | その側の設定を解除し成功（`ok = true`）を返す |
+| `SetTargetBoneMatrices` 未初期化 | 何もしない（安全） |
 | `LoadScheduleEffectList` 失敗 | 空パス `"Schedule effect list path is empty"` / 開けない `"Failed to open schedule effect list: <path>"` / 読込失敗 `"Failed to read schedule effect list: <path>"` / 空ファイル・BOM のみ `"Schedule effect list is empty: <path>"`。`Result{ false, message }` を返し、カタログは空になる |
 | `AppendScheduleEffectList` 失敗 | 空パス `"Schedule effect list path is empty"` / 開けない `"Failed to open schedule effect list: <path>"` / 読込失敗 `"Failed to read schedule effect list: <path>"` / 有効エントリ 0 件 `"Schedule effect list has no entries: <path>"`。`Result{ false, message }` を返し、既存カタログは変更しない |
 | `StartScheduleEffect` 未初期化 | `Result{ false, "EffectSystem is not initialized" }`（スロットは変更しない） |
