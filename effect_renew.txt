@@ -325,7 +325,6 @@ ROM\263\47.DAT,suck
 ROM\265\34.DAT,rm_s
 ROM\266\65.DAT,コメット
 ROM\266\66.DAT,カオストラ
-ROM\268\44.DAT,メテオ
 
 //青魔法
 ROM\161\43.dat,Gastric Bomb
