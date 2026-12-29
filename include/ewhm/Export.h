@@ -22,3 +22,9 @@
 #else
 #define EWHM_SCENARIO_API __declspec(dllimport)
 #endif
+
+#if defined(EWHM_EFFECT_EXPORTS)
+#define EWHM_EFFECT_API __declspec(dllexport)
+#else
+#define EWHM_EFFECT_API __declspec(dllimport)
+#endif

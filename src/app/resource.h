@@ -29,7 +29,6 @@
 #define IDC_STATIC_ANIM_TIME            1058
 #define IDC_TAB_MAIN                    1061
 #define IDC_COMBO_SCHEDULESET           1062
-#define IDC_COMBO_MOTIONSET             1063
 #define IDC_RADIO_SCHEDULE_PC           1064
 #define IDC_RADIO_MOTION_PC             1065
 #define IDC_COMBO_SCHED_PC              1066
@@ -68,6 +67,12 @@
 #define IDC_BTN_RESET_PC                1099
 #define IDC_BTN_STOP_NPC                1100
 #define IDC_BTN_RESET_NPC               1101
+#define IDC_COMBO_EFFECT_CATEGORY       1102
+#define IDC_LIST_EFFECT                 1103
+#define IDC_BTN_EFFECT_PLAY             1105
+#define IDC_STATIC_EFFECT_STATUS        1107
+#define IDC_STATIC_EFFECT_CATEGORY      1108
+#define IDC_STATIC_EFFECT_LIST          1109
 #define IDC_TIMER_ANIM                  1
 #define ID_MNU_EXIT                     40003
 #define ID_MNU_INVENT                   40147
@@ -90,7 +95,7 @@
 #ifndef APSTUDIO_READONLY_SYMBOLS
 #define _APS_NEXT_RESOURCE_VALUE        111
 #define _APS_NEXT_COMMAND_VALUE         40272
-#define _APS_NEXT_CONTROL_VALUE         1102
+#define _APS_NEXT_CONTROL_VALUE         1113
 #define _APS_NEXT_SYMED_VALUE           101
 #endif
 #endif

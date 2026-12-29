@@ -212,6 +212,9 @@ struct app::AppRenderer::Impl
 	D3DXMATRIX lightView;
 	D3DXMATRIX lightProj;
 
+	// エフェクトパス統合用コールバック（DrawFloorShadow の直後に呼ぶ）
+	EffectPassCallback effectPass;
+
 	//==================================================================
 	// GPU リソースキャッシュ（ModelAsset 単位、weak_ptr で失効検知）
 	//==================================================================
@@ -1285,6 +1288,17 @@ struct app::AppRenderer::Impl
 	}
 
 	//==================================================================
+	// ビュー・射影行列計算（Render と GetViewProj の共通経路）
+	//==================================================================
+	void ComputeViewProj( D3DXMATRIX& view, D3DXMATRIX& proj ) const
+	{
+		const Camera& cam = owner->camera;
+		XMStoreFloat4x4( &view, XMMatrixLookAtRH( XMLoadFloat3( &cam.eye ), XMLoadFloat3( &cam.at ), XMLoadFloat3( &cam.up ) ) );
+		const float aspect = ( height > 0 ) ? (float)width / (float)height : 1.f;
+		XMStoreFloat4x4( &proj, XMMatrixPerspectiveFovRH( cam.fovY, aspect, cam.nearZ, cam.farZ ) );
+	}
+
+	//==================================================================
 	// フレーム描画
 	//==================================================================
 	unsigned long Render( ewhm::Scene& scene )
@@ -1301,9 +1315,7 @@ struct app::AppRenderer::Impl
 
 		const Camera& cam = owner->camera;
 		D3DXMATRIX view, proj;
-		XMStoreFloat4x4( &view, XMMatrixLookAtRH( XMLoadFloat3( &cam.eye ), XMLoadFloat3( &cam.at ), XMLoadFloat3( &cam.up ) ) );
-		const float aspect = ( height > 0 ) ? (float)width / (float)height : 1.f;
-		XMStoreFloat4x4( &proj, XMMatrixPerspectiveFovRH( cam.fovY, aspect, cam.nearZ, cam.farZ ) );
+		ComputeViewProj( view, proj );
 
 		const D3DXVECTOR3 lightDir = NormalizeLightDirection( owner->light );
 		if ( owner->options.shadows ) {
@@ -1330,6 +1342,9 @@ struct app::AppRenderer::Impl
 		if ( owner->options.floorShadow ) {
 			DrawFloorShadow( shadowSrv );
 		}
+
+		// Pass4: 外部エフェクトパス（未設定なら何もしない）
+		if ( effectPass ) effectPass( context, view, proj );
 		return polys;
 	}
 
@@ -1626,4 +1641,28 @@ int app::AppRenderer::Width() const
 int app::AppRenderer::Height() const
 {
 	return m_impl ? m_impl->height : 0;
+}
+
+ID3D11Device* app::AppRenderer::Device() const
+{
+	return m_impl ? m_impl->device : nullptr;
+}
+
+ID3D11DeviceContext* app::AppRenderer::Context() const
+{
+	return m_impl ? m_impl->context : nullptr;
+}
+
+void app::AppRenderer::GetViewProj( D3DXMATRIX* outView, D3DXMATRIX* outProj ) const
+{
+	if ( !m_impl ) return;
+	D3DXMATRIX view, proj;
+	m_impl->ComputeViewProj( view, proj );
+	if ( outView ) *outView = view;
+	if ( outProj ) *outProj = proj;
+}
+
+void app::AppRenderer::SetEffectPass( EffectPassCallback callback )
+{
+	if ( m_impl ) m_impl->effectPass = std::move( callback );
 }

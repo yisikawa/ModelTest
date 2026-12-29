@@ -113,6 +113,8 @@ public:
     int GetBoneCount() const;
     // ボーン番号の親ボーン番号を返す。範囲外は -1
     int GetBoneParent( int boneIndex ) const;
+    // モデル本体（PC はレースベース、NPC は本体）DAT の ffxiDir 相対パス。取得できなければ空文字列
+    std::string GetBaseDatPath() const;
 
     int         GetMeshCount() const;
     MeshView    GetMesh( int index ) const;
@@ -168,6 +170,11 @@ public:
     const std::vector<D3DXMATRIX>& GetSkinMatrices() const;
     D3DXMATRIX GetWorldMatrix() const;   // transform から算出
     bool GetBoneBounds( D3DXVECTOR3* outMin, D3DXVECTOR3* outMax ) const;
+    // ボーンのモデル空間行列 × GetWorldMatrix() を書き出す。boneIndex 範囲外・out が NULL なら false
+    bool GetBoneWorldMatrix( int boneIndex, D3DXMATRIX* out ) const;
+    // 現在ポーズの各ボーンのモデル空間行列（GetWorldMatrix を乗算する前、
+    // アセット固有のルート変換込み）を書き出す。書き出した数を返す（最大 maxCount、最大 128）
+    int GetBoneModelMatrices( D3DXMATRIX* out, int maxCount ) const;
 
 private:
     struct Impl;

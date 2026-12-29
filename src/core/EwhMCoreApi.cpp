@@ -4,6 +4,7 @@
 #include <windows.h>
 #include "Model.h"
 #include "InternalAccess.h"
+#include "PathUtil.h"
 
 #include <algorithm>
 #include <cfloat>
@@ -94,6 +95,18 @@ double MaxFinalTime( CMotionElement* array )
 	return maxTime;
 }
 
+// DAT フルパスから ffxiDir 前置部分と先頭の区切り文字を取り除いた相対パスを返す
+std::string ToRelativeBaseDatPath( const std::string& full, const std::string& ffxiDir )
+{
+	std::string p = full;
+	if ( !ffxiDir.empty() && p.size() >= ffxiDir.size() &&
+	     _strnicmp( p.c_str(), ffxiDir.c_str(), ffxiDir.size() ) == 0 ) {
+		p.erase( 0, ffxiDir.size() );
+	}
+	while ( !p.empty() && ( p[0] == '\\' || p[0] == '/' ) ) p.erase( 0, 1 );
+	return p;
+}
+
 // スケジュール [07] を展開して得たモーションキュー（時刻は内部単位 = 秒×3000）
 struct ScheduleCue {
 	double      timeInternal = 0.0;
@@ -113,6 +126,7 @@ struct ModelAsset::Impl {
 	std::unique_ptr<CNPC> npc;
 	CModel* model = nullptr;                // pc.get() または npc.get()
 	bool isPC = false;
+	std::string baseDatPath;                // GetBaseDatPath 用（ffxiDir 相対）
 	std::vector<CMaterial*> textures;       // GetTexture 用（有効なテクスチャデータを持つもの）
 	std::unordered_map<const CMaterial*, int> textureIndex;
 };
@@ -133,6 +147,11 @@ std::shared_ptr<ModelAsset> ModelAsset::LoadPC( const EngineConfig& cfg, const P
 	impl->pc = std::make_unique<CPC>();
 	impl->model = impl->pc.get();
 	impl->isPC = true;
+	{
+		char datPath[512];
+		if ( GetFileNameFromDno( datPath, sizeof(datPath), (DWORD)loadout.race, cfg ) )
+			impl->baseDatPath = ToRelativeBaseDatPath( datPath, cfg.ffxiDir );
+	}
 
 	CPC* pc = impl->pc.get();
 	pc->SetEngineConfig( &impl->config );
@@ -188,6 +207,11 @@ std::shared_ptr<ModelAsset> ModelAsset::LoadNPC( const EngineConfig& cfg, const 
 	impl->npc = std::make_unique<CNPC>();
 	impl->model = impl->npc.get();
 	impl->isPC = false;
+	{
+		char datPath[512];
+		if ( GetFileNameFromDno( datPath, sizeof(datPath), (DWORD)npcDef.body, cfg ) )
+			impl->baseDatPath = ToRelativeBaseDatPath( datPath, cfg.ffxiDir );
+	}
 
 	CNPC* npc = impl->npc.get();
 	npc->SetEngineConfig( &impl->config );
@@ -290,6 +314,11 @@ int ModelAsset::GetBoneCount() const
 int ModelAsset::GetBoneParent( int boneIndex ) const
 {
 	return ( m_impl && m_impl->model ) ? m_impl->model->GetBoneParentNo( boneIndex ) : -1;
+}
+
+std::string ModelAsset::GetBaseDatPath() const
+{
+	return m_impl ? m_impl->baseDatPath : std::string();
 }
 
 int ModelAsset::GetMeshCount() const
@@ -490,6 +519,28 @@ bool ModelInstance::GetBoneBounds( D3DXVECTOR3* outMin, D3DXVECTOR3* outMax ) co
 	if ( outMin ) *outMin = D3DXVECTOR3( minX, minY, minZ );
 	if ( outMax ) *outMax = D3DXVECTOR3( maxX, maxY, maxZ );
 	return true;
+}
+
+bool ModelInstance::GetBoneWorldMatrix( int boneIndex, D3DXMATRIX* out ) const
+{
+	if ( !m_impl || !out ) return false;
+	CModel* model = m_impl->Model();
+	if ( !model || boneIndex < 0 || boneIndex >= model->m_nBone ) return false;
+	*out = m_impl->state.m_boneWorld[boneIndex] * GetWorldMatrix();
+	return true;
+}
+
+int ModelInstance::GetBoneModelMatrices( D3DXMATRIX* out, int maxCount ) const
+{
+	if ( !m_impl || !out || maxCount <= 0 ) return 0;
+	CModel* model = m_impl->Model();
+	if ( !model || model->m_nBone <= 0 ) return 0;
+	int n = model->m_nBone;
+	if ( n > 128 ) n = 128;
+	if ( n > maxCount ) n = maxCount;
+	for ( int i = 0; i < n; i++ )
+		out[i] = m_impl->state.m_boneWorld[i];
+	return n;
 }
 
 namespace {
@@ -712,8 +763,11 @@ void AnimationPlayer::Advance( double dt )
 	if ( !m_impl || !m_impl->owner || !m_impl->playing ) return;
 	ModelInstance::Impl* o = m_impl->owner;
 	if ( m_impl->schedule ) {
-		double sched = m_impl->scheduleTimeInternal + dt * kInternalUnitsPerSecond * (double)m_impl->speed;
-		sched = NormalizeTime( sched, m_impl->durationInternal, m_impl->loop );
+		const double next = m_impl->scheduleTimeInternal + dt * kInternalUnitsPerSecond * (double)m_impl->speed;
+		// Non-loop playback stops at the end (final pose is kept).
+		const bool reachedEnd = !m_impl->loop && m_impl->durationInternal > 0.0 &&
+		                        next >= m_impl->durationInternal;
+		double sched = NormalizeTime( next, m_impl->durationInternal, m_impl->loop );
 		m_impl->scheduleTimeInternal = sched;
 		const int cue = FindCueAt( m_impl->cues, sched );
 		if ( cue < 0 ) return;
@@ -730,15 +784,20 @@ void AnimationPlayer::Advance( double dt )
 			o->state.m_timeInternal = newTime;
 			o->UpdatePose();
 		}
+		if ( reachedEnd ) m_impl->playing = false;
 		return;
 	}
-	double internal = (double)o->state.m_timeInternal + dt * kInternalUnitsPerSecond * (double)m_impl->speed;
-	internal = NormalizeTime( internal, m_impl->durationInternal, m_impl->loop );
+	const double next = (double)o->state.m_timeInternal + dt * kInternalUnitsPerSecond * (double)m_impl->speed;
+	// Non-loop playback stops at the end (final pose is kept).
+	const bool reachedEnd = !m_impl->loop && m_impl->durationInternal > 0.0 &&
+	                        next >= m_impl->durationInternal;
+	double internal = NormalizeTime( next, m_impl->durationInternal, m_impl->loop );
 	const float newTime = (float)internal;
 	if ( newTime != o->state.m_timeInternal ) {
 		o->state.m_timeInternal = newTime;
 		o->UpdatePose();
 	}
+	if ( reachedEnd ) m_impl->playing = false;
 }
 
 void AnimationPlayer::SetSpeed( float speed )

@@ -107,6 +107,8 @@ struct D3DXMATRIX : XMFLOAT4X4
 	}
 };
 
+typedef D3DXMATRIX D3DMATRIX;
+
 
 //======================================================================
 // 行列関数
@@ -154,6 +156,12 @@ inline D3DXMATRIX* D3DXMatrixRotationZ(D3DXMATRIX* pOut, float angle)
 	return pOut;
 }
 
+inline D3DXMATRIX* D3DXMatrixRotationYawPitchRoll(D3DXMATRIX* pOut, float yaw, float pitch, float roll)
+{
+	XMStoreFloat4x4(pOut, XMMatrixRotationRollPitchYaw(pitch, yaw, roll));
+	return pOut;
+}
+
 inline D3DXMATRIX* D3DXMatrixRotationQuaternion(D3DXMATRIX* pOut, const D3DXQUATERNION* pQ)
 {
 	XMStoreFloat4x4(pOut, XMMatrixRotationQuaternion(XMLoadFloat4(pQ)));
@@ -167,10 +175,24 @@ inline D3DXMATRIX* D3DXMatrixLookAtLH(D3DXMATRIX* pOut, const D3DXVECTOR3* pEye,
 	return pOut;
 }
 
+inline D3DXMATRIX* D3DXMatrixLookAtRH(D3DXMATRIX* pOut, const D3DXVECTOR3* pEye,
+                                       const D3DXVECTOR3* pAt, const D3DXVECTOR3* pUp)
+{
+	XMStoreFloat4x4(pOut, XMMatrixLookAtRH(XMLoadFloat3(pEye), XMLoadFloat3(pAt), XMLoadFloat3(pUp)));
+	return pOut;
+}
+
 inline D3DXMATRIX* D3DXMatrixPerspectiveFovLH(D3DXMATRIX* pOut, float fovY, float aspect,
                                                float zn, float zf)
 {
 	XMStoreFloat4x4(pOut, XMMatrixPerspectiveFovLH(fovY, aspect, zn, zf));
+	return pOut;
+}
+
+inline D3DXMATRIX* D3DXMatrixPerspectiveFovRH(D3DXMATRIX* pOut, float fovY, float aspect,
+                                               float zn, float zf)
+{
+	XMStoreFloat4x4(pOut, XMMatrixPerspectiveFovRH(fovY, aspect, zn, zf));
 	return pOut;
 }
 

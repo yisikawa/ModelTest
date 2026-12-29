@@ -7,6 +7,7 @@
 #include <math.h>
 #include "resource.h"
 #include "ewhm/ewhm.h"
+#include "ewhm/Effect.h"
 #include "render/AppRenderer.h"
 #include <commdlg.h>
 #include <string>
@@ -43,6 +44,10 @@ struct AppState {
     app::AppRenderer renderer;
     bool rendererReady = false;
     bool animPaused = false;
+    std::unique_ptr<ewhm::EffectSystem> effects;
+    std::string effectListPath = "effect_renew.txt";
+    std::string effectStatus;
+    bool effectUpdating = false;    // Effect タブのプログラム更新中の再入防止
 
     bool dispToon = true;
     bool dispToon2 = true;
@@ -90,7 +95,7 @@ static const	LPCTSTR		ListRace[] = {
 //		各種関数
 //
 //======================================================================
-static void LoadInitFile( std::string& meshPath, std::string& texPath )
+static void LoadInitFile( std::string& meshPath, std::string& texPath, std::string& effectPath )
 {
 	std::ifstream ifs( ".ini" );
 	if ( !ifs.is_open() ) return;
@@ -106,6 +111,7 @@ static void LoadInitFile( std::string& meshPath, std::string& texPath )
 		val.erase( 0, val.find_first_not_of( " \t\r\n" ) );
 		if ( key == "MESH_PATH" ) meshPath = val;
 		else if ( key == "TEX_PATH" ) texPath = val;
+		else if ( key == "EFFECT_PATH" ) effectPath = val;
 	}
 }
 
@@ -317,7 +323,20 @@ static bool PlayPcMotion( AppState& app, const std::string& name, bool schedule 
 {
 	if ( !app.pcInst || name.empty() ) return false;
 	const ewhm::MotionSet set = schedule ? app.pcScheduleSet : app.pcMotionSet;
-	if ( !app.pcInst->animation().Play( name, ewhm::PlayOptions{ set, true, 1.0f, schedule } ) )
+	// AltanaView と同様、Schedule は 1 回のみ（最終ポーズ保持）、Motion はループ。
+	const bool loop = !schedule;
+	if ( !app.pcInst->animation().Play( name, ewhm::PlayOptions{ set, loop, 1.0f, schedule } ) )
+		return false;
+	if ( app.animPaused ) app.pcInst->animation().SetSpeed( 0.0f );
+	return true;
+}
+
+// 0x3C ターゲットスケジュール開始時に PC モデルの同名スケジュールを 1 回再生する
+// （非ループで最終ポーズを保持。PC スケジュールセットに無い名前は false）
+static bool PlayPcScheduleOnce( AppState& app, const std::string& name )
+{
+	if ( !app.pcInst || name.empty() ) return false;
+	if ( !app.pcInst->animation().Play( name, ewhm::PlayOptions{ app.pcScheduleSet, false, 1.0f, true } ) )
 		return false;
 	if ( app.animPaused ) app.pcInst->animation().SetSpeed( 0.0f );
 	return true;
@@ -326,10 +345,91 @@ static bool PlayPcMotion( AppState& app, const std::string& name, bool schedule 
 static bool PlayNpcMotion( AppState& app, const std::string& name, bool schedule = false )
 {
 	if ( !app.npcInst || name.empty() ) return false;
-	if ( !app.npcInst->animation().Play( name, ewhm::PlayOptions{ ewhm::MotionSet::Default, true, 1.0f, schedule } ) )
+	// AltanaView と同様、Schedule は 1 回のみ（最終ポーズ保持）、Motion はループ。
+	const bool loop = !schedule;
+	if ( !app.npcInst->animation().Play( name, ewhm::PlayOptions{ ewhm::MotionSet::Default, loop, 1.0f, schedule } ) )
 		return false;
 	if ( app.animPaused ) app.npcInst->animation().SetSpeed( 0.0f );
 	return true;
+}
+
+// 0x3C ターゲットスケジュールを NPC モデルへ 1 回再生する（NPC 単体表示用）。
+// NPC の DAT に同名スケジュールが無い場合は false（再生状態は変更しない）。
+static bool PlayNpcScheduleOnce( AppState& app, const std::string& name )
+{
+	if ( !app.npcInst || name.empty() ) return false;
+	if ( !app.npcInst->animation().Play( name, ewhm::PlayOptions{ ewhm::MotionSet::Default, false, 1.0f, true } ) )
+		return false;
+	if ( app.animPaused ) app.npcInst->animation().SetSpeed( 0.0f );
+	return true;
+}
+
+// Schedule 再生に連動して PC / NPC スロットのスケジュールエフェクトを開始・停止する。
+// カタログに無い・エフェクト無しのスケジュールは失敗するが無視する（モーションのみ継続）。
+// StartScheduleEffect はカタログ非掲載時に停止せず失敗するため、先にスロットを停止して
+// 前のスケジュールのエフェクトが残らないようにする。
+static bool PlayPcScheduleEffect( AppState& app, const std::string& scheduleName )
+{
+	if ( !app.effects || !app.pcAsset ) return false;
+	app.effects->StopScheduleEffect( true );
+	const ewhm::Result r =
+		app.effects->StartScheduleEffect( app.pcAsset->GetBaseDatPath().c_str(), scheduleName.c_str(), true );
+	return r.ok;
+}
+
+static void StopPcScheduleEffect( AppState& app )
+{
+	if ( app.effects ) app.effects->StopScheduleEffect( true );
+}
+
+static bool PlayNpcScheduleEffect( AppState& app, const std::string& scheduleName )
+{
+	if ( !app.effects || !app.npcAsset ) return false;
+	app.effects->StopScheduleEffect( false );
+	const ewhm::Result r =
+		app.effects->StartScheduleEffect( app.npcAsset->GetBaseDatPath().c_str(), scheduleName.c_str(), false );
+	return r.ok;
+}
+
+static void StopNpcScheduleEffect( AppState& app )
+{
+	if ( app.effects ) app.effects->StopScheduleEffect( false );
+}
+
+// DNO → ffxiDir 相対 DAT パス（PC パーツ/武器の 0x57 コンテキスト用）
+static std::string RelDatPathFromDno( ewhm::Dno dno )
+{
+	const unsigned rom = (unsigned)HIWORD( dno );
+	const unsigned low = (unsigned)LOWORD( dno );
+	if ( rom < 1 || rom > 9 ) return std::string();
+	char prefix[16];
+	if ( rom == 1 ) strcpy( prefix, "ROM" );
+	else sprintf( prefix, "ROM%u", rom );
+	char buf[64];
+	sprintf( buf, "%s\\%u\\%u.DAT", prefix, low / 0x80u, low % 0x80u );
+	return std::string( buf );
+}
+
+// PC のロード済みパーツ/武器 DAT をモデル Schedule の 0x57 解決コンテキストとして設定する。
+// SetScheduleContextDats は PC スロットを停止してから差し替えるため、再読込時は停止後に呼ぶ。
+static void UpdatePcScheduleContextDats( AppState& app )
+{
+	if ( !app.effects ) return;
+	const ewhm::Dno dnos[] = {
+		app.pcLoadout.race, app.pcLoadout.face, app.pcLoadout.head, app.pcLoadout.body,
+		app.pcLoadout.hands, app.pcLoadout.legs, app.pcLoadout.feet,
+		app.pcLoadout.weaponR, app.pcLoadout.weaponL, app.pcLoadout.weaponRanged
+	};
+	std::vector<std::string> paths;
+	for ( size_t i = 0; i < sizeof( dnos ) / sizeof( dnos[0] ); ++i ) {
+		std::string rel = RelDatPathFromDno( dnos[i] );
+		if ( rel.empty() ) continue;
+		if ( std::find( paths.begin(), paths.end(), rel ) == paths.end() )
+			paths.push_back( rel );
+	}
+	std::vector<const char*> ptrs;
+	for ( size_t i = 0; i < paths.size(); ++i ) ptrs.push_back( paths[i].c_str() );
+	app.effects->SetScheduleContextDats( ptrs.empty() ? NULL : &ptrs[0], (int)ptrs.size() );
 }
 
 // 表示状態を dispBoth / pcActive から反映する。
@@ -430,8 +530,6 @@ static void UpdatePcActionCombos( AppState& app, HWND dlg )
 
 	SendMessage( GetDlgItem( dlg, IDC_COMBO_SCHEDULESET ), CB_SETCURSEL,
 	             (WPARAM)ComboSelFromMotionSet( app.pcScheduleSet ), 0L );
-	SendMessage( GetDlgItem( dlg, IDC_COMBO_MOTIONSET ), CB_SETCURSEL,
-	             (WPARAM)ComboSelFromMotionSet( app.pcMotionSet ), 0L );
 
 	const std::string desiredMotion = GetComboText( dlg, IDC_COMBO8 );
 	const std::string desiredSched  = GetComboText( dlg, IDC_COMBO_SCHED_PC );
@@ -495,7 +593,16 @@ static void PlayPcItem( AppState& app, bool schedule )
 	if ( !app.dialog ) return;
 	const std::string name = GetComboText( app.dialog, schedule ? IDC_COMBO_SCHED_PC : IDC_COMBO8 );
 	if ( name.empty() ) return;
-	if ( !PlayPcMotion( app, name, schedule ) ) return;
+	if ( schedule ) {
+		// モーションキューを持たない Schedule（音声・エフェクトのみ等）でも
+		// エフェクトを開始できれば再生成功として扱う。
+		const bool motionOk = PlayPcMotion( app, name, true );
+		const bool effectOk = PlayPcScheduleEffect( app, name );
+		if ( !motionOk && !effectOk ) return;
+	} else {
+		if ( !PlayPcMotion( app, name, false ) ) return;
+		StopPcScheduleEffect( app );
+	}
 	CheckRadioButton( app.dialog, IDC_RADIO_SCHEDULE_PC, IDC_RADIO_MOTION_PC,
 	                  schedule ? IDC_RADIO_SCHEDULE_PC : IDC_RADIO_MOTION_PC );
 	app.animPaused = false;
@@ -508,7 +615,16 @@ static void PlayNpcItem( AppState& app, bool schedule )
 	if ( !app.dialog ) return;
 	const std::string name = GetComboText( app.dialog, schedule ? IDC_COMBO_SCHED_NPC : IDC_COMBO9 );
 	if ( name.empty() ) return;
-	if ( !PlayNpcMotion( app, name, schedule ) ) return;
+	if ( schedule ) {
+		// モーションキューを持たない Schedule（音声・エフェクトのみ等）でも
+		// エフェクトを開始できれば再生成功として扱う。
+		const bool motionOk = PlayNpcMotion( app, name, true );
+		const bool effectOk = PlayNpcScheduleEffect( app, name );
+		if ( !motionOk && !effectOk ) return;
+	} else {
+		if ( !PlayNpcMotion( app, name, false ) ) return;
+		StopNpcScheduleEffect( app );
+	}
 	CheckRadioButton( app.dialog, IDC_RADIO_SCHEDULE_NPC, IDC_RADIO_MOTION_NPC,
 	                  schedule ? IDC_RADIO_SCHEDULE_NPC : IDC_RADIO_MOTION_NPC );
 	app.animPaused = false;
@@ -517,7 +633,7 @@ static void PlayNpcItem( AppState& app, bool schedule )
 }
 
 // タブページ
-enum TabPage { TAB_PC = 0, TAB_NPC = 1, TAB_DISPLAY = 2 };
+enum TabPage { TAB_PC = 0, TAB_NPC = 1, TAB_DISPLAY = 2, TAB_EFFECT = 3 };
 
 static const int kTabPcControls[] = {
 	IDC_GRP_PC_EQUIP,
@@ -528,7 +644,7 @@ static const int kTabPcControls[] = {
 	IDC_STATIC_PC_WEAPON_R, IDC_STATIC_PC_WEAPON_L, IDC_STATIC_PC_WEAPON_RANGED,
 	IDC_COMBO10, IDC_COMBO11, IDC_COMBO12,
 	IDC_GRP_PC_ACTION,
-	IDC_COMBO_SCHEDULESET, IDC_COMBO_MOTIONSET,
+	IDC_COMBO_SCHEDULESET,
 	IDC_RADIO_SCHEDULE_PC, IDC_COMBO_SCHED_PC, IDC_STATIC_SCHED_COUNT_PC, IDC_BTN_SCHED_PLAY_PC,
 	IDC_RADIO_MOTION_PC, IDC_COMBO8, IDC_STATIC_MOTION_COUNT_PC, IDC_BTN_MOTION_PLAY_PC,
 	IDC_BTN_STOP_PC, IDC_BTN_RESET_PC,
@@ -549,17 +665,24 @@ static const int kTabDisplayControls[] = {
 	IDC_STATIC_ANIM_TARGET, IDC_BTN_PAUSE_ALL, IDC_SLIDER_ANIM, IDC_STATIC_ANIM_TIME,
 };
 
+static const int kTabEffectControls[] = {
+	IDC_STATIC_EFFECT_CATEGORY, IDC_COMBO_EFFECT_CATEGORY,
+	IDC_STATIC_EFFECT_LIST, IDC_LIST_EFFECT,
+	IDC_BTN_EFFECT_PLAY, IDC_STATIC_EFFECT_STATUS,
+};
+
 // 対象ページのコントロールのみ表示し、タブに応じて pcActive を更新する
 static void ShowTabPage( AppState& app, HWND dlg, int page )
 {
-	if ( page < TAB_PC || page > TAB_DISPLAY ) return;
-	const int* pages[]   = { kTabPcControls, kTabNpcControls, kTabDisplayControls };
+	if ( page < TAB_PC || page > TAB_EFFECT ) return;
+	const int* pages[]   = { kTabPcControls, kTabNpcControls, kTabDisplayControls, kTabEffectControls };
 	const size_t counts[] = {
 		sizeof(kTabPcControls) / sizeof(kTabPcControls[0]),
 		sizeof(kTabNpcControls) / sizeof(kTabNpcControls[0]),
 		sizeof(kTabDisplayControls) / sizeof(kTabDisplayControls[0]),
+		sizeof(kTabEffectControls) / sizeof(kTabEffectControls[0]),
 	};
-	for ( int p = TAB_PC; p <= TAB_DISPLAY; ++p ) {
+	for ( int p = TAB_PC; p <= TAB_EFFECT; ++p ) {
 		for ( size_t i = 0; i < counts[p]; ++i ) {
 			HWND ctl = GetDlgItem( dlg, pages[p][i] );
 			if ( ctl ) ShowWindow( ctl, p == page ? SW_SHOW : SW_HIDE );
@@ -580,13 +703,234 @@ static void InitMainTabs( HWND dlg )
 {
 	HWND tab = GetDlgItem( dlg, IDC_TAB_MAIN );
 	if ( !tab ) return;
-	static const char* const kTitles[] = { "PC", "NPC", "表示" };
-	for ( int i = 0; i < 3; ++i ) {
+	static const char* const kTitles[] = { "PC", "NPC", "表示", "Effect" };
+	for ( int i = 0; i < 4; ++i ) {
 		TCITEM tie = {};
 		tie.mask = TCIF_TEXT;
 		tie.pszText = const_cast<char*>( kTitles[i] );
 		TabCtrl_InsertItem( tab, i, &tie );
 	}
+}
+
+//----------------------------------------------------------------------
+// Effect タブ
+//----------------------------------------------------------------------
+
+// リスト表示文字列: Palladium パネル同様 "DAT パス(.DAT を除く) 名前"
+static std::string BuildEffectListText( const ewhm::EffectEntryInfo& entry )
+{
+	std::string display = entry.path;
+	const size_t len = display.size();
+	if ( len > 4 && _stricmp( display.c_str() + len - 4, ".dat" ) == 0 ) {
+		display.erase( len - 4 );
+	}
+	display += ' ';
+	display += entry.name;
+	return display;
+}
+
+// カテゴリ選択とリスト行から一覧全体のエントリインデックスを求める。
+// カテゴリが 1 つも無い一覧ではカテゴリ外エントリ全件をリストに並べるため、
+// カテゴリ選択 -1 のときは行番号がそのままエントリインデックスになる。
+static bool EffectListEntryIndex( const ewhm::EffectSystem& effects, int cat, int row, int& outIndex )
+{
+	if ( row < 0 ) return false;
+	const int catCount = effects.GetCategoryCount();
+	if ( cat >= 0 && cat < catCount ) {
+		const ewhm::EffectCategoryInfo info = effects.GetCategory( cat );
+		if ( row >= info.count ) return false;
+		const int index = info.first + row;
+		if ( index < 0 || index >= effects.GetEffectCount() ) return false;
+		outIndex = index;
+		return true;
+	}
+	if ( cat < 0 && catCount == 0 ) {
+		if ( row >= effects.GetEffectCount() ) return false;
+		outIndex = row;
+		return true;
+	}
+	return false;
+}
+
+// 指定カテゴリのエントリでエフェクトリストを再構築し、選択を解除する
+static void PopulateEffectList( AppState& app, HWND dlg, int cat )
+{
+	HWND list = GetDlgItem( dlg, IDC_LIST_EFFECT );
+	if ( !list ) return;
+	const bool prevUpdating = app.effectUpdating;
+	app.effectUpdating = true;
+	SendMessageA( list, LB_RESETCONTENT, 0, 0 );
+	if ( app.effects ) {
+		const int catCount = app.effects->GetCategoryCount();
+		int first = 0;
+		int count = 0;
+		if ( cat >= 0 && cat < catCount ) {
+			const ewhm::EffectCategoryInfo info = app.effects->GetCategory( cat );
+			first = info.first;
+			count = info.count;
+		} else if ( cat < 0 && catCount == 0 ) {
+			first = 0;
+			count = app.effects->GetEffectCount();
+		}
+		for ( int i = 0; i < count; ++i ) {
+			const int index = first + i;
+			if ( index < 0 || index >= app.effects->GetEffectCount() ) break;
+			const std::string text = BuildEffectListText( app.effects->GetEffect( index ) );
+			SendMessageA( list, LB_ADDSTRING, 0, (LPARAM)text.c_str() );
+		}
+	}
+	SendMessageA( list, LB_SETCURSEL, (WPARAM)-1, 0 );
+	app.effectUpdating = prevUpdating;
+}
+
+static void SetEffectStatus( AppState& app, HWND dlg, const std::string& text )
+{
+	app.effectStatus = text;
+	if ( dlg ) SetDlgItemTextA( dlg, IDC_STATIC_EFFECT_STATUS, text.c_str() );
+}
+
+// リストの選択行と再生中インスタンスを突き合わせ、選択状態を再生状態へ反映する
+static void SyncEffectSelection( AppState& app, HWND dlg )
+{
+	HWND list = GetDlgItem( dlg, IDC_LIST_EFFECT );
+	if ( !list || !app.effects ) return;
+	const bool prevUpdating = app.effectUpdating;
+	app.effectUpdating = true;
+
+	const int cat = (int)SendMessageA( GetDlgItem( dlg, IDC_COMBO_EFFECT_CATEGORY ), CB_GETCURSEL, 0, 0 );
+	const int rowCount = (int)SendMessageA( list, LB_GETCOUNT, 0, 0 );
+
+	// 選択行 → エフェクトインデックス
+	struct SelectedRow { int row; int index; };
+	std::vector<SelectedRow> selected;
+	for ( int row = 0; row < rowCount; ++row ) {
+		if ( SendMessageA( list, LB_GETSEL, (WPARAM)row, 0 ) <= 0 ) continue;
+		int index = -1;
+		if ( EffectListEntryIndex( *app.effects, cat, row, index ) )
+			selected.push_back( SelectedRow{ row, index } );
+	}
+
+	// 選択されなくなったインスタンスを解除
+	std::vector<ewhm::ActiveEffectInfo> active = app.effects->GetActiveEffects();
+	for ( size_t i = 0; i < active.size(); ++i ) {
+		bool wanted = false;
+		for ( size_t j = 0; j < selected.size(); ++j ) {
+			if ( selected[j].index == active[i].effectIndex ) { wanted = true; break; }
+		}
+		if ( !wanted ) app.effects->RemoveEffect( active[i].handle );
+	}
+	active = app.effects->GetActiveEffects();
+
+	// 未ロードの選択行を追加（失敗した行は選択解除してエラーを保持）
+	std::string error;
+	for ( size_t j = 0; j < selected.size(); ++j ) {
+		const int index = selected[j].index;
+		bool loaded = false;
+		for ( size_t k = 0; k < active.size(); ++k ) {
+			if ( active[k].effectIndex == index ) { loaded = true; break; }
+		}
+		if ( loaded ) continue;
+		ewhm::EffectHandle handle = 0;
+		const ewhm::Result r = app.effects->AddEffect( index, &handle );
+		if ( r.ok ) {
+			ewhm::ActiveEffectInfo info;
+			info.handle = handle;
+			info.effectIndex = index;
+			info.name = app.effects->GetEffect( index ).name;
+			active.push_back( info );
+		} else {
+			SendMessageA( list, LB_SETSEL, FALSE, (LPARAM)selected[j].row );
+			if ( error.empty() ) error = r.message;
+		}
+	}
+
+	// ステータス: エラー優先、無ければ名前連結（0 件は未選択）
+	if ( !error.empty() ) {
+		SetEffectStatus( app, dlg, error );
+	} else if ( active.empty() ) {
+		SetEffectStatus( app, dlg, "未選択" );
+	} else {
+		std::string status;
+		for ( size_t i = 0; i < active.size(); ++i ) {
+			if ( !status.empty() ) status += ", ";
+			status += active[i].name;
+		}
+		SetEffectStatus( app, dlg, status );
+	}
+	app.effectUpdating = prevUpdating;
+}
+
+// リスト選択とステータスを未選択状態にする
+// （再生中インスタンスの解除は呼び出し側で行う）
+static void ClearEffectSelectionUI( AppState& app, HWND dlg )
+{
+	HWND list = GetDlgItem( dlg, IDC_LIST_EFFECT );
+	if ( list ) {
+		const bool prevUpdating = app.effectUpdating;
+		app.effectUpdating = true;
+		SendMessageA( list, LB_SETSEL, FALSE, (LPARAM)-1 );
+		SendMessageA( list, LB_SETCURSEL, (WPARAM)-1, 0 );
+		app.effectUpdating = prevUpdating;
+	}
+	SetEffectStatus( app, dlg, "未選択" );
+}
+
+// Effect タブの操作系コントロール（カテゴリ・リスト・Play）の有効/無効を切り替える
+static void SetEffectControlsEnabled( HWND dlg, bool enable )
+{
+	const int ids[] = {
+		IDC_COMBO_EFFECT_CATEGORY,
+		IDC_LIST_EFFECT,
+		IDC_BTN_EFFECT_PLAY,
+	};
+	for ( size_t i = 0; i < sizeof( ids ) / sizeof( ids[0] ); ++i ) {
+		HWND ctl = GetDlgItem( dlg, ids[i] );
+		if ( ctl ) EnableWindow( ctl, enable ? TRUE : FALSE );
+	}
+}
+
+// Effect タブの初期内容（カテゴリ・先頭カテゴリのリスト・ステータス）を構築する
+static void InitEffectTab( AppState& app, HWND dlg )
+{
+	HWND catCombo = GetDlgItem( dlg, IDC_COMBO_EFFECT_CATEGORY );
+	HWND list = GetDlgItem( dlg, IDC_LIST_EFFECT );
+	const bool prevUpdating = app.effectUpdating;
+	app.effectUpdating = true;
+	if ( catCombo ) SendMessageA( catCombo, CB_RESETCONTENT, 0, 0 );
+	if ( list ) SendMessageA( list, LB_RESETCONTENT, 0, 0 );
+	if ( catCombo ) SendMessageA( catCombo, CB_SETCURSEL, (WPARAM)-1, 0 );
+	if ( list ) SendMessageA( list, LB_SETCURSEL, (WPARAM)-1, 0 );
+	app.effectUpdating = prevUpdating;
+
+	if ( !app.effects || app.effects->GetEffectCount() == 0 ) {
+		SetEffectControlsEnabled( dlg, false );
+		std::string msg;
+		if ( app.effects && !app.effectStatus.empty() ) {
+			// 一覧の読み込みに失敗した（EffectSystem は初期化済みだが一覧が空）
+			msg = std::string( "一覧を読み込めません\n" ) + app.effectStatus;
+		} else if ( app.effectStatus.empty() ) {
+			msg = "エフェクトを利用できません";
+		} else {
+			msg = app.effectStatus;
+		}
+		SetEffectStatus( app, dlg, msg );
+		return;
+	}
+
+	SetEffectControlsEnabled( dlg, true );
+	const int catCount = app.effects->GetCategoryCount();
+	if ( catCombo ) {
+		app.effectUpdating = true;
+		for ( int i = 0; i < catCount; ++i ) {
+			const std::string name = app.effects->GetCategory( i ).name;
+			SendMessageA( catCombo, CB_ADDSTRING, 0, (LPARAM)name.c_str() );
+		}
+		if ( catCount > 0 ) SendMessageA( catCombo, CB_SETCURSEL, 0, 0 );
+		app.effectUpdating = prevUpdating;
+	}
+	PopulateEffectList( app, dlg, catCount > 0 ? 0 : -1 );
+	const std::string status = app.effectStatus.empty() ? std::string( "未選択" ) : app.effectStatus;
+	SetEffectStatus( app, dlg, status );
 }
 
 // 出力パス末尾に拡張子が無ければ補う（Export API 側の補正と同じ規則・大文字小文字を区別しない）
@@ -619,6 +963,10 @@ static void ShutdownApp( AppState& app )
 	app.npcInst = nullptr;
 	app.pcAsset.reset();
 	app.npcAsset.reset();
+	if ( app.effects ) {
+		app.effects->Shutdown();
+		app.effects.reset();
+	}
 	app.renderer.Shutdown();
 	app.rendererReady = false;
 }
@@ -636,8 +984,9 @@ int __stdcall WinMain( HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show )
 	char dirBuf[512] = {};
 	GetCurrentDirectory( sizeof(dirBuf), dirBuf );
 	app.execDir = dirBuf;
-	std::string meshPath, texPath;
-	LoadInitFile( meshPath, texPath );
+	std::string meshPath, texPath, effectPath = "effect_renew.txt";
+	LoadInitFile( meshPath, texPath, effectPath );
+	app.effectListPath = effectPath;
 
 	std::string ffxiDir;
 	{
@@ -774,6 +1123,50 @@ int __stdcall WinMain( HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show )
 	UpdateAnimControlState( app, hDlg2 );
 
 	//============================================================
+	// エフェクト初期化（公開 API: EffectSystem）
+	//============================================================
+	if ( !app.engineConfig.onLog ) {
+		app.engineConfig.onLog = []( ewhm::LogLevel level, const char* msg ) {
+			const char* levelTag = "Info";
+			switch ( level ) {
+			case ewhm::LogLevel::Warning: levelTag = "Warning"; break;
+			case ewhm::LogLevel::Error:   levelTag = "Error";   break;
+			default: break;
+			}
+			std::string line = std::string( "[Effect][" ) + levelTag + "] " + ( msg ? msg : "" ) + "\n";
+			OutputDebugStringA( line.c_str() );
+		};
+	}
+	app.effects = std::make_unique<ewhm::EffectSystem>();
+	{
+		ewhm::Result er = app.effects->Initialize( app.engineConfig, app.renderer.Device(), app.renderer.Context() );
+		if ( !er.ok ) {
+			app.effectStatus = er.message;
+			app.effects.reset();
+		} else {
+			ewhm::Result lr = app.effects->LoadEffectList( app.effectListPath.c_str() );
+			if ( !lr.ok ) app.effectStatus = lr.message;
+			// モデルスケジュール用エフェクトカタログ（ファイル不在・0 件は無視してモーションのみ動作）
+			const std::string schedEffectDir = app.execDir + "\\List\\Effect\\ScheduleEffects\\";
+			app.effects->AppendScheduleEffectList( ( schedEffectDir + "pc_schedules.txt" ).c_str() );
+			app.effects->AppendScheduleEffectList( ( schedEffectDir + "npc_schedules.txt" ).c_str() );
+		}
+	}
+	if ( app.effects && app.pcAsset ) {
+		// ターゲットスケジュール DAT は PC ベース DAT から解決する（失敗は onLog で警告済み）
+		app.effects->SetTargetScheduleDat( app.pcAsset->GetBaseDatPath().c_str() );
+		// 対象モデルの変換コンテキスト用モデルベース DAT（type 0x29 ボーンチャンク）
+		app.effects->SetTargetModelDat( true, app.pcAsset->GetBaseDatPath().c_str() );
+		if ( app.npcAsset )
+			app.effects->SetTargetModelDat( false, app.npcAsset->GetBaseDatPath().c_str() );
+		UpdatePcScheduleContextDats( app );
+	}
+	app.renderer.SetEffectPass( [&app]( ID3D11DeviceContext*, const D3DXMATRIX&, const D3DXMATRIX& ) {
+		if ( app.effects ) app.effects->Render();
+	} );
+	InitEffectTab( app, hDlg2 );
+
+	//============================================================
 	// メッセージループ
 	//============================================================
 	DWORD cnt = 0, BeforeTime = timeGetTime();
@@ -807,6 +1200,49 @@ int __stdcall WinMain( HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show )
 			double dt = (double)(NowTime - LastFrameTime) / 1000.0;
 			LastFrameTime = NowTime;
 			app.scene.Update( dt );
+
+			// 対象モデルの現在ポーズのモデル空間ボーン行列を Effect の変換スロットへ渡す
+			D3DXMATRIX pcBones[128], npcBones[128];
+			const int pcBoneCount = app.pcInst ? app.pcInst->GetBoneModelMatrices( pcBones, 128 ) : 0;
+			const int npcBoneCount = app.npcInst ? app.npcInst->GetBoneModelMatrices( npcBones, 128 ) : 0;
+			if ( app.effects ) {
+				app.effects->SetTargetBoneMatrices( true, pcBones, pcBoneCount );
+				app.effects->SetTargetBoneMatrices( false, npcBones, npcBoneCount );
+			}
+
+			D3DXMATRIX pcTarget, npcTarget;
+			D3DXMatrixIdentity( &pcTarget );
+			D3DXMatrixIdentity( &npcTarget );
+			if ( app.pcInst )  pcTarget  = app.pcInst->GetWorldMatrix();
+			if ( app.npcInst ) npcTarget = app.npcInst->GetWorldMatrix();
+			if ( app.effects ) app.effects->SetTargetTransforms( pcTarget, npcTarget );
+
+			D3DXMATRIX effectView, effectProj;
+			app.renderer.GetViewProj( &effectView, &effectProj );
+			if ( app.effects ) {
+				app.effects->SetViewProj( effectView, effectProj );
+				app.effects->Update( (float)dt );
+				const std::vector<std::string> targetSchedules = app.effects->TakeTargetScheduleEvents();
+				float holdSeconds = 0.0f;
+				// NPC 単体表示では非表示の PC ではなく表示中の NPC に同名スケジュールを
+				// 再生する。NPC の DAT に無い名前はスルー（保留も 0 のまま即再開）。
+				const bool npcOnly = !app.dispBoth && !app.pcActive;
+				for ( const std::string& scheduleName : targetSchedules ) {
+					if ( npcOnly ) {
+						if ( PlayNpcScheduleOnce( app, scheduleName ) && app.npcInst ) {
+							const double duration = app.npcInst->animation().GetDuration();
+							if ( duration > holdSeconds ) holdSeconds = (float)duration;
+						}
+					} else if ( PlayPcScheduleOnce( app, scheduleName ) && app.pcInst ) {
+						const double duration = app.pcInst->animation().GetDuration();
+						if ( duration > holdSeconds ) holdSeconds = (float)duration;
+					}
+				}
+				// 0x3C で開始した PC ターゲットスケジュールの再生尺だけ、
+				// Effect タブの本体タイムライン（魔法本体）を待たせる。
+				if ( !targetSchedules.empty() )
+					app.effects->ResolveTargetScheduleHolds( holdSeconds );
+			}
 
 			if ( (NowTime - BeforeTime-25*cnt) >= 25 ) {
 				cnt++;
@@ -1023,6 +1459,7 @@ static void ReloadPcAsset( AppState& app, HWND dlg )
 	const std::string desiredMotion = GetComboText( dlg, IDC_COMBO8 );
 	const std::string desiredSched  = GetComboText( dlg, IDC_COMBO_SCHED_PC );
 	const bool wantSchedule = ( IsDlgButtonChecked( dlg, IDC_RADIO_SCHEDULE_PC ) == BST_CHECKED );
+	const bool animWasPlaying = app.pcInst->animation().IsPlaying();
 
 	ewhm::Result res;
 	std::shared_ptr<ewhm::ModelAsset> newAsset = ewhm::ModelAsset::LoadPC( app.engineConfig, app.pcLoadout, &res );
@@ -1035,6 +1472,30 @@ static void ReloadPcAsset( AppState& app, HWND dlg )
 	newAsset->EnsureScheduleSet( app.pcScheduleSet );	// 失敗は無視
 	app.scene.ReplaceAsset( *app.pcInst, newAsset );
 	app.pcAsset = newAsset;
+	// 旧アセットの baseDat で再生中のスケジュールエフェクトを停止する。
+	// Schedule 選択中なら下の再再生経路で新しい baseDat を使って開始し直す。
+	StopPcScheduleEffect( app );
+	UpdatePcScheduleContextDats( app );
+
+	if ( app.effects ) {
+		// 新アセットのベース DAT にターゲットスケジュール DAT を差し替える
+		// （パスが変わる場合は実行中のエフェクトがクリアされる）
+		app.effects->SetTargetScheduleDat( app.pcAsset->GetBaseDatPath().c_str() );
+		// 新アセットのベース DAT から変換コンテキストを差し替える
+		app.effects->SetTargetModelDat( true, app.pcAsset->GetBaseDatPath().c_str() );
+		if ( app.effects->GetEffectCount() > 0 && app.effects->GetActiveEffects().empty() ) {
+			// DAT 差し替えで全解除された場合、UI の選択状態も解除する
+			HWND list = GetDlgItem( dlg, IDC_LIST_EFFECT );
+			bool anySelected = false;
+			if ( list ) {
+				const int count = (int)SendMessageA( list, LB_GETCOUNT, 0, 0 );
+				for ( int i = 0; i < count; ++i ) {
+					if ( SendMessageA( list, LB_GETSEL, (WPARAM)i, 0 ) > 0 ) { anySelected = true; break; }
+				}
+			}
+			if ( anySelected ) ClearEffectSelectionUI( app, dlg );
+		}
+	}
 
 	UpdatePcActionCombos( app, dlg );
 
@@ -1042,9 +1503,18 @@ static void ReloadPcAsset( AppState& app, HWND dlg )
 	const bool schedSelected = ( IsDlgButtonChecked( dlg, IDC_RADIO_SCHEDULE_PC ) == BST_CHECKED );
 	const std::string selSched = schedSelected ? GetComboText( dlg, IDC_COMBO_SCHED_PC ) : std::string();
 	if ( wantSchedule && schedSelected && !selSched.empty() ) {
-		if ( selSched != desiredSched || !app.pcInst->animation().IsPlaying() ) {
-			// ReplaceAsset が現在のスケジュールを維持できなかった場合は選択中のスケジュールを再生
-			PlayPcMotion( app, selSched, true );
+		if ( app.animPaused ) {
+			if ( selSched != desiredSched ||
+			     ( animWasPlaying && !app.pcInst->animation().IsPlaying() ) ) {
+				// ReplaceAsset が現在のスケジュールを維持できなかった場合は選択中のスケジュールを再生
+				PlayPcMotion( app, selSched, true );
+			}
+		} else if ( selSched != desiredSched || animWasPlaying ) {
+			// 再生中だった（または選択が変わった）場合のみ、新しい baseDat で
+			// モーションとエフェクトを先頭から再生し直す。1 回再生が終了して
+			// 停止したスケジュール（IsPlaying() == false）は音声も再開しない。
+			if ( PlayPcMotion( app, selSched, true ) )
+				PlayPcScheduleEffect( app, selSched );
 		}
 	} else {
 		const std::string sel = GetComboText( dlg, IDC_COMBO8 );
@@ -1066,6 +1536,7 @@ static void ReloadNpcAsset( AppState& app, HWND dlg )
 	const std::string desiredMotion = GetComboText( dlg, IDC_COMBO9 );
 	const std::string desiredSched  = GetComboText( dlg, IDC_COMBO_SCHED_NPC );
 	const bool wantSchedule = ( IsDlgButtonChecked( dlg, IDC_RADIO_SCHEDULE_NPC ) == BST_CHECKED );
+	const bool animWasPlaying = app.npcInst->animation().IsPlaying();
 
 	ewhm::Result res;
 	std::shared_ptr<ewhm::ModelAsset> newAsset = ewhm::ModelAsset::LoadNPC( app.engineConfig, app.npcDef, &res );
@@ -1078,6 +1549,12 @@ static void ReloadNpcAsset( AppState& app, HWND dlg )
 	newAsset->EnsureScheduleSet( ewhm::MotionSet::Default );	// 失敗は無視
 	app.scene.ReplaceAsset( *app.npcInst, newAsset );
 	app.npcAsset = newAsset;
+	// 旧アセットの baseDat で再生中のスケジュールエフェクトを停止する。
+	// Schedule 選択中なら下の再再生経路で新しい baseDat を使って開始し直す。
+	StopNpcScheduleEffect( app );
+	// 新アセットのベース DAT から変換コンテキストを差し替える
+	if ( app.effects )
+		app.effects->SetTargetModelDat( false, app.npcAsset->GetBaseDatPath().c_str() );
 
 	UpdateNpcActionCombos( app, dlg );
 
@@ -1085,8 +1562,18 @@ static void ReloadNpcAsset( AppState& app, HWND dlg )
 	const bool schedSelected = ( IsDlgButtonChecked( dlg, IDC_RADIO_SCHEDULE_NPC ) == BST_CHECKED );
 	const std::string selSched = schedSelected ? GetComboText( dlg, IDC_COMBO_SCHED_NPC ) : std::string();
 	if ( wantSchedule && schedSelected && !selSched.empty() ) {
-		if ( selSched != desiredSched || !app.npcInst->animation().IsPlaying() ) {
-			PlayNpcMotion( app, selSched, true );
+		if ( app.animPaused ) {
+			if ( selSched != desiredSched ||
+			     ( animWasPlaying && !app.npcInst->animation().IsPlaying() ) ) {
+				// ReplaceAsset が現在のスケジュールを維持できなかった場合は選択中のスケジュールを再生
+				PlayNpcMotion( app, selSched, true );
+			}
+		} else if ( selSched != desiredSched || animWasPlaying ) {
+			// 再生中だった（または選択が変わった）場合のみ、新しい baseDat で
+			// モーションとエフェクトを先頭から再生し直す。1 回再生が終了して
+			// 停止したスケジュール（IsPlaying() == false）は音声も再開しない。
+			if ( PlayNpcMotion( app, selSched, true ) )
+				PlayNpcScheduleEffect( app, selSched );
 		}
 	} else {
 		const std::string sel = GetComboText( dlg, IDC_COMBO9 );
@@ -1234,7 +1721,6 @@ LRESULT CALLBACK Dlg2Proc( HWND in_hWnd, UINT in_Message, WPARAM in_wParam, LPAR
 			}
 			SendMessage(GetDlgItem(in_hWnd, IDC_COMBO31), CB_SETCURSEL, (WPARAM)0, 0L);
 			FillMotionSetCombo(in_hWnd, IDC_COMBO_SCHEDULESET);
-			FillMotionSetCombo(in_hWnd, IDC_COMBO_MOTIONSET);
 			UpdatePcActionCombos(*app, in_hWnd);
 			UpdateNpcActionCombos(*app, in_hWnd);
 			SetTimer(in_hWnd, IDC_TIMER_ANIM, 100, NULL);
@@ -1272,21 +1758,10 @@ LRESULT CALLBACK Dlg2Proc( HWND in_hWnd, UINT in_Message, WPARAM in_wParam, LPAR
 					break;
 				case IDC_COMBO_SCHEDULESET:
 					if (HIWORD(in_wParam) == CBN_SELCHANGE) {
-						// PC のスケジュール種別（左コンボ: pcScheduleSet のみ更新）
+						// PC の Action 種別（Schedule / Motion 共通の 1 コンボ）
 						const int setSel = (int)SendMessage(GetDlgItem(in_hWnd, IDC_COMBO_SCHEDULESET), CB_GETCURSEL, 0, 0L);
 						app->pcScheduleSet = MotionSetFromComboSel(setSel);
-						UpdatePcActionCombos(*app, in_hWnd);
-						const bool schedule = (IsDlgButtonChecked(in_hWnd, IDC_RADIO_SCHEDULE_PC) == BST_CHECKED);
-						if (!GetComboText(in_hWnd, schedule ? IDC_COMBO_SCHED_PC : IDC_COMBO8).empty())
-							PlayPcItem(*app, schedule);
-						UpdateAnimControlState(*app, in_hWnd);
-					}
-					break;
-				case IDC_COMBO_MOTIONSET:
-					if (HIWORD(in_wParam) == CBN_SELCHANGE) {
-						// PC のモーション種別（右コンボ: pcMotionSet のみ更新）
-						const int setSel = (int)SendMessage(GetDlgItem(in_hWnd, IDC_COMBO_MOTIONSET), CB_GETCURSEL, 0, 0L);
-						app->pcMotionSet = MotionSetFromComboSel(setSel);
+						app->pcMotionSet = app->pcScheduleSet;
 						UpdatePcActionCombos(*app, in_hWnd);
 						const bool schedule = (IsDlgButtonChecked(in_hWnd, IDC_RADIO_SCHEDULE_PC) == BST_CHECKED);
 						if (!GetComboText(in_hWnd, schedule ? IDC_COMBO_SCHED_PC : IDC_COMBO8).empty())
@@ -1309,6 +1784,7 @@ LRESULT CALLBACK Dlg2Proc( HWND in_hWnd, UINT in_Message, WPARAM in_wParam, LPAR
 					break;
 				case IDC_BTN_STOP_PC:
 					if (HIWORD(in_wParam) == BN_CLICKED) {
+						StopPcScheduleEffect(*app);
 						app->animPaused = true;
 						ApplyPauseSpeedToPlayers(*app);
 						UpdateAnimControlState(*app, in_hWnd);
@@ -1316,21 +1792,38 @@ LRESULT CALLBACK Dlg2Proc( HWND in_hWnd, UINT in_Message, WPARAM in_wParam, LPAR
 					break;
 				case IDC_BTN_RESET_PC:
 					if (HIWORD(in_wParam) == BN_CLICKED) {
-						if (app->pcInst) app->pcInst->animation().Seek(0.0);
+						const bool schedule = (IsDlgButtonChecked(in_hWnd, IDC_RADIO_SCHEDULE_PC) == BST_CHECKED);
+						if (!app->animPaused && schedule) {
+							// 1 回再生の終了で停止しているスケジュールもモーションから再生し直す
+							const std::string name = GetComboText(in_hWnd, IDC_COMBO_SCHED_PC);
+							if (!name.empty() && PlayPcMotion(*app, name, true))
+								PlayPcScheduleEffect(*app, name);
+							else if (app->pcInst)
+								app->pcInst->animation().Seek(0.0);
+						} else if (app->pcInst) {
+							app->pcInst->animation().Seek(0.0);
+						}
 						UpdateAnimControlState(*app, in_hWnd);
 					}
 					break;
 				case IDC_COMBO8:
 					if (HIWORD(in_wParam) == CBN_SELCHANGE) {
 						//	PCのモーション設定
-						PlayPcMotion( *app, GetComboText(in_hWnd, IDC_COMBO8), false );
+						const std::string name = GetComboText(in_hWnd, IDC_COMBO8);
+						if (PlayPcMotion( *app, name, false )) StopPcScheduleEffect(*app);
 						UpdateAnimControlState( *app, in_hWnd );
 					}
 					break;
 				case IDC_COMBO_SCHED_PC:
 					if (HIWORD(in_wParam) == CBN_SELCHANGE) {
 						//	PCのスケジュール設定
-						PlayPcMotion( *app, GetComboText(in_hWnd, IDC_COMBO_SCHED_PC), true );
+						const std::string name = GetComboText(in_hWnd, IDC_COMBO_SCHED_PC);
+						// モーションキューが無いスケジュールは PlayPcMotion が失敗し旧アニメーションが残るが、
+						// スロットは PlayPcMotion の成否に依らず選択中スケジュールへ合わせる
+						// （非対応・非掲載なら停止、一時停止中も停止したままにする）
+						PlayPcMotion( *app, name, true );
+						if (!app->animPaused) PlayPcScheduleEffect(*app, name);
+						else                 StopPcScheduleEffect(*app);
 						UpdateAnimControlState( *app, in_hWnd );
 					}
 					break;
@@ -1349,6 +1842,7 @@ LRESULT CALLBACK Dlg2Proc( HWND in_hWnd, UINT in_Message, WPARAM in_wParam, LPAR
 					break;
 				case IDC_BTN_STOP_NPC:
 					if (HIWORD(in_wParam) == BN_CLICKED) {
+						StopNpcScheduleEffect(*app);
 						app->animPaused = true;
 						ApplyPauseSpeedToPlayers(*app);
 						UpdateAnimControlState(*app, in_hWnd);
@@ -1356,21 +1850,38 @@ LRESULT CALLBACK Dlg2Proc( HWND in_hWnd, UINT in_Message, WPARAM in_wParam, LPAR
 					break;
 				case IDC_BTN_RESET_NPC:
 					if (HIWORD(in_wParam) == BN_CLICKED) {
-						if (app->npcInst) app->npcInst->animation().Seek(0.0);
+						const bool schedule = (IsDlgButtonChecked(in_hWnd, IDC_RADIO_SCHEDULE_NPC) == BST_CHECKED);
+						if (!app->animPaused && schedule) {
+							// 1 回再生の終了で停止しているスケジュールもモーションから再生し直す
+							const std::string name = GetComboText(in_hWnd, IDC_COMBO_SCHED_NPC);
+							if (!name.empty() && PlayNpcMotion(*app, name, true))
+								PlayNpcScheduleEffect(*app, name);
+							else if (app->npcInst)
+								app->npcInst->animation().Seek(0.0);
+						} else if (app->npcInst) {
+							app->npcInst->animation().Seek(0.0);
+						}
 						UpdateAnimControlState(*app, in_hWnd);
 					}
 					break;
 				case IDC_COMBO9:
 					if (HIWORD(in_wParam) == CBN_SELCHANGE) {
 						//	NPCのモーション設定
-						PlayNpcMotion( *app, GetComboText(in_hWnd, IDC_COMBO9), false );
+						const std::string name = GetComboText(in_hWnd, IDC_COMBO9);
+						if (PlayNpcMotion( *app, name, false )) StopNpcScheduleEffect(*app);
 						UpdateAnimControlState( *app, in_hWnd );
 					}
 					break;
 				case IDC_COMBO_SCHED_NPC:
 					if (HIWORD(in_wParam) == CBN_SELCHANGE) {
 						//	NPCのスケジュール設定
-						PlayNpcMotion( *app, GetComboText(in_hWnd, IDC_COMBO_SCHED_NPC), true );
+						const std::string name = GetComboText(in_hWnd, IDC_COMBO_SCHED_NPC);
+						// モーションキューが無いスケジュールは PlayNpcMotion が失敗し旧アニメーションが残るが、
+						// スロットは PlayNpcMotion の成否に依らず選択中スケジュールへ合わせる
+						// （非対応・非掲載なら停止、一時停止中も停止したままにする）
+						PlayNpcMotion( *app, name, true );
+						if (!app->animPaused) PlayNpcScheduleEffect(*app, name);
+						else                 StopNpcScheduleEffect(*app);
 						UpdateAnimControlState( *app, in_hWnd );
 					}
 					break;
@@ -1429,6 +1940,28 @@ LRESULT CALLBACK Dlg2Proc( HWND in_hWnd, UINT in_Message, WPARAM in_wParam, LPAR
 					app->animPaused = !app->animPaused;
 					ApplyPauseSpeedToPlayers( *app );
 					UpdateAnimControlState( *app, in_hWnd );
+					break;
+				case IDC_COMBO_EFFECT_CATEGORY:
+					if (HIWORD(in_wParam) == CBN_SELCHANGE && !app->effectUpdating) {
+						// カテゴリ変更: 再生中エフェクトを全解除し、リストを差し替える
+						if (app->effects) app->effects->RemoveAllEffects();
+						const int cat = (int)SendMessageA(GetDlgItem(in_hWnd, IDC_COMBO_EFFECT_CATEGORY), CB_GETCURSEL, 0, 0);
+						PopulateEffectList(*app, in_hWnd, cat);
+						ClearEffectSelectionUI(*app, in_hWnd);
+					}
+					break;
+				case IDC_LIST_EFFECT:
+					if (HIWORD(in_wParam) == LBN_SELCHANGE && !app->effectUpdating && app->effects) {
+						SyncEffectSelection(*app, in_hWnd);
+					}
+					break;
+				case IDC_BTN_EFFECT_PLAY:
+					// 一覧が利用できない場合は無効化されている想定。エラー表示を上書きしないよう何もしない
+					if (HIWORD(in_wParam) == BN_CLICKED && !app->effectUpdating && app->effects && app->effects->GetEffectCount() > 0) {
+						const ewhm::Result r = app->effects->RestartAllEffects();
+						SyncEffectSelection(*app, in_hWnd);
+						if (!r.ok) SetEffectStatus(*app, in_hWnd, r.message);
+					}
 					break;
 				case IDOK:
 					ShowWindow(in_hWnd,SW_HIDE);

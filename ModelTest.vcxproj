@@ -338,6 +338,9 @@
     <ProjectReference Include="src\export\EwhM_Export.vcxproj">
       <Project>{6E1D2A4B-3F5C-4B8E-9A7D-1C2E3F4A5B6C}</Project>
     </ProjectReference>
+    <ProjectReference Include="src\effect\EwhM_Effect.vcxproj">
+      <Project>{F1A2B3C4-D5E6-4F70-8A91-B2C3D4E5F607}</Project>
+    </ProjectReference>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

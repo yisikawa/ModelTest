@@ -5,7 +5,7 @@
 - **DLL / import lib**: `EwhM_Core.dll` / `bin\<Platform>\<Configuration>\EwhM_Core.lib`
 - **公開ヘッダ**: `include/ewhm/ewhm.h`、`include/ewhm/Export.h`、`include/ewhm/DxMath.h`
 - **依存**: Windows SDK、DirectXMath のみ(GPU・UI・FBX 非依存)
-- **エクスポートマクロ**: `EWHM_CORE_API`(公開シンボル)、`EWHM_CORE_INTERNAL_API`(内部用・ホストからは使用しない)
+- **エクスポートマクロ**: `EWHM_CORE_API`(公開シンボル)、`EWHM_CORE_INTERNAL_API`(内部用・ホストからは使用しない)。なお `Export.h` には他モジュール用の `EWHM_EXPORT_API` / `EWHM_SCENARIO_API` / `EWHM_EFFECT_API`（`EwhM_Effect.dll` の公開シンボル）も定義されている。
 
 使用手順の全体像は [docs/ewhm-library-usage.md](../ewhm-library-usage.md) を参照してください。
 
@@ -202,6 +202,19 @@ int GetBoneParent( int boneIndex ) const;
 
 `GetBoneParent` はボーン番号の親ボーン番号を返す。範囲外・無効なアセットでは `-1`。
 
+### モデル本体 DAT
+
+```cpp
+std::string GetBaseDatPath() const;
+```
+
+モデル本体 DAT の `EngineConfig::ffxiDir` 相対パスを返します（先頭の区切り文字なし。例: `ROM\32\58.DAT`）。
+
+- PC（`LoadPC`）: `PcLoadout::race` から解決したレースベースモデル DAT の相対パス。
+- NPC（`LoadNPC`）: `NpcDef::body` の本体 DAT の相対パス。
+- パスを取得できなかった場合・無効なアセットでは空文字列を返します。
+- 返すパスは `EwhM_Effect` の `EffectSystem::SetTargetScheduleDat` にそのまま渡せます（op `0x3C` のターゲットスケジュール解決元）。
+
 ### メッシュ・テクスチャ
 
 ```cpp
@@ -258,6 +271,8 @@ bool IsVisible() const;
 const std::vector<D3DXMATRIX>& GetSkinMatrices() const;
 D3DXMATRIX GetWorldMatrix() const;
 bool GetBoneBounds( D3DXVECTOR3* outMin, D3DXVECTOR3* outMax ) const;
+bool GetBoneWorldMatrix( int boneIndex, D3DXMATRIX* out ) const;
+int GetBoneModelMatrices( D3DXMATRIX* out, int maxCount ) const;
 ```
 
 - `transform`: 位置・`rotY`(度)・スケール。変更すると即座に `GetWorldMatrix` / `GetBoneBounds` に反映される(スキン行列には含まれない)。
@@ -267,6 +282,14 @@ bool GetBoneBounds( D3DXVECTOR3* outMin, D3DXVECTOR3* outMax ) const;
 - `GetSkinMatrices()`: モデルのボーン番号順のスキン行列(`m_mInvTrans × m_mWorld`、要素数は `GetBoneCount()`、最大 128)。アセット固有のルート変換(`MirrorY`・接地補正)は含むが、インスタンスの `transform` は含まない。描画時は `GetWorldMatrix()` を別に `matWorld` として掛ける。参照は次にポーズが更新(`Update` / `Play` / `Seek` / `ReplaceAsset` 等)されるまで有効。
 - `GetWorldMatrix()`: `transform` から `Scaling * RotationY * Translation` を算出して返す。
 - `GetBoneBounds(outMin, outMax)`: 現在ポーズのボーン位置(ルートからの並進成分)を `GetWorldMatrix()` で変換したワールド空間 AABB を返す。`transform` 込み・余白なし。アセットが無い・ボーンが無い場合は `false`。`outMin` / `outMax` は省略可。
+- `GetBoneWorldMatrix(boneIndex, out)`: 現在ポーズの指定ボーンのモデル空間行列に `GetWorldMatrix()` を乗じたワールド行列を `*out` に書き出し、`true` を返す。
+  - 対象は `0 <= boneIndex < GetBoneCount()` のボーン番号。ボーン名は公開されないため番号で指定する（例: `ModelInstance::GetBoneWorldMatrix` の結果を `EwhM_Effect` の `EffectSystem::SetTargetTransforms` に渡すと Bone 追従になる）。
+  - `boneIndex` が範囲外、`out` が `nullptr`、アセットが無い・ボーンが無い場合は `false` を返し、`*out` を変更しない。
+  - ポーズは現在の状態（バインドポーズまたは `Scene::Update` / `Play` / `Seek` で評価されたポーズ）を反映する。参照ではなく値を返すため、次にポーズが更新されても書き出した行列は変化しない。
+- `GetBoneModelMatrices(out, maxCount)`: 現在ポーズの各ボーンのモデル空間行列（`GetWorldMatrix()` を乗算する前、アセット固有のルート変換込み）をボーン番号順に `out[0..n-1]` へ書き出し、書き出した数 `n` を返す。
+  - `n = min(GetBoneCount(), maxCount, 128)`。インスタンスの `transform`（`GetWorldMatrix()`）は含まない。
+  - `EwhM_Effect` の対象モデル別変換コンテキスト（`EffectSystem::SetTargetBoneMatrices`）へ渡す、胴ボーン等を基準とするグループ変換のスロット用。毎フレーム `SetTargetBoneMatrices` の前に呼ぶ。
+  - `out == nullptr`、`maxCount <= 0`、アセットが無い・ボーンが無い場合は `0` を返し何も書き出さない。
 
 ---
 
@@ -338,4 +361,7 @@ void Frame( double dt )
 | `EnsureMotionSet` 失敗 | `Result{ ok=false, message }` を返す。ログ通知はしない |
 | `AnimationPlayer::Play` 失敗 | `false` を返し、既存の再生状態・ポーズを維持 |
 | 範囲外の `GetMesh` / `GetTexture` / `GetBoneParent` | 既定値(`MeshView{}` / 空 `TextureView` / `-1`)を返す。`GetBoneCount` 等は 0 |
+| `GetBoneWorldMatrix` の範囲外・`out == nullptr`・無効アセット | `false` を返し `*out` を変更しない |
+| `GetBoneModelMatrices` の `out == nullptr`・`maxCount <= 0`・無効アセット | `0` を返し何も書き出さない（`maxCount`・ボーン数が 128 を超える場合は 128 件まで） |
+| `GetBaseDatPath` が取得できない・無効アセット | 空文字列を返す |
 | `AddInstance` に `nullptr` アセット | インスタンス生成可(ポーズ・スキン行列は空) |
