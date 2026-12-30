@@ -209,6 +209,7 @@ struct EffectSystem::Impl
     D3DXMATRIX pcTarget;
     D3DXMATRIX npcTarget;
     std::vector<std::string> pendingTargetSchedules;
+    std::vector<std::string> pendingMotions;
 
     Impl()
     {
@@ -221,6 +222,13 @@ struct EffectSystem::Impl
         if (!scheduleName4 || !userData) return;
         Impl* self = static_cast<Impl*>(userData);
         self->pendingTargetSchedules.push_back(std::string(scheduleName4, 4));
+    }
+
+    static void OnTargetMotion(const char* motionName4, void* userData)
+    {
+        if (!motionName4 || !userData) return;
+        Impl* self = static_cast<Impl*>(userData);
+        self->pendingMotions.push_back(std::string(motionName4, 4));
     }
 
     void CleanupIfEmpty()
@@ -254,6 +262,7 @@ struct EffectSystem::Impl
         CleanupIfEmpty();
         g_debugLog[0] = '\0';
         pendingTargetSchedules.clear();
+        pendingMotions.clear();
     }
 
     // Reloads inst in place (same handle). The new instance is built first;
@@ -336,7 +345,9 @@ Result EffectSystem::Initialize(const EngineConfig& cfg, ID3D11Device* device, I
     SetEffectPcTargetMatrix(NULL);
 
     m_impl->pendingTargetSchedules.clear();
+    m_impl->pendingMotions.clear();
     SetTargetScheduleCallback(&Impl::OnTargetSchedule, m_impl.get());
+    SetTargetMotionCallback(&Impl::OnTargetMotion, m_impl.get());
     m_impl->initialized = true;
     s_active = true;
     return Result{true, {}};
@@ -347,7 +358,9 @@ void EffectSystem::Shutdown()
     if (!m_impl || !m_impl->initialized) return;
 
     SetTargetScheduleCallback(NULL, NULL);
+    SetTargetMotionCallback(NULL, NULL);
     m_impl->pendingTargetSchedules.clear();
+    m_impl->pendingMotions.clear();
     RemoveAllEffects();
     m_impl->StopSlot(m_impl->pcSchedule);
     m_impl->StopSlot(m_impl->npcSchedule);
@@ -814,6 +827,14 @@ std::vector<std::string> EffectSystem::TakeTargetScheduleEvents()
     std::vector<std::string> events;
     if (!m_impl) return events;
     events.swap(m_impl->pendingTargetSchedules);
+    return events;
+}
+
+std::vector<std::string> EffectSystem::TakeTargetMotionEvents()
+{
+    std::vector<std::string> events;
+    if (!m_impl) return events;
+    events.swap(m_impl->pendingMotions);
     return events;
 }
 

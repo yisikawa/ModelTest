@@ -99,6 +99,30 @@ void SetTargetScheduleCallback(TargetScheduleCallback cb, void* userData)
 }
 
 // =============================================================================
+// Target model motion reference callback (op 0x05)
+// =============================================================================
+namespace {
+struct TargetMotionCallbackHolder
+{
+    TargetMotionCallback cb = NULL;
+    void* userData = NULL;
+};
+
+TargetMotionCallbackHolder& TargetMotionCbHolder()
+{
+    static TargetMotionCallbackHolder holder;
+    return holder;
+}
+}
+
+void SetTargetMotionCallback(TargetMotionCallback cb, void* userData)
+{
+    TargetMotionCallbackHolder& h = TargetMotionCbHolder();
+    h.cb = cb;
+    h.userData = userData;
+}
+
+// =============================================================================
 // Channel-based particle spawning (design §5.5, AltanaView FUN_0040e650)
 // =============================================================================
 // Particle fixed fields (DWORD indices) are accessed through ChanWord so that
@@ -1631,12 +1655,22 @@ static BOOL UpdateEffectWithDt(Effect* e, float dt)
                 break;
             }
             case 0x05: {
-                static bool logged05 = false;
-                if (!logged05) {
-                    logged05 = true;
-                    DWORD id = len >= 0x0c ? *(DWORD*)(rec + 8) : 0;
-                    LogAppend("%4.4s: timeline op 05 world action %4.4s unsupported, skipped\r\n",
-                              (char*)e->mainChunk, (char*)&id);
+                // Timeline op 0x05: 40-byte target-model motion reference
+                // (4-char name at +8, '?' wildcard; e.g. 'cm0?'/'cm1?').
+                // Effect-tab instances notify the host so it can play the
+                // target model motion. Model-schedule slots (own file) and
+                // 0x3C target-schedule subtrees (targetUsesPc) are already
+                // driven by the model schedule player, so they stay a no-op.
+                if (!e->targetScheduleOwnFile && !e->targetUsesPc && len >= 0x0c) {
+                    DWORD id = *(DWORD*)(rec + 8);
+                    if (id != 0) {
+                        char motionName[5];
+                        memcpy(motionName, &id, 4);
+                        motionName[4] = '\0';
+                        TargetMotionCallbackHolder& cbHolder = TargetMotionCbHolder();
+                        if (cbHolder.cb)
+                            cbHolder.cb(motionName, cbHolder.userData);
+                    }
                 }
                 next = TimelineNext(rec);
                 break;

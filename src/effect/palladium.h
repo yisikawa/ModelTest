@@ -756,6 +756,12 @@ const D3DXMATRIX& GetEffectPcTargetMatrix();
 // (scheduleName4 is a NUL-terminated 4-char name, e.g. "shwh"). NULL clears.
 typedef void (*TargetScheduleCallback)(const char* scheduleName4, void* userData);
 void SetTargetScheduleCallback(TargetScheduleCallback cb, void* userData);
+// Process-global notification when timeline op 0x05 references a target model
+// motion (motionName4 is a NUL-terminated 4-char name with optional '?'
+// wildcard, e.g. "cm1?"). Fired only for Effect-tab instances (not
+// model-schedule slots and not 0x3C target-schedule subtrees). NULL clears.
+typedef void (*TargetMotionCallback)(const char* motionName4, void* userData);
+void SetTargetMotionCallback(TargetMotionCallback cb, void* userData);
 // Row-vector composition particle * target.
 void ComposeEffectParticleMatrix(const D3DMATRIX& particle,
                                  const D3DXMATRIX& target, D3DMATRIX* out);

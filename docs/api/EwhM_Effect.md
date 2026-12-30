@@ -256,6 +256,7 @@ AltanaView の "Play target's schedules" 相当の機能です。タイムライ
 - ホストは PC モデルの読み込み成功時・PC モデル再読込成功後に `SetTargetScheduleDat( pcAsset->GetBaseDatPath().c_str() )` を呼んでください。
 - **ターゲットスケジュール開始イベント**: op `0x3C` でサブスケジュールの生成に成功したとき、エンジンは 4 文字のスケジュール名（例: `"shwh"`）を内部コールバックで記録します。ホストは `Update()` の後に `TakeTargetScheduleEvents()` を呼び、前回の呼び出し以降に開始された名前の一覧（開始順）を取得・クリアできます。解決に失敗した場合や `targetScheduleEnabled` が無効な場合は記録されません。ModelTest はこのイベントを受けて PC モデルの同名スケジュールを非ループで 1 回再生します（AltanaView と同じく最終ポーズを保持）。
 - **Effect タブの保留解除**: Effect タブのインスタンス（`AddEffect` / `LoadInstance` で生成）は、op `0x3C` でターゲットスケジュールを生成するとタイムラインを保留します。`Update()` の後、`TakeTargetScheduleEvents()` の直後に `ResolveTargetScheduleHolds( delaySeconds )` を呼ぶと、保留中の Effect（サブスケジュール含む）が `delaySeconds` 秒後に後続命令（魔法本体のパーティクル等）を再開します。保留は内部の 1/60 固定ステップで進みます。`delaySeconds <= 0` なら次フレームからそのまま続行します。保留中も既存のグループ・サブスケジュール（`0x3C` のターゲットスケジュール含む）は更新を続けます。モデルスケジュールスロット（`StartScheduleEffect`）には影響しません。ModelTest は開始した PC ターゲットスケジュールのモーション尺（`AnimationPlayer::GetDuration()`、例: `shbk` = 3.016667 秒）を渡し、詠唱モーション終了後に魔法本体を再生します。
+- **ターゲットモーション参照イベント**: op `0x05`（40 バイトのレコード。+8 に 4 文字のモーション名、末尾 `?` は 3 文字プレフィックスのワイルドカード。例: バーサク `ROM\15\89.DAT` の `"cm0?"` / `"cm1?"`）は、Effect タブのインスタンス（およびその `0x03` / `0x57` サブスケジュール）で実行されると 4 文字名を内部コールバックで記録します。ホストは `Update()` の後に `TakeTargetMotionEvents()` で取得・クリアできます。モデルスケジュールスロット（`StartScheduleEffect`）と `0x3C` ターゲットスケジュール配下のサブツリーは、モデル側スケジュールプレイヤーがモーションを再生するため記録されません。ModelTest はこのイベントを受けて対象モデル（NPC 単体表示では NPC、それ以外は PC）に同名モーションを非ループで 1 回再生します。
 
 ### 更新・描画
 
@@ -264,6 +265,7 @@ void SetViewProj( const D3DXMATRIX& view, const D3DXMATRIX& proj );
 void Update( float dtSeconds );
 void Render();
 std::vector<std::string> TakeTargetScheduleEvents();
+std::vector<std::string> TakeTargetMotionEvents();
 void ResolveTargetScheduleHolds( float delaySeconds );
 const char* GetDebugLog() const;
 ```
@@ -274,6 +276,7 @@ const char* GetDebugLog() const;
   - 深度テストはホストの深度バッファを共有するため、モデルとの前後関係が正しく描画されます。
   - モデル・床影の後に呼んでください（`AppRenderer` ではエフェクトパスのコールバックとして呼ばれます）。
 - `TakeTargetScheduleEvents()`: 前回の呼び出し以降に op `0x3C` が開始したターゲットスケジュール名（4 文字、例: `"shwh"`）を開始順に返し、キューをクリアします。`Update()` の後にメインスレッドから呼んでください（スレッドセーフではありません）。モデルスケジュールエフェクト（PC／NPC スロット）の `0x3C` で開始されたものも同じキューに記録されます。返却対象は `Update()` で処理されたイベントのみで、`Shutdown()` / `RemoveAllEffects()` でもキューはクリアされます。
+- `TakeTargetMotionEvents()`: 前回の呼び出し以降に op `0x05` が参照したターゲットモデルのモーション名（4 文字、例: `"cm1?"`）を発生順に返し、キューをクリアします。`TakeTargetScheduleEvents()` と同様に `Update()` の後にメインスレッドから呼んでください。Effect タブのインスタンス（およびその `0x03` / `0x57` サブスケジュール）のみが対象で、モデルスケジュールスロットと `0x3C` ターゲットスケジュール配下は記録されません。`Shutdown()` / `RemoveAllEffects()` でもキューはクリアされます。
 - `ResolveTargetScheduleHolds( delaySeconds )`: Effect タブのインスタンスが op `0x3C` で保留したタイムラインを、`delaySeconds` 秒後に再開するよう解決します。`Update()` の後、`TakeTargetScheduleEvents()` の直後に呼んでください。同じ Update で複数インスタンスが `0x3C` を実行した場合はすべてに同じ値が適用されます。`delaySeconds <= 0` なら次フレームからそのまま続行します。未初期化・保留なしのときは何もしません。モデルスケジュールスロット（PC／NPC スロット）には影響しません。
 - `GetDebugLog()`: エンジン内部のデバッグログ（ASCII）へのポインタ。全インスタンスで共有され、`RemoveAllEffects()`（および `Shutdown()`）でクリアされます。`AddEffect` ごとにはクリアされません。
 
