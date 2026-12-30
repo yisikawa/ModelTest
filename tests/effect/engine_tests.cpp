@@ -2364,9 +2364,8 @@ static bool TestTimeline0x3bTerminates()
 }
 
 // Timeline op 0x57 'W': resolves a type-7 reference and spawns a sub-schedule
-// without terminating the timeline. Timeline op 0x05: a 40-byte world action
-// record (FUN_0040ab60 -> type 0x2b animation objects) that is skipped with a
-// one-time log while time still advances normally.
+// without terminating the timeline. Timeline op 0x05: a 40-byte motion
+// reference record that is skipped here while time still advances normally.
 static bool TestTimeline0x57And0x05()
 {
     const DWORD grp1 = 0x31707267u; // 'grp1'
@@ -2421,6 +2420,121 @@ static bool TestTimeline0x57And0x05()
     if (e.frame != 1) pass = false;
 
     FreeEffect(&e);
+    file.pdat = NULL; file.dwSize = 0;
+    delete[] dat;
+    return pass;
+}
+
+// Timeline op 0x05 (40-byte target-model motion reference, e.g. "cm1?"):
+// Effect-tab instances notify the target motion callback with the 4-char
+// name and keep processing the timeline; model-schedule slots
+// (targetScheduleOwnFile) and 0x3C target-schedule subtrees (targetUsesPc)
+// stay silent because the model schedule player drives their motion.
+struct TargetMotionCapture
+{
+    int count = 0;
+    std::string last;
+    void* lastUserData = NULL;
+};
+
+static void CaptureTargetMotion(const char* motionName4, void* userData)
+{
+    TargetMotionCapture* cap = (TargetMotionCapture*)userData;
+    if (!cap) return;
+    cap->count++;
+    cap->last = motionName4 ? std::string(motionName4, 4) : std::string();
+    cap->lastUserData = userData;
+}
+
+static bool TestTimeline0x05MotionCallback()
+{
+    const DWORD grp1 = 0x31707267u; // 'grp1'
+    DWORD ids[1] = { grp1 };
+    int types[1] = { 5 };
+    DWORD sizes[1] = { 0x100 };
+    BYTE* dat = MakeDatWithChunks(ids, types, sizes, 1);
+    InitSimpleGroupChunk(dat + 16, 0x100, grp1);
+    FFXIFile file;
+    ZeroMemory(&file, sizeof(file));
+    file.pdat = dat;
+    file.dwSize = 16 + 0x100;
+
+    bool pass = true;
+
+    // Effect-tab instance: one callback with "cm1?", group still spawned.
+    BYTE timeline[72];
+    ZeroMemory(timeline, sizeof(timeline));
+    BYTE* r0 = timeline;
+    r0[0] = 0x05; r0[1] = 10; *(WORD*)(r0 + 4) = 0; *(WORD*)(r0 + 6) = 60;
+    memcpy(r0 + 8, "cm1?", 4);
+    BYTE* r1 = timeline + 40;
+    r1[0] = 0x02; r1[1] = 4; *(WORD*)(r1 + 4) = 0; *(WORD*)(r1 + 6) = 60;
+    *(DWORD*)(r1 + 8) = grp1;
+    BYTE* r2 = timeline + 56;
+    r2[0] = 0;
+
+    TargetMotionCapture capture;
+    SetTargetMotionCallback(CaptureTargetMotion, &capture);
+    Effect e;
+    e.mainChunk = dat + 16;
+    e.timeline = timeline;
+    e.file = &file;
+    if (UpdateEffectFrame(&e) != TRUE) pass = false;
+    if (capture.count != 1) pass = false;
+    if (capture.last != "cm1?") pass = false;
+    if (capture.lastUserData != &capture) pass = false;
+    if ((int)e.groups.size() != 1) pass = false;
+    if (e.timeline != r2) pass = false;
+    FreeEffect(&e);
+
+    // Model-schedule slot (own file): no callback.
+    BYTE timelineOwn[72];
+    ZeroMemory(timelineOwn, sizeof(timelineOwn));
+    memcpy(timelineOwn, timeline, sizeof(timelineOwn));
+    TargetMotionCapture captureOwn;
+    SetTargetMotionCallback(CaptureTargetMotion, &captureOwn);
+    Effect eOwn;
+    eOwn.mainChunk = dat + 16;
+    eOwn.timeline = timelineOwn;
+    eOwn.file = &file;
+    eOwn.targetScheduleOwnFile = true;
+    if (UpdateEffectFrame(&eOwn) != TRUE) pass = false;
+    if (captureOwn.count != 0) pass = false;
+    if (eOwn.timeline != timelineOwn + 56) pass = false;
+    FreeEffect(&eOwn);
+
+    // 0x3C target-schedule subtree (targetUsesPc): no callback.
+    BYTE timelinePc[72];
+    ZeroMemory(timelinePc, sizeof(timelinePc));
+    memcpy(timelinePc, timeline, sizeof(timelinePc));
+    TargetMotionCapture capturePc;
+    SetTargetMotionCallback(CaptureTargetMotion, &capturePc);
+    Effect ePc;
+    ePc.mainChunk = dat + 16;
+    ePc.timeline = timelinePc;
+    ePc.file = &file;
+    ePc.targetUsesPc = true;
+    if (UpdateEffectFrame(&ePc) != TRUE) pass = false;
+    if (capturePc.count != 0) pass = false;
+    if (ePc.timeline != timelinePc + 56) pass = false;
+    FreeEffect(&ePc);
+
+    // NULL callback is safe and zero names are ignored.
+    BYTE timelineNull[72];
+    ZeroMemory(timelineNull, sizeof(timelineNull));
+    memcpy(timelineNull, timeline, sizeof(timelineNull));
+    BYTE* n0 = timelineNull;
+    memset(n0 + 8, 0, 4); // zero motion name
+    SetTargetMotionCallback(NULL, NULL);
+    Effect eNull;
+    eNull.mainChunk = dat + 16;
+    eNull.timeline = timelineNull;
+    eNull.file = &file;
+    if (UpdateEffectFrame(&eNull) != TRUE) pass = false;
+    if (eNull.timeline != timelineNull + 56) pass = false;
+    FreeEffect(&eNull);
+
+    SetTargetMotionCallback(NULL, NULL);
     file.pdat = NULL; file.dwSize = 0;
     delete[] dat;
     return pass;
@@ -4569,6 +4683,7 @@ int main()
     RunTest("test_timeline_0x3f_group", TestTimeline0x3fGroup);
     RunTest("test_timeline_0x3b_terminates", TestTimeline0x3bTerminates);
     RunTest("test_timeline_0x57_and_0x05", TestTimeline0x57And0x05);
+    RunTest("test_timeline_0x05_motion_callback", TestTimeline0x05MotionCallback);
     RunTest("test_model_schedule_0x57_own_file", TestModelSchedule0x57OwnFile);
     RunTest("test_model_schedule_0x57_context_dats", TestModelSchedule0x57ContextDats);
     RunTest("test_transform_table_init", TestTransformTableInit);

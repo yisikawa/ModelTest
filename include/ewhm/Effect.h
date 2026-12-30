@@ -143,6 +143,14 @@ public:
     // から呼ぶこと（スレッドセーフではない）。
     std::vector<std::string> TakeTargetScheduleEvents();
 
+    // 前回の呼び出し以降に op 0x05 が参照したターゲットモデルのモーション名
+    // （4 文字。例: "cm1?"、末尾 '?' は 3 文字プレフィックスのワイルドカード）を
+    // 発生順に返し、キューをクリアする。Effect タブのインスタンス（およびその
+    // 0x03/0x57 サブスケジュール）のみが対象。モデルスケジュールスロットと
+    // 0x3C ターゲットスケジュール配下は対象外。Update 後にメインスレッドから
+    // 呼ぶこと（スレッドセーフではない）。
+    std::vector<std::string> TakeTargetMotionEvents();
+
     // Effect タブのインスタンスが op 0x3C でターゲットスケジュールを開始した後、
     // 後続のタイムライン命令（魔法本体のパーティクル等）を delaySeconds 秒間保留する。
     // Update() の後、TakeTargetScheduleEvents() で 0x3C イベントを受け取った直後に呼ぶ。

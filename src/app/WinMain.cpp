@@ -364,6 +364,27 @@ static bool PlayNpcScheduleOnce( AppState& app, const std::string& name )
 	return true;
 }
 
+// op 0x05 モーション参照（例: "cm1?"）を PC / NPC モデルに 1 回再生する。
+// 名前は先頭 3 文字キーで解決される（末尾 '?' はワイルドカード）。
+// 該当モーションが無い場合は false（再生状態は変更しない）。
+static bool PlayPcMotionOnce( AppState& app, const std::string& name )
+{
+	if ( !app.pcInst || name.empty() ) return false;
+	if ( !app.pcInst->animation().Play( name, ewhm::PlayOptions{ app.pcMotionSet, false, 1.0f, false } ) )
+		return false;
+	if ( app.animPaused ) app.pcInst->animation().SetSpeed( 0.0f );
+	return true;
+}
+
+static bool PlayNpcMotionOnce( AppState& app, const std::string& name )
+{
+	if ( !app.npcInst || name.empty() ) return false;
+	if ( !app.npcInst->animation().Play( name, ewhm::PlayOptions{ ewhm::MotionSet::Default, false, 1.0f, false } ) )
+		return false;
+	if ( app.animPaused ) app.npcInst->animation().SetSpeed( 0.0f );
+	return true;
+}
+
 // Schedule 再生に連動して PC / NPC スロットのスケジュールエフェクトを開始・停止する。
 // カタログに無い・エフェクト無しのスケジュールは失敗するが無視する（モーションのみ継続）。
 // StartScheduleEffect はカタログ非掲載時に停止せず失敗するため、先にスロットを停止して
@@ -1242,6 +1263,15 @@ int __stdcall WinMain( HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show )
 				// Effect タブの本体タイムライン（魔法本体）を待たせる。
 				if ( !targetSchedules.empty() )
 					app.effects->ResolveTargetScheduleHolds( holdSeconds );
+				// op 0x05 のターゲットモデル モーション参照（例: "cm0?"/"cm1?"）を再生。
+				// 0x3C と同じく NPC 単体表示では NPC、それ以外は PC に再生する。
+				const std::vector<std::string> targetMotions = app.effects->TakeTargetMotionEvents();
+				for ( const std::string& motionName : targetMotions ) {
+					if ( npcOnly )
+						PlayNpcMotionOnce( app, motionName );
+					else
+						PlayPcMotionOnce( app, motionName );
+				}
 			}
 
 			if ( (NowTime - BeforeTime-25*cnt) >= 25 ) {
