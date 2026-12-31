@@ -377,9 +377,12 @@ int WaveBufferADPCM::ReadData(char* buffer)
 int WaveBufferADPCM::FirstFill()
 {
     char* buffer = new char[655360];
-    int readed = ReadData(buffer);
-    if (m_pVoice && m_pChunkBuf[0]) {
-        short* dat = (short*)m_pChunkBuf[0];
+    // Queue both chunks up front so the stream thread can refill one while
+    // the other plays (prevents a gap/click at every buffer boundary).
+    for (int c = 0; c < 2; c++) {
+        int readed = ReadData(buffer);
+        if (!m_pVoice || !m_pChunkBuf[c]) break;
+        short* dat = (short*)m_pChunkBuf[c];
         for (int i = 0; i < m_sampleperwrite; i++) {
             if (i < readed)
                 decodeADPCM(&dat[i * 16 * m_wavefmt.nChannels],
@@ -387,7 +390,7 @@ int WaveBufferADPCM::FirstFill()
             else
                 ZeroMemory(&dat[i * 16 * m_wavefmt.nChannels], 32 * m_wavefmt.nChannels);
         }
-        SubmitChunk(0);
+        SubmitChunk(c);
     }
     delete[] buffer;
     return 1;
@@ -397,7 +400,7 @@ DWORD WaveBufferADPCM::ThreadProc()
 {
     char* buffer = new char[368640];
     int idle = 0;
-    int flg = 1;
+    int flg = 0; // both chunks are pre-submitted; refill chunk 0 first
     WaitForSingleObject(m_hEvent, INFINITE);
     if (m_abort) { delete[] buffer; return 0; }
 
@@ -504,15 +507,17 @@ int WaveBufferPCM::ReadData(char* buffer)
 int WaveBufferPCM::FirstFill()
 {
     char* buffer = new char[655360];
-    int readed = ReadData(buffer);
-    if (m_pVoice && m_pChunkBuf[0]) {
-        char* dat = m_pChunkBuf[0];
+    // Queue both chunks up front (double buffering, see ADPCM).
+    for (int c = 0; c < 2; c++) {
+        int readed = ReadData(buffer);
+        if (!m_pVoice || !m_pChunkBuf[c]) break;
+        char* dat = m_pChunkBuf[c];
         if (readed > 0)
             CopyMemory(dat, buffer, readed * m_wavefmt.nBlockAlign);
         if (m_sampleperwrite > readed)
             ZeroMemory(dat + readed * m_wavefmt.nBlockAlign,
                        (m_sampleperwrite - readed) * m_wavefmt.nBlockAlign);
-        SubmitChunk(0);
+        SubmitChunk(c);
     }
     delete[] buffer;
     return 1;
@@ -522,7 +527,7 @@ DWORD WaveBufferPCM::ThreadProc()
 {
     char* buffer = new char[368640];
     int idle = 0;
-    int flg = 1;
+    int flg = 0; // both chunks are pre-submitted; refill chunk 0 first
     WaitForSingleObject(m_hEvent, INFINITE);
     if (m_abort) { delete[] buffer; return 0; }
 
